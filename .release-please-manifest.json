@@ -21,6 +21,7 @@
   "packages/winston-transport": "0.35.0",
   "packages/instrumentation-amqplib": "0.73.1",
   "packages/instrumentation-anthropic": "0.3.1",
+  "packages/instrumentation-beeai": "0.1.0",
   "packages/instrumentation-cucumber": "0.42.1",
   "packages/instrumentation-dataloader": "0.43.1",
   "packages/instrumentation-fs": "0.45.1",
