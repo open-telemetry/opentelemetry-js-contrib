@@ -28,6 +28,7 @@
  * ```
  */
 export { TelemetryHandler } from './handler';
+export type { TelemetryHandlerOptions } from './handler';
 export type { LocalAgentInvocation } from './invocations/agent';
 export type { EmbeddingInvocation } from './invocations/embedding';
 export type { InferenceInvocation } from './invocations/inference';
@@ -37,18 +38,21 @@ export type {
   BlobPart,
   ChatMessage,
   CompactionPart,
+  ContentCaptureMode,
   FilePart,
   FinishReason,
   GenAIInstrumentationConfig,
   GenericPart,
   InferenceRequestOptions,
   InputMessages,
+  InvocationError,
   LocalAgentRequestOptions,
   MessagePart,
   Modality,
   OutputMessage,
   OutputMessages,
   ReasoningPart,
+  Role,
   ServerToolCallPart,
   ServerToolCallResponsePart,
   SystemInstructions,
@@ -60,11 +64,26 @@ export type {
   UriPart,
 } from './types';
 export {
+  ATTR_GEN_AI_AGENT_NAME,
   ATTR_GEN_AI_CONVERSATION_COMPACTED,
   ATTR_GEN_AI_CONVERSATION_ID,
+  ATTR_GEN_AI_INPUT_MESSAGES,
+  ATTR_GEN_AI_OPERATION_NAME,
+  ATTR_GEN_AI_OUTPUT_MESSAGES,
   ATTR_GEN_AI_OUTPUT_TYPE,
+  ATTR_GEN_AI_PROVIDER_NAME,
+  ATTR_GEN_AI_REQUEST_MODEL,
+  ATTR_GEN_AI_RESPONSE_FINISH_REASONS,
+  ATTR_GEN_AI_RESPONSE_ID,
+  ATTR_GEN_AI_RESPONSE_MODEL,
   ATTR_GEN_AI_RESPONSE_STATUS,
+  ATTR_GEN_AI_SYSTEM_INSTRUCTIONS,
+  ATTR_GEN_AI_TOOL_CALL_ARGUMENTS,
   ATTR_GEN_AI_TOOL_CALL_ID,
+  ATTR_GEN_AI_TOOL_CALL_RESULT,
+  ATTR_GEN_AI_TOOL_NAME,
+  ATTR_GEN_AI_USAGE_INPUT_TOKENS,
+  ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
   GEN_AI_FINISH_REASON_VALUE_COMPACTION,
   GEN_AI_FINISH_REASON_VALUE_CONTENT_FILTER,
   GEN_AI_FINISH_REASON_VALUE_ERROR,
