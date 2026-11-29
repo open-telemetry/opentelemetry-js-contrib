@@ -65,11 +65,15 @@ export function parseContentCaptureMode(
 }
 
 /**
- * Resolve effective ContentCaptureMode based on explicit config and environment variable.
+ * Resolve effective ContentCaptureMode from an environment variable and fallback config.
  *
- * The environment variable takes precedence over the explicit configuration value if set.
- * If the environment variable is unset, empty, or contains only whitespace, `configVal` is used.
- * Defaults to `'none'` if neither provides a valid capture mode.
+ * When the environment variable is set to a non-empty value, it takes precedence over
+ * `configVal` (an unrecognized value warns and resolves to `'none'` rather than falling
+ * back to `configVal`). If the environment variable is unset, empty, or whitespace-only,
+ * `configVal` is parsed instead, defaulting to `'none'`.
+ *
+ * Note: {@link TelemetryHandler} bypasses this helper and the environment variable
+ * when constructed with an explicit `options.contentCaptureMode`.
  *
  * @experimental This function is experimental and subject to change.
  */

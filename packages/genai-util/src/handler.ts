@@ -99,7 +99,11 @@ export interface TelemetryHandlerOptions {
   diag?: DiagLogger;
   /** Instrumentation configuration. */
   config?: GenAIInstrumentationConfig;
-  /** Explicit content capture mode override. */
+  /**
+   * Explicit content capture mode override. When provided, takes precedence over
+   * both `config.captureMessageContent` and the
+   * `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` environment variable.
+   */
   contentCaptureMode?: ContentCaptureMode;
 }
 
