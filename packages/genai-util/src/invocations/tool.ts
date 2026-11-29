@@ -74,14 +74,6 @@ function buildInitialAttributes(
   if (options.toolType) {
     attrs[ATTR_GEN_AI_TOOL_TYPE] = options.toolType;
   }
-  const transferMode = nonEmptyString(options.transferMode);
-  if (transferMode) {
-    attrs[ATTR_GEN_AI_TRANSFER_MODE] = transferMode;
-    const transferTargetName = nonEmptyString(options.transferTargetName);
-    if (transferTargetName) {
-      attrs[ATTR_GEN_AI_TRANSFER_TARGET_NAME] = transferTargetName;
-    }
-  }
   if (
     options.toolArguments !== undefined &&
     contentCaptureMode === 'span_only'
@@ -106,6 +98,8 @@ export class ToolInvocation extends BaseInvocation {
   private _toolName: string;
   private readonly _toolType?: ToolType;
   private readonly _agentName?: string;
+  private _transferMode?: TransferMode;
+  private _transferTargetName?: string;
   private _arguments?: unknown;
   private _result?: unknown;
 
@@ -144,6 +138,11 @@ export class ToolInvocation extends BaseInvocation {
     this._toolName = toolName;
     this._toolType = options.toolType;
     this._agentName = options.agentName;
+    const transferMode = nonEmptyString(options.transferMode);
+    if (transferMode) {
+      this._transferMode = transferMode as TransferMode;
+      this._transferTargetName = nonEmptyString(options.transferTargetName);
+    }
   }
 
   /**
@@ -215,19 +214,17 @@ export class ToolInvocation extends BaseInvocation {
   /**
    * Mark this tool invocation as an agent transfer (`gen_ai.transfer.mode` and
    * optionally `gen_ai.transfer.target.name`).
-   * Empty or whitespace-only modes are ignored; the target name is only emitted
-   * when a non-empty mode is provided.
+   * Empty or whitespace-only modes are ignored. Calling without a target clears
+   * any previously set transfer target name; finalized onto the span when the
+   * invocation ends.
    */
   public setTransfer(mode: TransferMode, targetName?: string): this {
     const trimmedMode = nonEmptyString(mode);
     if (!trimmedMode) {
       return this;
     }
-    this._span.setAttribute(ATTR_GEN_AI_TRANSFER_MODE, trimmedMode);
-    const trimmedTarget = nonEmptyString(targetName);
-    if (trimmedTarget) {
-      this._span.setAttribute(ATTR_GEN_AI_TRANSFER_TARGET_NAME, trimmedTarget);
-    }
+    this._transferMode = trimmedMode as TransferMode;
+    this._transferTargetName = nonEmptyString(targetName);
     return this;
   }
 
@@ -276,6 +273,16 @@ export class ToolInvocation extends BaseInvocation {
     _endTime: HrTime,
     _errorType?: string
   ): void {
+    if (this._transferMode) {
+      this._span.setAttribute(ATTR_GEN_AI_TRANSFER_MODE, this._transferMode);
+      if (this._transferTargetName) {
+        this._span.setAttribute(
+          ATTR_GEN_AI_TRANSFER_TARGET_NAME,
+          this._transferTargetName
+        );
+      }
+    }
+
     if (this._arguments !== undefined) {
       const formattedArgs = serializeContent(this._arguments);
       if (formattedArgs) {

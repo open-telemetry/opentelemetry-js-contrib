@@ -387,7 +387,15 @@ describe('ToolInvocation', () => {
     targetWithoutMode.setTransfer('   ' as never, 'also_ignored');
     targetWithoutMode.stop();
 
-    const [handoffSpan, asToolSpan, regularSpan] =
+    const switchedMode = handler.startTool({
+      toolName: 'handoff',
+      transferMode: GEN_AI_TRANSFER_MODE_VALUE_PASS_CONTROL,
+      transferTargetName: 'Billing',
+    });
+    switchedMode.setTransfer(GEN_AI_TRANSFER_MODE_VALUE_RETURN_TO_CALLER);
+    switchedMode.stop();
+
+    const [handoffSpan, asToolSpan, regularSpan, switchedSpan] =
       ctx.memoryExporter.getFinishedSpans();
     assert.strictEqual(
       handoffSpan.attributes[ATTR_GEN_AI_TRANSFER_MODE],
@@ -424,6 +432,14 @@ describe('ToolInvocation', () => {
     );
     assert.strictEqual(
       regularSpan.attributes[ATTR_GEN_AI_TRANSFER_TARGET_NAME],
+      undefined
+    );
+    assert.strictEqual(
+      switchedSpan.attributes[ATTR_GEN_AI_TRANSFER_MODE],
+      GEN_AI_TRANSFER_MODE_VALUE_RETURN_TO_CALLER
+    );
+    assert.strictEqual(
+      switchedSpan.attributes[ATTR_GEN_AI_TRANSFER_TARGET_NAME],
       undefined
     );
   });
