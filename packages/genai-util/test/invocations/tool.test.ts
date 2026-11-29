@@ -373,8 +373,8 @@ describe('ToolInvocation', () => {
     const inv = handler.startTool({ toolName: '  ask_specialist  ' });
     inv.setToolName('   ');
     inv.setToolName('  transfer_to_specialist  ');
-    inv.setToolCallId('   ');
-    inv.setToolCallId('  call_xyz  ');
+    inv.setToolCallId('');
+    inv.setToolCallId(' call_xyz ');
     inv.setToolDescription('   ');
     inv.setToolDescription('  Delegates to specialist  ');
     inv.setTransfer(GEN_AI_TRANSFER_MODE_VALUE_RETURN_TO_CALLER, 'specialist');
@@ -412,7 +412,7 @@ describe('ToolInvocation', () => {
     );
     assert.strictEqual(
       asToolSpan.attributes[ATTR_GEN_AI_TOOL_CALL_ID],
-      'call_xyz'
+      ' call_xyz '
     );
     assert.strictEqual(
       asToolSpan.attributes[ATTR_GEN_AI_TOOL_DESCRIPTION],

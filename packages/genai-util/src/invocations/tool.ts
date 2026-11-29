@@ -67,9 +67,8 @@ function buildInitialAttributes(
   if (toolDescription) {
     attrs[ATTR_GEN_AI_TOOL_DESCRIPTION] = toolDescription;
   }
-  const toolCallId = nonEmptyString(options.toolCallId);
-  if (toolCallId) {
-    attrs[ATTR_GEN_AI_TOOL_CALL_ID] = toolCallId;
+  if (options.toolCallId) {
+    attrs[ATTR_GEN_AI_TOOL_CALL_ID] = options.toolCallId;
   }
   if (options.toolType) {
     attrs[ATTR_GEN_AI_TOOL_TYPE] = options.toolType;
@@ -163,12 +162,11 @@ export class ToolInvocation extends BaseInvocation {
 
   /**
    * Set the unique identifier of the tool call (`gen_ai.tool.call.id`).
-   * Empty or whitespace-only values are ignored.
+   * Empty strings are ignored; non-empty IDs are recorded verbatim.
    */
   public setToolCallId(id: string): this {
-    const trimmed = nonEmptyString(id);
-    if (trimmed) {
-      this._span.setAttribute(ATTR_GEN_AI_TOOL_CALL_ID, trimmed);
+    if (id) {
+      this._span.setAttribute(ATTR_GEN_AI_TOOL_CALL_ID, id);
     }
     return this;
   }
