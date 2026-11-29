@@ -47,6 +47,31 @@ interface PendingToolExecution {
   requestId: string;
   toolCallId: string;
   invocation: ToolInvocation;
+  args?: unknown;
+  chatSpanId?: string;
+  traceId?: string;
+}
+
+function matchesToolArgs(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') {
+    return false;
+  }
+  try {
+    const keysA = Object.keys(a as object);
+    const keysB = Object.keys(b as object);
+    if (keysA.length !== keysB.length) {
+      return false;
+    }
+    return keysA.every(
+      k =>
+        (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]
+    );
+  } catch {
+    return false;
+  }
 }
 
 // Module-scoped tracking to coordinate tool execute wrapping across concurrent requests
@@ -433,10 +458,14 @@ export function openTelemetryMiddleware(
           pending = [];
           globalPendingCallsByTool.set(toolWithExecute, pending);
         }
+        const activeSpan = trace.getSpan(context.active()) ?? state.chatSpan;
         pending.push({
           requestId: ctx.requestId,
           toolCallId: hookCtx.toolCallId,
           invocation: toolInvocation,
+          args: hookCtx.args,
+          chatSpanId: state.chatSpan?.spanContext().spanId,
+          traceId: activeSpan?.spanContext().traceId,
         });
 
         if (!globalOriginalExecutes.has(toolWithExecute)) {
@@ -448,20 +477,62 @@ export function openTelemetryMiddleware(
             ...args: unknown[]
           ) {
             // TanStack AI passes context as the 2nd argument: { toolCallId, emitCustomEvent, ... }
-            const execCtx = args[1] as { toolCallId?: string } | undefined;
+            const execCtx = args[1] as
+              | {
+                  toolCallId?: string;
+                  requestId?: string;
+                  context?: { requestId?: string };
+                }
+              | undefined;
             const callId = execCtx?.toolCallId;
+            const explicitReqId =
+              execCtx?.requestId ?? execCtx?.context?.requestId;
+            const toolInput = args[0];
 
             const pendingList = globalPendingCallsByTool.get(toolWithExecute);
+            const activeContextSpan = trace.getSpan(context.active());
+            const activeSpanContext = activeContextSpan?.spanContext();
             let matched: PendingToolExecution | undefined;
 
             if (pendingList && pendingList.length > 0) {
-              if (callId) {
-                const idx = pendingList.findIndex(p => p.toolCallId === callId);
-                if (idx !== -1) {
-                  matched = pendingList.splice(idx, 1)[0];
-                }
+              let idx = -1;
+
+              // 1. Match by explicit requestId if present
+              if (explicitReqId) {
+                idx = pendingList.findIndex(
+                  p =>
+                    p.requestId === explicitReqId &&
+                    (!callId || p.toolCallId === callId)
+                );
               }
-              if (!matched) {
+
+              // 2. Match by active OpenTelemetry span/trace context
+              if (idx === -1 && activeSpanContext) {
+                idx = pendingList.findIndex(
+                  p =>
+                    (!callId || p.toolCallId === callId) &&
+                    (p.traceId === activeSpanContext.traceId ||
+                      p.chatSpanId === activeSpanContext.spanId)
+                );
+              }
+
+              // 3. Match by toolCallId AND matching arguments (handles out-of-order execution in concurrent tests)
+              if (idx === -1 && callId && toolInput !== undefined) {
+                idx = pendingList.findIndex(
+                  p =>
+                    p.toolCallId === callId &&
+                    matchesToolArgs(p.args, toolInput)
+                );
+              }
+
+              // 4. Fallback to matching toolCallId
+              if (idx === -1 && callId) {
+                idx = pendingList.findIndex(p => p.toolCallId === callId);
+              }
+
+              if (idx !== -1) {
+                matched = pendingList.splice(idx, 1)[0];
+              } else {
                 matched = pendingList.shift();
               }
             }
