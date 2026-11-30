@@ -506,26 +506,49 @@ export function openTelemetryMiddleware(
                 );
               }
 
-              // 2. Match by active OpenTelemetry span/trace context
+              // 2. Match by exact chatSpanId if the active span is the chat span
               if (idx === -1 && activeSpanContext) {
                 idx = pendingList.findIndex(
                   p =>
                     (!callId || p.toolCallId === callId) &&
-                    (p.traceId === activeSpanContext.traceId ||
-                      p.chatSpanId === activeSpanContext.spanId)
+                    p.chatSpanId === activeSpanContext.spanId
                 );
               }
 
               // 3. Match by toolCallId AND matching arguments (handles out-of-order execution in concurrent tests)
-              if (idx === -1 && callId && toolInput !== undefined) {
-                idx = pendingList.findIndex(
-                  p =>
-                    p.toolCallId === callId &&
-                    matchesToolArgs(p.args, toolInput)
-                );
+              if (idx === -1 && toolInput !== undefined) {
+                if (activeSpanContext) {
+                  idx = pendingList.findIndex(
+                    p =>
+                      (!callId || p.toolCallId === callId) &&
+                      p.traceId === activeSpanContext.traceId &&
+                      matchesToolArgs(p.args, toolInput)
+                  );
+                }
+                if (idx === -1) {
+                  idx = pendingList.findIndex(
+                    p =>
+                      (!callId || p.toolCallId === callId) &&
+                      matchesToolArgs(p.args, toolInput)
+                  );
+                }
               }
 
-              // 4. Fallback to matching toolCallId
+              // 4. Match by traceId only if a single pending entry shares it
+              if (idx === -1 && activeSpanContext) {
+                const traceMatches = pendingList
+                  .map((p, i) => ({ p, i }))
+                  .filter(
+                    ({ p }) =>
+                      (!callId || p.toolCallId === callId) &&
+                      p.traceId === activeSpanContext.traceId
+                  );
+                if (traceMatches.length === 1) {
+                  idx = traceMatches[0].i;
+                }
+              }
+
+              // 5. Fallback to matching toolCallId
               if (idx === -1 && callId) {
                 idx = pendingList.findIndex(p => p.toolCallId === callId);
               }
