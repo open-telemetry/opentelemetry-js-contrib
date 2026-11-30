@@ -54,7 +54,7 @@ export function patchRunMethod<
 export function unpatchMethod(
   owner: PatchOwner,
   target: object,
-  method: 'run' | 'create' | 'createStructure'
+  method: 'run' | 'create' | 'createStructure' | 'createCacheAccessor'
 ): void {
   const patches = methodPatches.get(target);
   if (!patches) return;
@@ -73,7 +73,7 @@ export function unpatchMethod(
  * @param factory - Wrapper builder invoked with the original method to
  *   produce its patched replacement when no patch is active yet.
  */
-function patchMethod<T extends object, K extends keyof T>(
+export function patchMethod<T extends object, K extends keyof T>(
   owner: PatchOwner,
   target: T,
   method: K,
@@ -110,7 +110,7 @@ function patchMethod<T extends object, K extends keyof T>(
  * `owners` sets or instrumentation instances across `disable()` / `enable()`
  * cycles.
  */
-function resolveActiveOwner(
+export function resolveActiveOwner(
   target: object,
   method: PropertyKey
 ): PatchOwner | undefined {
@@ -315,8 +315,9 @@ function wrapRunInstance<TInvocation extends AnyInvocation>(
       return context.with(passthroughContext, () => originalHandler.call(run));
     }
 
-    const { invocation, activeRun, onSuccess, onFailure } = started;
-    const runScopeContext =
+    const { invocation, activeRun, decorateContext, onSuccess, onFailure } =
+      started;
+    const baseScopeContext =
       activeRun?.kind === 'agent'
         ? invocation.getContext().setValue(ACTIVE_AGENT_CONTEXT_KEY, activeRun)
         : activeRun?.kind === 'tool'
@@ -326,6 +327,9 @@ function wrapRunInstance<TInvocation extends AnyInvocation>(
                 .getContext()
                 .setValue(ACTIVE_AGENT_CONTEXT_KEY, enclosingAgent)
             : invocation.getContext();
+    const runScopeContext = decorateContext
+      ? decorateContext(baseScopeContext)
+      : baseScopeContext;
     try {
       const result = await context.with(runScopeContext, () =>
         originalHandler.call(run)

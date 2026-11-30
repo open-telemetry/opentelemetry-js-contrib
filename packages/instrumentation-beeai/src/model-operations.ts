@@ -3,7 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { trace, type Context } from '@opentelemetry/api';
+import {
+  context,
+  createContextKey,
+  trace,
+  type Context,
+} from '@opentelemetry/api';
 import {
   ATTR_GEN_AI_OUTPUT_TYPE,
   GEN_AI_OPERATION_NAME_VALUE_CHAT,
@@ -14,7 +19,12 @@ import {
   type InferenceInvocation,
   type TelemetryHandler,
 } from '@opentelemetry/genai-util';
-import type { ActiveAgentRun, RunOperationSpec } from './internal-types';
+import type {
+  ActiveAgentRun,
+  PatchOwner,
+  RunOperationSpec,
+} from './internal-types';
+import { patchMethod, resolveActiveOwner } from './run-patching';
 import {
   extractInferenceRequestOptions,
   extractMessagesAndSystemInstructions,
@@ -25,6 +35,102 @@ import {
   mapProviderName,
   ownDataValue,
 } from './utils';
+
+/**
+ * Per-execution state attached to the OpenTelemetry `Context` for a single
+ * `ChatModel.create()` run so `patchedCreateCacheAccessor` can report whether
+ * that run was served from BeeAI's local cache.
+ */
+interface ChatRunState {
+  /**
+   * `ChatModel` instance that owns this run; matched against `this` inside
+   * `createCacheAccessor` so nested calls on a different model are ignored.
+   */
+  instance: unknown;
+
+  /**
+   * Set to `true` once this run's `createCacheAccessor` lookup has settled,
+   * distinguishing an active async context from a `NoopContextManager` fallback
+   * and preventing later nested calls on the same model from overwriting state.
+   */
+  cacheChecked: boolean;
+
+  /**
+   * Whether BeeAI's local cache returned cached chunks (`cacheEntry.value != null`),
+   * meaning the upstream provider was not invoked and token usage should be omitted.
+   */
+  isCacheHit: boolean;
+}
+
+const CHAT_RUN_STATE_CONTEXT_KEY = createContextKey(
+  'OpenTelemetry BeeAI Chat Run State'
+);
+
+// Fallback correlation for runtimes without an active async OTel ContextManager:
+// BeeAI's `ChatModel.create()` shallow-copies `input` once and passes that same
+// object to both `RunContext.enter({ params: [input] })` and `createCacheAccessor(input)`.
+const cachedChatInputs = new WeakSet<object>();
+
+/**
+ * Patches `ChatModel.prototype.createCacheAccessor` to detect when a `create()`
+ * call is served from BeeAI's local cache so token usage is not double-counted.
+ */
+export function patchChatCacheAccessor(
+  owner: PatchOwner,
+  prototype: object
+): void {
+  patchMethod(
+    owner,
+    prototype as Record<string, unknown>,
+    'createCacheAccessor',
+    original => {
+      if (typeof original !== 'function') return original;
+      const originalFn = original as (...args: unknown[]) => unknown;
+      return async function patchedCreateCacheAccessor(
+        this: unknown,
+        ...args: unknown[]
+      ) {
+        if (
+          !resolveActiveOwner(prototype, 'createCacheAccessor') ||
+          isLangChainDelegatedModel(this)
+        ) {
+          return originalFn.apply(this, args);
+        }
+        const entry = await originalFn.apply(this, args);
+        try {
+          // BeeAI serves from its local cache whenever `cacheEntry.value != null`
+          // (`cacheEntry.value ?? ...`), bypassing `_create` / `_createStream`
+          // while replaying the cached chunks (including their original `usage`).
+          const isCacheHit = isRecord(entry) && entry.value != null;
+          const runState = context
+            .active()
+            .getValue(CHAT_RUN_STATE_CONTEXT_KEY) as ChatRunState | undefined;
+          if (runState) {
+            // `createCacheAccessor` runs once per `create()` before user listeners
+            // or provider hooks, so checking `!cacheChecked` prevents nested calls
+            // (e.g. suppressed calls inside `newToken`) from overwriting outer state.
+            if (!runState.cacheChecked && runState.instance === this) {
+              runState.cacheChecked = true;
+              runState.isCacheHit = isCacheHit;
+            }
+          } else {
+            const input = args[0];
+            if (isRecord(input)) {
+              if (isCacheHit) {
+                cachedChatInputs.add(input);
+              } else {
+                cachedChatInputs.delete(input);
+              }
+            }
+          }
+        } catch {
+          // Cache-hit tracking must never interfere with model execution.
+        }
+        return entry;
+      };
+    }
+  );
+}
 
 /**
  * Checks whether a BeeAI instance's emitter namespace includes `'langchain'`.
@@ -145,6 +251,10 @@ export function createChatOperationSpec(
 
       const cleanupFn =
         typeof unsubscribe === 'function' ? unsubscribe : undefined;
+      // Only `ChatModel.create()` uses BeeAI's local cache (`createStructure()` does not).
+      const chatRunState: ChatRunState | undefined = isStructured
+        ? undefined
+        : { instance, cacheChecked: false, isCacheHit: false };
 
       return {
         invocation,
@@ -157,23 +267,39 @@ export function createChatOperationSpec(
               callerSpan: trace.getSpan(callerContext),
             }
           : undefined,
-        cleanup: cleanupFn
-          ? () => {
-              try {
-                cleanupFn();
-              } catch {
-                // Ignore listener cleanup errors
-              }
-            }
+        decorateContext: chatRunState
+          ? ctx => ctx.setValue(CHAT_RUN_STATE_CONTEXT_KEY, chatRunState)
           : undefined,
+        cleanup:
+          cleanupFn || chatRunState
+            ? () => {
+                if (cleanupFn) {
+                  try {
+                    cleanupFn();
+                  } catch {
+                    // Ignore listener cleanup errors
+                  }
+                }
+                if (!chatRunState?.cacheChecked && isRecord(effectiveInput)) {
+                  cachedChatInputs.delete(effectiveInput);
+                }
+              }
+            : undefined,
         onSuccess: result => {
+          const isCacheHit =
+            chatRunState !== undefined &&
+            (chatRunState.cacheChecked
+              ? chatRunState.isCacheHit
+              : isRecord(effectiveInput) &&
+                cachedChatInputs.delete(effectiveInput));
           finalizeChatInvocation(
             invocation,
             result,
             isStructured,
             targetAgent,
             lastChunkFinishReason,
-            coalesceOutputMessages
+            coalesceOutputMessages,
+            isCacheHit
           );
         },
       };
@@ -278,6 +404,8 @@ function startChatInvocation(
  *   `chatOutput.messages` should be merged into a single `OutputMessage`
  *   (`true` for streaming chunks and `n <= 1` split single-choice segments;
  *   `false` for non-streaming `n > 1` multi-choice candidates).
+ * @param isCacheHit - Whether BeeAI served this response from its local
+ *   `ChatModel` cache without calling the upstream provider.
  */
 function finalizeChatInvocation(
   invocation: InferenceInvocation,
@@ -285,7 +413,8 @@ function finalizeChatInvocation(
   isStructured: boolean,
   enclosingAgent: ActiveAgentRun | undefined,
   lastChunkFinishReason?: FinishReason,
-  coalesceOutputMessages = true
+  coalesceOutputMessages = true,
+  isCacheHit = false
 ): void {
   const chatOutput =
     isStructured && isRecord(result) && isRecord(result.output)
@@ -313,17 +442,25 @@ function finalizeChatInvocation(
       }
     }
 
-    const usage = extractTokenUsage(chatOutput.usage);
-    if (usage) {
-      invocation.setUsage(usage);
+    if (isCacheHit) {
+      // BeeAI replays the original `ChatModelOutput.usage` on local cache hits;
+      // omit usage here so token counters/spans only reflect provider inference.
       if (enclosingAgent) {
-        if (usage.inputTokenCount !== undefined) {
-          enclosingAgent.inputTokens =
-            (enclosingAgent.inputTokens ?? 0) + usage.inputTokenCount;
-        }
-        if (usage.outputTokenCount !== undefined) {
-          enclosingAgent.outputTokens =
-            (enclosingAgent.outputTokens ?? 0) + usage.outputTokenCount;
+        enclosingAgent.hasCachedInference = true;
+      }
+    } else {
+      const usage = extractTokenUsage(chatOutput.usage);
+      if (usage) {
+        invocation.setUsage(usage);
+        if (enclosingAgent) {
+          if (usage.inputTokenCount !== undefined) {
+            enclosingAgent.inputTokens =
+              (enclosingAgent.inputTokens ?? 0) + usage.inputTokenCount;
+          }
+          if (usage.outputTokenCount !== undefined) {
+            enclosingAgent.outputTokens =
+              (enclosingAgent.outputTokens ?? 0) + usage.outputTokenCount;
+          }
         }
       }
     }

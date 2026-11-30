@@ -22,6 +22,7 @@ import type { PatchOwner } from './internal-types';
 import {
   createChatOperationSpec,
   createEmbeddingOperationSpec,
+  patchChatCacheAccessor,
 } from './model-operations';
 import { patchRunMethod, unpatchMethod } from './run-patching';
 import type { BeeAIInstrumentationConfig } from './types';
@@ -340,6 +341,7 @@ export class BeeAIInstrumentation extends InstrumentationBase<BeeAIInstrumentati
       'createStructure',
       STRUCTURED_CHAT_OPERATION_SPEC
     );
+    patchChatCacheAccessor(owner, chatModel.prototype);
   }
 
   private _unpatchChatModel(chatModel: typeof ChatModel | undefined): void {
@@ -347,6 +349,7 @@ export class BeeAIInstrumentation extends InstrumentationBase<BeeAIInstrumentati
     const owner = this._getPatchOwner();
     unpatchMethod(owner, chatModel.prototype, 'create');
     unpatchMethod(owner, chatModel.prototype, 'createStructure');
+    unpatchMethod(owner, chatModel.prototype, 'createCacheAccessor');
   }
 
   private _patchEmbeddingModel(

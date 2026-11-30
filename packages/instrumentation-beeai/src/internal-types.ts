@@ -147,6 +147,14 @@ export interface ActiveAgentRun extends BaseActiveRun {
    * reports an output token count.
    */
   outputTokens?: number;
+
+  /**
+   * Set to `true` when at least one direct child `ChatModel` invocation was
+   * served from BeeAI's local cache, preventing `finalizeAgentInvocation` from
+   * falling back to `result.iterations[i].raw.usage` and re-counting cached
+   * tokens when all iterations were cache hits.
+   */
+  hasCachedInference?: boolean;
 }
 
 /**
@@ -333,6 +341,12 @@ export interface StartedRunOperation<TInvocation extends AnyInvocation> {
    * this execution is in flight (removed automatically on settlement).
    */
   activeRun?: ActiveRun;
+
+  /**
+   * Optional hook to attach operation-specific values onto the OpenTelemetry
+   * {@link Context} activated while `originalHandler` executes.
+   */
+  decorateContext?: (ctx: Context) => Context;
 
   /**
    * Optional teardown hook always executed in the `finally` block after

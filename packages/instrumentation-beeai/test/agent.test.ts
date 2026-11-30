@@ -30,6 +30,7 @@ import {
   SystemMessage,
   UserMessage,
 } from 'beeai-framework/backend/message';
+import { SlidingCache } from 'beeai-framework/cache/slidingCache';
 import { Emitter } from 'beeai-framework/emitter/emitter';
 import { UnconstrainedMemory } from 'beeai-framework/memory/unconstrainedMemory';
 import {
@@ -672,6 +673,101 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
       expect(rootSpan!.attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(25);
       expect(subSpan!.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(80);
       expect(subSpan!.attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(25);
+    });
+
+    it('omits cached token usage from ReActAgent roll-up and iterations fallback when all calls hit local cache', async () => {
+      let providerCalls = 0;
+      const llm = new MockChatModel({
+        modelId: 'llama3.1',
+        providerId: 'ollama',
+        responses: [
+          () => {
+            providerCalls++;
+            return new ChatModelOutput(
+              [
+                new AssistantMessage(
+                  'Thought: Easy question.\nFinal Answer: 42.'
+                ),
+              ],
+              { promptTokens: 40, completionTokens: 20, totalTokens: 60 },
+              'stop'
+            );
+          },
+        ],
+      });
+      llm.config({ cache: new SlidingCache({ size: 10 }) });
+
+      const makeAgent = () =>
+        new ReActAgent({
+          llm,
+          memory: new UnconstrainedMemory(),
+          tools: [],
+          // Deterministic system and user prompts (omitting `createdAt`) so identical runs share the cache key.
+          templates: {
+            system: template =>
+              template.fork(config => ({
+                ...config,
+                template: 'You are a helpful assistant.',
+              })),
+            user: template =>
+              template.fork(config => ({
+                ...config,
+                template: 'Question: {{input}}',
+              })),
+          },
+        });
+
+      const first = await makeAgent().run({ prompt: 'What is the answer?' });
+      expect(first.result.text).toBe('42.');
+      const second = await makeAgent().run({ prompt: 'What is the answer?' });
+      expect(second.result.text).toBe('42.');
+
+      expect(providerCalls).toBe(1);
+
+      const spans = getTestSpans();
+      const agentSpans = spans.filter(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT
+      );
+      const chatSpans = spans.filter(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_CHAT
+      );
+      expect(agentSpans).toHaveLength(2);
+      expect(chatSpans).toHaveLength(2);
+
+      expect(agentSpans[0].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(40);
+      expect(agentSpans[0].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(
+        20
+      );
+      // Second agent run hit the local cache on every iteration: neither the chat span
+      // nor the agent span's `result.iterations` fallback may re-count cached tokens.
+      expect(
+        agentSpans[1].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]
+      ).toBeUndefined();
+      expect(
+        agentSpans[1].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]
+      ).toBeUndefined();
+      expect(
+        chatSpans[1].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]
+      ).toBeUndefined();
+      expect(
+        chatSpans[1].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]
+      ).toBeUndefined();
+
+      const { resourceMetrics } = await getMetricReader().collect();
+      const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
+      const clientInputUsage = metrics.find(
+        m =>
+          m.descriptor.name ===
+          METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS
+      );
+      const totalClientInputTokens = (clientInputUsage?.dataPoints ?? [])
+        .map(dp => (typeof dp.value === 'number' ? dp.value : 0))
+        .reduce((acc, v) => acc + v, 0);
+      expect(totalClientInputTokens).toBe(40);
     });
   });
 });
