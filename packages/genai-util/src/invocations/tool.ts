@@ -48,17 +48,14 @@ function nonEmptyString(value: string | undefined): string | undefined {
 function buildInitialAttributes(
   options: ToolInvocationOptions,
   operationName: string,
-  toolName: string | undefined,
+  toolName: string,
   contentCaptureMode: ContentCaptureMode
 ): Attributes {
   const attrs: Attributes = {
     ...options.attributes,
     [ATTR_GEN_AI_OPERATION_NAME]: operationName,
+    [ATTR_GEN_AI_TOOL_NAME]: toolName,
   };
-
-  if (toolName) {
-    attrs[ATTR_GEN_AI_TOOL_NAME] = toolName;
-  }
 
   if (options.agentName) {
     attrs[ATTR_GEN_AI_AGENT_NAME] = options.agentName;
@@ -97,7 +94,7 @@ function buildInitialAttributes(
 export class ToolInvocation extends BaseInvocation {
   private readonly _contentCaptureMode: ContentCaptureMode;
   private readonly _operationName: string;
-  private _toolName?: string;
+  private _toolName: string;
   private readonly _toolType?: ToolType;
   private readonly _agentName?: string;
   private _transferMode?: TransferMode;
@@ -117,8 +114,11 @@ export class ToolInvocation extends BaseInvocation {
     const contentCaptureMode = handler.getContentCaptureMode();
     const operationName =
       options.operationName ?? GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL;
-    const toolName = nonEmptyString(options.toolName);
-    const spanName = toolName ? `${operationName} ${toolName}` : operationName;
+    const trimmedToolName = nonEmptyString(options.toolName);
+    const toolName = trimmedToolName ?? options.toolName;
+    const spanName = trimmedToolName
+      ? `${operationName} ${trimmedToolName}`
+      : operationName;
 
     // Span name follows `{gen_ai.operation.name} {gen_ai.tool.name}` (or just
     // `{gen_ai.operation.name}` when `toolName` is blank), built from the resolved
@@ -237,10 +237,9 @@ export class ToolInvocation extends BaseInvocation {
    * {@link BaseInvocation._getMetricAttributes}.
    */
   protected override _getSemconvMetricAttributes(): Attributes {
-    const metricAttrs: Attributes = {};
-    if (this._toolName) {
-      metricAttrs[ATTR_GEN_AI_TOOL_NAME] = this._toolName;
-    }
+    const metricAttrs: Attributes = {
+      [ATTR_GEN_AI_TOOL_NAME]: this._toolName,
+    };
     if (this._agentName) {
       metricAttrs[ATTR_GEN_AI_AGENT_NAME] = this._agentName;
     }

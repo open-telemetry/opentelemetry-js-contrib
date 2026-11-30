@@ -445,10 +445,7 @@ describe('ToolInvocation', () => {
       undefined
     );
     assert.strictEqual(blankNameSpan.name, 'execute_tool');
-    assert.strictEqual(
-      blankNameSpan.attributes[ATTR_GEN_AI_TOOL_NAME],
-      undefined
-    );
+    assert.strictEqual(blankNameSpan.attributes[ATTR_GEN_AI_TOOL_NAME], '  ');
   });
 
   // `gen_ai.agent.name` and `gen_ai.operation.name` are listed by the semantic conventions
