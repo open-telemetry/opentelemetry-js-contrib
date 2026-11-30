@@ -218,7 +218,13 @@ function finalizeAgentInvocation(
       inputTokenCount: activeRecord.inputTokens,
       outputTokenCount: activeRecord.outputTokens,
     });
-  } else if (isRecord(result) && Array.isArray(result.iterations)) {
+  } else if (
+    // Skip the `result.iterations` fallback when child `ChatModel` calls hit BeeAI's
+    // local cache, because `iter.raw.usage` still carries the cached provider counts.
+    !activeRecord?.hasCachedInference &&
+    isRecord(result) &&
+    Array.isArray(result.iterations)
+  ) {
     let inputTokens: number | undefined;
     let outputTokens: number | undefined;
     for (const iter of result.iterations) {

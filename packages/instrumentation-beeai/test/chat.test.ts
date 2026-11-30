@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
+import { context, SpanKind, SpanStatusCode } from '@opentelemetry/api';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { getTestSpans } from '@opentelemetry/contrib-test-utils';
 import {
   ATTR_GEN_AI_OUTPUT_TYPE,
@@ -19,12 +20,14 @@ import { z } from 'zod';
 
 import { instrumentation } from './load-instrumentation';
 import type * as bee from 'beeai-framework';
-import { ChatModelOutput } from 'beeai-framework/backend/chat';
+import { ChatModel, ChatModelOutput } from 'beeai-framework/backend/chat';
 import {
   AssistantMessage,
   SystemMessage,
   UserMessage,
 } from 'beeai-framework/backend/message';
+import { SlidingCache } from 'beeai-framework/cache/slidingCache';
+import { UnconstrainedCache } from 'beeai-framework/cache/unconstrainedCache';
 import { convertBeeAIMessage, mapProviderName } from '../src/utils';
 import {
   ATTR_GEN_AI_INPUT_MESSAGES,
@@ -765,6 +768,290 @@ describe('BeeAIInstrumentation - ChatModel', () => {
           ],
         },
       ]);
+    });
+
+    it('skips recording token usage on sequential local ChatModel cache hits', async () => {
+      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      let providerCalls = 0;
+      const llm = new MockChatModel({
+        modelId: 'gpt-4o',
+        providerId: 'openai',
+        responses: [
+          () => {
+            providerCalls++;
+            const msg = new AssistantMessage('Cached answer');
+            (msg as { id?: string }).id = 'resp_cache_1';
+            return new ChatModelOutput(
+              [msg],
+              { promptTokens: 12, completionTokens: 8, totalTokens: 20 },
+              'stop'
+            );
+          },
+        ],
+      });
+      llm.config({ cache: new SlidingCache({ size: 10 }) });
+
+      const first = await llm.create({
+        messages: [new UserMessage('Repeat me')],
+      });
+      const second = await llm.create({
+        messages: [new UserMessage('Repeat me')],
+      });
+
+      expect(providerCalls).toBe(1);
+      expect(first.getTextContent()).toBe('Cached answer');
+      expect(second.getTextContent()).toBe('Cached answer');
+
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(2);
+      expect(spans[0].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(12);
+      expect(spans[0].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(8);
+      expect(
+        spans[1].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]
+      ).toBeUndefined();
+      expect(
+        spans[1].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]
+      ).toBeUndefined();
+      // Other response metadata and content are still captured on cache hits.
+      expect(spans[1].attributes[ATTR_GEN_AI_RESPONSE_ID]).toBe('resp_cache_1');
+      expect(spans[1].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]).toEqual([
+        'stop',
+      ]);
+      expect(
+        JSON.parse(spans[1].attributes[ATTR_GEN_AI_OUTPUT_MESSAGES] as string)
+      ).toEqual([
+        {
+          role: 'assistant',
+          parts: [{ type: 'text', content: 'Cached answer' }],
+        },
+      ]);
+
+      const collectTokenSums = async () => {
+        const { resourceMetrics } = await getMetricReader().collect();
+        const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
+        const counterSum = (name: string) =>
+          (metrics.find(m => m.descriptor.name === name)?.dataPoints ?? [])
+            .map(dp => (typeof dp.value === 'number' ? dp.value : 0))
+            .reduce((acc, v) => acc + v, 0);
+        const histSum = (name: string) =>
+          (metrics.find(m => m.descriptor.name === name)?.dataPoints ?? [])
+            .map(dp =>
+              typeof dp.value === 'object' &&
+              dp.value !== null &&
+              'sum' in dp.value &&
+              typeof dp.value.sum === 'number'
+                ? dp.value.sum
+                : 0
+            )
+            .reduce((acc, v) => acc + v, 0);
+        return {
+          usageIn: counterSum(
+            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS
+          ),
+          usageOut: counterSum(
+            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS
+          ),
+          opIn: histSum(METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS),
+          opOut: histSum(
+            METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS
+          ),
+        };
+      };
+
+      expect(await collectTokenSums()).toEqual({
+        usageIn: 12,
+        usageOut: 8,
+        opIn: 12,
+        opOut: 8,
+      });
+
+      // A subsequent distinct prompt (cache miss) still records tokens normally.
+      await llm.create({ messages: [new UserMessage('Different prompt')] });
+      expect(providerCalls).toBe(2);
+      expect(await collectTokenSums()).toEqual({
+        usageIn: 24,
+        usageOut: 16,
+        opIn: 24,
+        opOut: 16,
+      });
+    });
+
+    it('avoids double-counting on concurrent in-flight cache deduplication and shared lazy Run re-execution', async () => {
+      let providerCalls = 0;
+      let signalEntered: (() => void) | undefined;
+      let releaseProvider: (() => void) | undefined;
+      const createBarrier = () => {
+        const entered = new Promise<void>(resolve => {
+          signalEntered = resolve;
+        });
+        const gate = new Promise<void>(resolve => {
+          releaseProvider = resolve;
+        });
+        return { entered, gate };
+      };
+      let currentGate = Promise.resolve();
+
+      const llm = new MockChatModel({
+        modelId: 'gpt-4o',
+        providerId: 'openai',
+        responses: [
+          async () => {
+            providerCalls++;
+            signalEntered?.();
+            await currentGate;
+            return new ChatModelOutput(
+              [new AssistantMessage('Deduplicated reply')],
+              { promptTokens: 12, completionTokens: 8, totalTokens: 20 },
+              'stop'
+            );
+          },
+        ],
+      });
+      llm.config({ cache: new UnconstrainedCache() });
+
+      // 1. Concurrent re-awaiting of the same cold Run (shares `effectiveInput`):
+      // Call 2 joins Call 1's in-flight cache Task and wakes up before Call 1 finishes `onSuccess`.
+      const barrier1 = createBarrier();
+      currentGate = barrier1.gate;
+      const sharedRun = llm.create({
+        messages: [new UserMessage('Shared concurrent prompt')],
+      });
+      const sharedFirst = sharedRun.then(res => res);
+      await barrier1.entered;
+      const sharedSecond = sharedRun.then(res => res);
+      await new Promise(resolve => setImmediate(resolve));
+      releaseProvider?.();
+      await Promise.all([sharedFirst, sharedSecond]);
+
+      // 2. Separate concurrent requests with identical input deduplicate via cache Task.
+      const barrier2 = createBarrier();
+      currentGate = barrier2.gate;
+      const separateFirst = llm
+        .create({ messages: [new UserMessage('Separate concurrent')] })
+        .then(res => res);
+      await barrier2.entered;
+      const separateSecond = llm
+        .create({ messages: [new UserMessage('Separate concurrent')] })
+        .then(res => res);
+      await new Promise(resolve => setImmediate(resolve));
+      releaseProvider?.();
+      await Promise.all([separateFirst, separateSecond]);
+
+      expect(providerCalls).toBe(2);
+
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(4);
+      const recordedSpans = spans.filter(
+        s => s.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS] !== undefined
+      );
+      const cachedSpans = spans.filter(
+        s => s.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS] === undefined
+      );
+      expect(recordedSpans).toHaveLength(2);
+      expect(cachedSpans).toHaveLength(2);
+
+      const { resourceMetrics } = await getMetricReader().collect();
+      const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
+      const sumCounter = (name: string) =>
+        (metrics.find(m => m.descriptor.name === name)?.dataPoints ?? [])
+          .map(dp => (typeof dp.value === 'number' ? dp.value : 0))
+          .reduce((acc, v) => acc + v, 0);
+
+      expect(
+        sumCounter(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS)
+      ).toBe(24);
+      expect(
+        sumCounter(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS)
+      ).toBe(16);
+    });
+
+    it('skips recording token usage on streaming local cache hits', async () => {
+      const chunk1 = new ChatModelOutput([new AssistantMessage('Hello ')]);
+      const chunk2 = new ChatModelOutput(
+        [new AssistantMessage('cached stream!')],
+        { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+        'stop'
+      );
+      const llm = new MockChatModel({
+        modelId: 'llama3.1',
+        providerId: 'ollama',
+        streamChunks: [chunk1, chunk2],
+      });
+      llm.config({ cache: new SlidingCache({ size: 10 }) });
+
+      const first = await llm.create({
+        messages: [new UserMessage('Stream once')],
+        stream: true,
+      });
+      const second = await llm.create({
+        messages: [new UserMessage('Stream once')],
+        stream: true,
+      });
+
+      expect(first.getTextContent()).toBe('Hello cached stream!');
+      expect(second.getTextContent()).toBe('Hello cached stream!');
+
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(2);
+      expect(spans[0].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(10);
+      expect(spans[0].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(5);
+      expect(
+        spans[1].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]
+      ).toBeUndefined();
+      expect(
+        spans[1].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]
+      ).toBeUndefined();
+      expect(spans[1].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]).toEqual([
+        'stop',
+      ]);
+
+      const { resourceMetrics } = await getMetricReader().collect();
+      const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
+      const sumCounter = (name: string) =>
+        (metrics.find(m => m.descriptor.name === name)?.dataPoints ?? [])
+          .map(dp => (typeof dp.value === 'number' ? dp.value : 0))
+          .reduce((acc, v) => acc + v, 0);
+      expect(
+        sumCounter(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS)
+      ).toBe(10);
+      expect(
+        sumCounter(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS)
+      ).toBe(5);
+    });
+
+    it('detects sequential cache hits even without an active async OTel ContextManager and unpatches createCacheAccessor on disable', async () => {
+      const llm = new MockChatModel({
+        modelId: 'gpt-4o',
+        providerId: 'openai',
+      });
+      llm.config({ cache: new SlidingCache({ size: 10 }) });
+
+      // Simulate a minimal setup using NoopContextManager (e.g. TracerProvider without NodeSDK).
+      context.disable();
+      try {
+        await llm.create({ messages: [new UserMessage('Noop ctx cached')] });
+        await llm.create({ messages: [new UserMessage('Noop ctx cached')] });
+      } finally {
+        context.setGlobalContextManager(
+          new AsyncLocalStorageContextManager().enable()
+        );
+      }
+
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(2);
+      expect(spans[0].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(12);
+      expect(spans[0].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(8);
+      expect(
+        spans[1].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]
+      ).toBeUndefined();
+      expect(
+        spans[1].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]
+      ).toBeUndefined();
+
+      const proto = ChatModel.prototype as unknown as Record<string, unknown>;
+      const patchedAccessor = proto.createCacheAccessor;
+      instrumentation.disable();
+      expect(proto.createCacheAccessor).not.toBe(patchedAccessor);
     });
   });
 });
