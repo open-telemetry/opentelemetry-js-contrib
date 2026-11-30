@@ -215,9 +215,10 @@ export abstract class AgentInvocation extends BaseInvocation {
       ? [...options.inputMessages]
       : undefined;
     this._systemInstructions = options.systemInstructions;
-    this._toolDefinitions = options.toolDefinitions
-      ? [...options.toolDefinitions]
-      : undefined;
+    this._toolDefinitions =
+      options.toolDefinitions && this._contentCaptureMode === 'span_only'
+        ? [...options.toolDefinitions]
+        : undefined;
   }
 
   /**
@@ -346,7 +347,9 @@ export abstract class AgentInvocation extends BaseInvocation {
    * Serialized once when the invocation ends if `contentCaptureMode` is `'span_only'`.
    */
   public setToolDefinitions(definitions: ToolDefinitions): this {
-    this._toolDefinitions = [...definitions];
+    if (this._contentCaptureMode === 'span_only') {
+      this._toolDefinitions = [...definitions];
+    }
     return this;
   }
 

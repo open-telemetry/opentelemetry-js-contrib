@@ -355,11 +355,12 @@ describe('ToolInvocation', () => {
     );
   });
 
-  it('should record transfer mode and target name from options and setTransfer', () => {
+  it('should record transfer mode and target name from options and setTransfer', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
+      meterProvider: ctx.meterProvider,
     });
 
     handler
@@ -384,6 +385,7 @@ describe('ToolInvocation', () => {
     inv.setToolCallId('late_id');
     inv.setToolDescription('late_desc');
     inv.setArguments({ late: true });
+    inv.setResult({ late: true });
     inv.setTransfer(GEN_AI_TRANSFER_MODE_VALUE_PASS_CONTROL, 'late_target');
 
     const targetWithoutMode = handler.startTool({
@@ -450,8 +452,81 @@ describe('ToolInvocation', () => {
       switchedSpan.attributes[ATTR_GEN_AI_TRANSFER_TARGET_NAME],
       undefined
     );
-    assert.strictEqual(blankNameSpan.name, 'execute_tool');
-    assert.strictEqual(blankNameSpan.attributes[ATTR_GEN_AI_TOOL_NAME], '  ');
+    assert.strictEqual(blankNameSpan.name, 'execute_tool unknown');
+    assert.strictEqual(
+      blankNameSpan.attributes[ATTR_GEN_AI_TOOL_NAME],
+      'unknown'
+    );
+
+    const { resourceMetrics } = await ctx.metricReader.collect();
+    const durationMetric = resourceMetrics.scopeMetrics
+      .flatMap(sm => sm.metrics)
+      .find(m => m.descriptor.name === METRIC_GEN_AI_EXECUTE_TOOL_DURATION);
+    assert.ok(durationMetric);
+    let hasUnknownMetricPoint = false;
+    for (const dp of durationMetric.dataPoints) {
+      if (dp.attributes[ATTR_GEN_AI_TOOL_NAME] === 'unknown') {
+        hasUnknownMetricPoint = true;
+      }
+    }
+    assert.strictEqual(hasUnknownMetricPoint, true);
+  });
+
+  it('should snapshot toolArguments at start and ignore setArguments when capture mode is none', () => {
+    const seen: Attributes[] = [];
+    const samplingTracerProvider = new TracerProvider({
+      spanProcessors: [
+        new SimpleSpanProcessor({ exporter: ctx.memoryExporter }),
+      ],
+      sampler: {
+        shouldSample(_ctx, _traceId, _name, _kind, attributes) {
+          seen.push(attributes);
+          return { decision: SamplingDecision.RECORD_AND_SAMPLED };
+        },
+        toString: () => 'CapturingSampler',
+      },
+    });
+
+    const captureHandler = new TelemetryHandler({
+      instrumentationName: 'test-instrumentation',
+      instrumentationVersion: '1.0.0',
+      tracerProvider: samplingTracerProvider,
+      contentCaptureMode: 'span_only',
+    });
+
+    const mutableArgs = { expr: '2+2' };
+    const inv = captureHandler.startTool({
+      toolName: 'calculator',
+      toolArguments: mutableArgs,
+    });
+    mutableArgs.expr = 'mutated';
+    inv.stop();
+
+    assert.strictEqual(
+      seen[0][ATTR_GEN_AI_TOOL_CALL_ARGUMENTS],
+      '{"expr":"2+2"}'
+    );
+    const [capturedSpan] = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(
+      capturedSpan.attributes[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS],
+      '{"expr":"2+2"}'
+    );
+
+    const noneHandler = new TelemetryHandler({
+      instrumentationName: 'test-instrumentation',
+      instrumentationVersion: '1.0.0',
+      tracerProvider: ctx.tracerProvider,
+      contentCaptureMode: 'none',
+    });
+    const noneInv = noneHandler.startTool({ toolName: 'calculator' });
+    noneInv.setArguments({ expr: 'secret' });
+    noneInv.stop();
+
+    const [, noneSpan] = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(
+      noneSpan.attributes[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS],
+      undefined
+    );
   });
 
   // `gen_ai.agent.name` and `gen_ai.operation.name` are listed by the semantic conventions

@@ -542,7 +542,10 @@ export interface EmbeddingInvocationOptions extends CommonInvocationOptions {
  * Options for starting a tool execution invocation.
  */
 export interface ToolInvocationOptions extends CommonInvocationOptions {
-  /** Name of the tool being executed (`gen_ai.tool.name`). */
+  /**
+   * Name of the tool being executed (`gen_ai.tool.name`).
+   * Blank or whitespace-only names fall back to `'unknown'`.
+   */
   toolName: string;
   /**
    * Operation name (`gen_ai.operation.name`). Defaults to `'execute_tool'`.
