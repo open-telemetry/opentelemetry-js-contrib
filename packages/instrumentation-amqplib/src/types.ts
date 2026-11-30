@@ -90,9 +90,9 @@ export interface AmqplibInstrumentationConfig extends InstrumentationConfig {
   useLinksForConsume?: boolean;
 
   /**
-   * Capture the `messaging.rabbitmq.cluster.name` span attribute, populated from the
+   * Capture the `rabbitmq.cluster.name` span attribute, populated from the
    * broker's reported `cluster_name` server property. Not yet part of
-   * `@opentelemetry/semantic-conventions` (see `ATTR_MESSAGING_RABBITMQ_CLUSTER_NAME`'s
+   * `@opentelemetry/semantic-conventions` (see `ATTR_RABBITMQ_CLUSTER_NAME`'s
    * doc comment in `./semconv`), and not every broker reports one, so this is opt-in.
    *
    * Default is false
@@ -100,9 +100,9 @@ export interface AmqplibInstrumentationConfig extends InstrumentationConfig {
   captureClusterName?: boolean;
 
   /**
-   * Capture the `messaging.rabbitmq.vhost.name` span attribute, populated from the
+   * Capture the `rabbitmq.vhost.name` span attribute, populated from the
    * connection's virtual host. Not yet part of `@opentelemetry/semantic-conventions`
-   * (see `ATTR_MESSAGING_RABBITMQ_VHOST_NAME`'s doc comment in `./semconv`).
+   * (see `ATTR_RABBITMQ_VHOST_NAME`'s doc comment in `./semconv`).
    *
    * Default is false
    */

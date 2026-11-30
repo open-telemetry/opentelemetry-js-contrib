@@ -14,8 +14,8 @@ import {
 } from '@opentelemetry/semantic-conventions';
 import {
   ATTR_MESSAGING_SYSTEM,
-  ATTR_MESSAGING_RABBITMQ_CLUSTER_NAME,
-  ATTR_MESSAGING_RABBITMQ_VHOST_NAME,
+  ATTR_RABBITMQ_CLUSTER_NAME,
+  ATTR_RABBITMQ_VHOST_NAME,
 } from '../src/semconv';
 import {
   ATTR_MESSAGING_PROTOCOL,
@@ -68,12 +68,12 @@ describe('utils', () => {
 
     it('is omitted by default (captureClusterName: false)', () => {
       const attributes = getConnectionAttributesFromServer(fakeConn, false);
-      expect(attributes[ATTR_MESSAGING_RABBITMQ_CLUSTER_NAME]).toBeUndefined();
+      expect(attributes[ATTR_RABBITMQ_CLUSTER_NAME]).toBeUndefined();
     });
 
     it('is included when captureClusterName: true', () => {
       const attributes = getConnectionAttributesFromServer(fakeConn, true);
-      expect(attributes[ATTR_MESSAGING_RABBITMQ_CLUSTER_NAME]).toEqual(
+      expect(attributes[ATTR_RABBITMQ_CLUSTER_NAME]).toEqual(
         'rabbit@localhost'
       );
     });
@@ -86,7 +86,7 @@ describe('utils', () => {
         noClusterNameConn,
         true
       );
-      expect(attributes[ATTR_MESSAGING_RABBITMQ_CLUSTER_NAME]).toBeUndefined();
+      expect(attributes[ATTR_RABBITMQ_CLUSTER_NAME]).toBeUndefined();
     });
   });
 
@@ -102,7 +102,7 @@ describe('utils', () => {
         [ATTR_SERVER_ADDRESS]: 'host',
         [ATTR_SERVER_PORT]: 10000,
         [ATTR_MESSAGING_URL]: 'amqp://user:***@host:10000/vhost',
-        [ATTR_MESSAGING_RABBITMQ_VHOST_NAME]: 'vhost',
+        [ATTR_RABBITMQ_VHOST_NAME]: 'vhost',
       });
     });
 
@@ -117,7 +117,7 @@ describe('utils', () => {
         [ATTR_SERVER_ADDRESS]: 'ho%61st',
         [ATTR_SERVER_PORT]: 10000,
         [ATTR_MESSAGING_URL]: 'amqp://user%61:***@ho%61st:10000/v%2fhost',
-        [ATTR_MESSAGING_RABBITMQ_VHOST_NAME]: 'v/host',
+        [ATTR_RABBITMQ_VHOST_NAME]: 'v/host',
       });
     });
 
@@ -129,7 +129,7 @@ describe('utils', () => {
         [ATTR_SERVER_ADDRESS]: 'localhost',
         [ATTR_SERVER_PORT]: 5672,
         [ATTR_MESSAGING_URL]: 'amqp://',
-        [ATTR_MESSAGING_RABBITMQ_VHOST_NAME]: '/',
+        [ATTR_RABBITMQ_VHOST_NAME]: '/',
       });
     });
 
@@ -171,7 +171,7 @@ describe('utils', () => {
         [ATTR_SERVER_ADDRESS]: 'host',
         [ATTR_SERVER_PORT]: 5672,
         [ATTR_MESSAGING_URL]: 'amqp://host',
-        [ATTR_MESSAGING_RABBITMQ_VHOST_NAME]: '/',
+        [ATTR_RABBITMQ_VHOST_NAME]: '/',
       });
     });
 
@@ -186,7 +186,7 @@ describe('utils', () => {
         [ATTR_SERVER_ADDRESS]: 'localhost',
         [ATTR_SERVER_PORT]: 5672,
         [ATTR_MESSAGING_URL]: 'amqp:///vhost',
-        [ATTR_MESSAGING_RABBITMQ_VHOST_NAME]: 'vhost',
+        [ATTR_RABBITMQ_VHOST_NAME]: 'vhost',
       });
     });
 
@@ -198,7 +198,7 @@ describe('utils', () => {
         [ATTR_SERVER_ADDRESS]: 'host',
         [ATTR_SERVER_PORT]: 5672,
         [ATTR_MESSAGING_URL]: 'amqp://host/',
-        [ATTR_MESSAGING_RABBITMQ_VHOST_NAME]: '/',
+        [ATTR_RABBITMQ_VHOST_NAME]: '/',
       });
     });
 
@@ -213,7 +213,7 @@ describe('utils', () => {
         [ATTR_SERVER_ADDRESS]: 'host',
         [ATTR_SERVER_PORT]: 5672,
         [ATTR_MESSAGING_URL]: 'amqp://host/%2f',
-        [ATTR_MESSAGING_RABBITMQ_VHOST_NAME]: '/',
+        [ATTR_RABBITMQ_VHOST_NAME]: '/',
       });
     });
 
@@ -225,7 +225,7 @@ describe('utils', () => {
         [ATTR_SERVER_ADDRESS]: '[::1]',
         [ATTR_SERVER_PORT]: 5672,
         [ATTR_MESSAGING_URL]: 'amqp://[::1]',
-        [ATTR_MESSAGING_RABBITMQ_VHOST_NAME]: '/',
+        [ATTR_RABBITMQ_VHOST_NAME]: '/',
       });
     });
 
@@ -261,7 +261,7 @@ describe('utils', () => {
           },
           true
         );
-        expect(attributes[ATTR_MESSAGING_RABBITMQ_VHOST_NAME]).toEqual('/');
+        expect(attributes[ATTR_RABBITMQ_VHOST_NAME]).toEqual('/');
       });
 
       it('reads vhost from a url object', () => {
@@ -272,7 +272,7 @@ describe('utils', () => {
           },
           true
         );
-        expect(attributes[ATTR_MESSAGING_RABBITMQ_VHOST_NAME]).toEqual(
+        expect(attributes[ATTR_RABBITMQ_VHOST_NAME]).toEqual(
           'my-vhost'
         );
       });
@@ -285,7 +285,7 @@ describe('utils', () => {
           },
           true
         );
-        expect(attributes[ATTR_MESSAGING_RABBITMQ_VHOST_NAME]).toEqual('/');
+        expect(attributes[ATTR_RABBITMQ_VHOST_NAME]).toEqual('/');
       });
     });
 
@@ -296,7 +296,7 @@ describe('utils', () => {
           false
         );
         expect(
-          attributes[ATTR_MESSAGING_RABBITMQ_VHOST_NAME]
+          attributes[ATTR_RABBITMQ_VHOST_NAME]
         ).toBeUndefined();
         // unrelated attributes are unaffected
         expect(attributes[ATTR_SERVER_ADDRESS]).toEqual('host');
@@ -308,7 +308,7 @@ describe('utils', () => {
           false
         );
         expect(
-          attributes[ATTR_MESSAGING_RABBITMQ_VHOST_NAME]
+          attributes[ATTR_RABBITMQ_VHOST_NAME]
         ).toBeUndefined();
         expect(attributes[ATTR_SERVER_ADDRESS]).toEqual('host');
       });

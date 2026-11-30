@@ -17,8 +17,8 @@ import {
 } from '@opentelemetry/semantic-conventions';
 import {
   ATTR_MESSAGING_SYSTEM,
-  ATTR_MESSAGING_RABBITMQ_CLUSTER_NAME,
-  ATTR_MESSAGING_RABBITMQ_VHOST_NAME,
+  ATTR_RABBITMQ_CLUSTER_NAME,
+  ATTR_RABBITMQ_VHOST_NAME,
 } from './semconv';
 import {
   ATTR_MESSAGING_PROTOCOL,
@@ -134,10 +134,10 @@ export const getConnectionAttributesFromServer = (
   }
   if (captureClusterName) {
     // Experimental — not yet in @opentelemetry/semantic-conventions, see
-    // ATTR_MESSAGING_RABBITMQ_CLUSTER_NAME's doc comment in ./semconv.
+    // ATTR_RABBITMQ_CLUSTER_NAME's doc comment in ./semconv.
     const clusterName = conn.serverProperties['cluster_name'];
     if (clusterName) {
-      attributes[ATTR_MESSAGING_RABBITMQ_CLUSTER_NAME] = clusterName;
+      attributes[ATTR_RABBITMQ_CLUSTER_NAME] = clusterName;
     }
   }
   return attributes;
@@ -183,13 +183,13 @@ export const getConnectionAttributesFromUrl = (
 
     if (captureVhostName) {
       // Experimental — not yet in @opentelemetry/semantic-conventions, see
-      // ATTR_MESSAGING_RABBITMQ_VHOST_NAME's doc comment in ./semconv.
+      // ATTR_RABBITMQ_VHOST_NAME's doc comment in ./semconv.
       const vhost = getVhost(connectOptions?.vhost);
       Object.assign(
         attributes,
         extractConnectionAttributeOrLog(
           url,
-          ATTR_MESSAGING_RABBITMQ_VHOST_NAME,
+          ATTR_RABBITMQ_VHOST_NAME,
           vhost,
           'vhost'
         )
@@ -237,7 +237,7 @@ export const getConnectionAttributesFromUrl = (
 
       if (captureVhostName) {
         // Experimental — not yet in @opentelemetry/semantic-conventions, see
-        // ATTR_MESSAGING_RABBITMQ_VHOST_NAME's doc comment in ./semconv.
+        // ATTR_RABBITMQ_VHOST_NAME's doc comment in ./semconv.
         // Mirrors amqplib's own lib/connect.js: parts.pathname.substr(1).
         const vhost = getVhost(
           urlParts.pathname ? urlParts.pathname.substring(1) : null
@@ -246,7 +246,7 @@ export const getConnectionAttributesFromUrl = (
           attributes,
           extractConnectionAttributeOrLog(
             censoredUrl,
-            ATTR_MESSAGING_RABBITMQ_VHOST_NAME,
+            ATTR_RABBITMQ_VHOST_NAME,
             vhost,
             'vhost'
           )
