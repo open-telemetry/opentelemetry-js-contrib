@@ -9,8 +9,12 @@ import { GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT } from '@opentelemetry/genai-u
 import { expect } from 'expect';
 import * as sinon from 'sinon';
 
+import { Version as beeVersion } from 'beeai-framework';
 import { BaseAgent } from 'beeai-framework/agents/base';
-import { RemoteAgent } from 'beeai-framework/agents/experimental/remote/agent';
+// Type-only import: on `beeai-framework` < 0.1.13, importing `remote/agent` at
+// runtime crashes test loading with ERR_MODULE_NOT_FOUND for optional peer dep
+// `@i-am-bee/acp-sdk`. Load it lazily inside the >= 0.1.13 test below instead.
+import type * as RemoteAgentModule from 'beeai-framework/agents/experimental/remote/agent';
 import { LangChainChatModel } from 'beeai-framework/adapters/langchain/backend/chat';
 import { LangChainEmbeddingModel } from 'beeai-framework/adapters/langchain/backend/embedding';
 import { LangChainTool } from 'beeai-framework/adapters/langchain/tools';
@@ -263,7 +267,19 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
   });
 
   describe('Experimental RemoteAgent opt-out', () => {
-    it('skips local INTERNAL agent spans and metrics on RemoteAgent while preserving caller context', async () => {
+    it('skips local INTERNAL agent spans and metrics on RemoteAgent while preserving caller context', async function () {
+      // `beeai-framework` 0.1.9-0.1.12 statically import optional peer dep
+      // `@i-am-bee/acp-sdk` from `agents/experimental/remote/agent` (removed in
+      // 0.1.13) and use an ACP client constructor/API instead of `RestfulClient`.
+      // Gate on >= 0.1.13 and require() lazily so `test-all-versions` does not
+      // crash with ERR_MODULE_NOT_FOUND on older versions.
+      if (!supportsRestfulRemoteAgent(beeVersion)) {
+        this.skip();
+      }
+
+      const { RemoteAgent } =
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        require('beeai-framework/agents/experimental/remote/agent') as typeof RemoteAgentModule;
       const remoteAgent = new RemoteAgent({
         agentName: 'weather-acp-agent',
         url: 'http://127.0.0.1:8080',
@@ -319,5 +335,72 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
       const metrics = collected.resourceMetrics.scopeMetrics[0]?.metrics ?? [];
       expect(metrics).toHaveLength(0);
     });
+
+    it('skips local INTERNAL agent spans and metrics for remote-namespace agents across all supported versions', async () => {
+      // Keeps the `['agent', 'remote']` emitter-namespace opt-out covered on
+      // `beeai-framework` 0.1.9-0.1.12 (where the real `RemoteAgent` test above
+      // is skipped) without pulling in optional peer dep `@i-am-bee/acp-sdk`.
+      let observedParentSpanId: string | undefined;
+
+      class StubRemoteAgent extends BaseAgent<
+        { prompt: string },
+        { message: AssistantMessage }
+      > {
+        public emitter = Emitter.root.child({
+          namespace: ['agent', 'remote'],
+          creator: this,
+        });
+        public memory = new UnconstrainedMemory();
+
+        protected async _run() {
+          observedParentSpanId = trace.getActiveSpan()?.spanContext().spanId;
+          return { message: new AssistantMessage('Sunny, 72F') };
+        }
+
+        override loadSnapshot() {}
+      }
+
+      const remoteAgent = new StubRemoteAgent();
+      const appTracer = trace.getTracer('app-test');
+      let callerSpanId: string | undefined;
+      const out = await appTracer.startActiveSpan('caller-op', async span => {
+        callerSpanId = span.spanContext().spanId;
+        try {
+          return await remoteAgent.run({ prompt: 'Weather in SF?' });
+        } finally {
+          span.end();
+        }
+      });
+
+      expect(out.message.text).toBe('Sunny, 72F');
+      expect(observedParentSpanId).toBe(callerSpanId);
+
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(1);
+      expect(spans[0].name).toBe('caller-op');
+
+      (remoteAgent as unknown as { isRunning: boolean }).isRunning = true;
+      expect(() => remoteAgent.run({ prompt: 'concurrent' })).toThrow(
+        /already running/i
+      );
+      expect(getTestSpans()).toHaveLength(1);
+
+      const collected = await getMetricReader().collect();
+      const metrics = collected.resourceMetrics.scopeMetrics[0]?.metrics ?? [];
+      expect(metrics).toHaveLength(0);
+    });
   });
 });
+
+function supportsRestfulRemoteAgent(version: string): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  if (!match) {
+    return false;
+  }
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  return (
+    major > 0 || (major === 0 && (minor > 1 || (minor === 1 && patch >= 13)))
+  );
+}
