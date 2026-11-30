@@ -358,6 +358,25 @@ describe('BaseInvocation', () => {
     );
   });
 
+  it('should still record metrics when recordException throws', () => {
+    const inv = new CustomInvocation('throwing-exception-span', handler);
+    const badError = new Error('boom');
+    Object.defineProperty(badError, 'stack', {
+      get() {
+        throw new Error('stack getter exploded');
+      },
+    });
+
+    inv.fail({ exception: badError, recordException: true });
+
+    assert.strictEqual(inv.recordMetricsCalls.length, 1);
+    assert.strictEqual(inv.recordMetricsCalls[0].errorType, 'Error');
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(spans[0].status.code, SpanStatusCode.ERROR);
+    assert.strictEqual(spans[0].attributes[ATTR_ERROR_TYPE], 'Error');
+  });
+
   it('should prioritize explicit errorType over exception in InvocationError', () => {
     const inv = new CustomInvocation('error-type-precedence-span', handler);
     inv.fail({
