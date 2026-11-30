@@ -1592,6 +1592,162 @@ describe('OpenTelemetry TanStack AI Middleware', () => {
       expect(capturedSpanA).toBe(toolSpanA.spanContext().spanId);
       expect(capturedSpanB).toBe(toolSpanB.spanContext().spanId);
     });
+
+    it('isolates tool executions across concurrent requests sharing the same tool and parent trace when B executes before A', async () => {
+      const middleware = openTelemetryMiddleware({
+        tracer: ctx.tracer,
+        tracerProvider: ctx.tracerProvider,
+      });
+
+      await ctx.tracer.startActiveSpan('parent-trace-span', async parentSpan => {
+        const reqA = createContext({ requestId: 'req-a-parent' });
+        const reqB = createContext({ requestId: 'req-b-parent' });
+
+        middleware.onStart?.(reqA);
+        middleware.onStart?.(reqB);
+
+        let capturedSpanA: string | undefined;
+        let capturedSpanB: string | undefined;
+        const originalFn = async (args: any) => {
+          const activeSpanId = trace
+            .getSpan(context.active())
+            ?.spanContext().spanId;
+          if (args.req === 'A') {
+            capturedSpanA = activeSpanId;
+          } else {
+            capturedSpanB = activeSpanId;
+          }
+          return { success: true, req: args.req };
+        };
+        const sharedTool = {
+          name: 'shared_calculator',
+          description: 'Calculator tool shared across concurrent requests',
+          execute: originalFn,
+        };
+
+        // Both concurrent requests queue under the shared active parent trace with identical toolCallId:
+        middleware.onBeforeToolCall?.(reqA, {
+          toolCallId: 'call_0',
+          toolName: 'shared_calculator',
+          args: { req: 'A' },
+          tool: sharedTool as any,
+          toolCall: {
+            id: 'call_0',
+            type: 'function',
+            function: { name: 'shared_calculator', arguments: '{"req":"A"}' },
+          },
+        });
+
+        middleware.onBeforeToolCall?.(reqB, {
+          toolCallId: 'call_0',
+          toolName: 'shared_calculator',
+          args: { req: 'B' },
+          tool: sharedTool as any,
+          toolCall: {
+            id: 'call_0',
+            type: 'function',
+            function: { name: 'shared_calculator', arguments: '{"req":"B"}' },
+          },
+        });
+
+        // Request B's tool executes FIRST under the active parent trace context:
+        const resB = await sharedTool.execute(
+          { req: 'B' },
+          { toolCallId: 'call_0' }
+        );
+        expect(resB).toEqual({ success: true, req: 'B' });
+
+        // Request A's tool executes SECOND under the active parent trace context:
+        const resA = await sharedTool.execute(
+          { req: 'A' },
+          { toolCallId: 'call_0' }
+        );
+        expect(resA).toEqual({ success: true, req: 'A' });
+
+        // Clean up B:
+        middleware.onAfterToolCall?.(reqB, {
+          toolCallId: 'call_0',
+          toolName: 'shared_calculator',
+          tool: sharedTool as any,
+          toolCall: {
+            id: 'call_0',
+            type: 'function',
+            function: { name: 'shared_calculator', arguments: '{"req":"B"}' },
+          },
+          ok: true,
+          duration: 10,
+          result: resB,
+        });
+        middleware.onFinish?.(reqB, {
+          finishReason: 'stop',
+          duration: 20,
+          content: 'done B',
+        });
+
+        // Clean up A:
+        middleware.onAfterToolCall?.(reqA, {
+          toolCallId: 'call_0',
+          toolName: 'shared_calculator',
+          tool: sharedTool as any,
+          toolCall: {
+            id: 'call_0',
+            type: 'function',
+            function: { name: 'shared_calculator', arguments: '{"req":"A"}' },
+          },
+          ok: true,
+          duration: 12,
+          result: resA,
+        });
+        middleware.onFinish?.(reqA, {
+          finishReason: 'stop',
+          duration: 25,
+          content: 'done A',
+        });
+
+        // Tool wrapper is restored:
+        expect(sharedTool.execute).toBe(originalFn);
+
+        parentSpan.end();
+
+        const spans = ctx.getSpans();
+        const toolSpans = spans.filter(
+          s =>
+            s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+            GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL
+        );
+
+        const agentSpanA = spans.find(
+          s =>
+            s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+              GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT &&
+            s.attributes['tanstack.ai.request.id'] === 'req-a-parent'
+        )!;
+        const agentSpanB = spans.find(
+          s =>
+            s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+              GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT &&
+            s.attributes['tanstack.ai.request.id'] === 'req-b-parent'
+        )!;
+
+        const toolSpanA = toolSpans.find(
+          s =>
+            (s.parentSpanContext?.spanId ?? (s as any).parentSpanId) ===
+            agentSpanA.spanContext().spanId
+        )!;
+        const toolSpanB = toolSpans.find(
+          s =>
+            (s.parentSpanContext?.spanId ?? (s as any).parentSpanId) ===
+            agentSpanB.spanContext().spanId
+        )!;
+
+        expect(toolSpanA).toBeDefined();
+        expect(toolSpanB).toBeDefined();
+
+        // Verify that even under a shared active parent trace, Request A ran inside toolSpanA and Request B ran inside toolSpanB:
+        expect(capturedSpanA).toBe(toolSpanA.spanContext().spanId);
+        expect(capturedSpanB).toBe(toolSpanB.spanContext().spanId);
+      });
+    });
   });
 
   describe('Early iteration stop', () => {
