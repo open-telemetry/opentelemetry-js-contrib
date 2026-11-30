@@ -520,6 +520,9 @@ export class LocalAgentInvocation extends AgentInvocation {
    * Set request parameters (`gen_ai.request.*`) discovered after the local agent span started.
    */
   public setRequestOptions(options: LocalAgentRequestOptions): this {
+    if (this._isEnded) {
+      return this;
+    }
     if (this._supportsModelAttributes) {
       const attrs = getAgentRequestOptionsAttributes(options, false);
       if (Object.keys(attrs).length > 0) {

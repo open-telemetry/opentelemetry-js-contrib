@@ -379,6 +379,12 @@ describe('ToolInvocation', () => {
     inv.setToolDescription('  Delegates to specialist  ');
     inv.setTransfer(GEN_AI_TRANSFER_MODE_VALUE_RETURN_TO_CALLER, 'specialist');
     inv.stop();
+    // Late calls after stop() must be ignored.
+    inv.setToolName('late_name');
+    inv.setToolCallId('late_id');
+    inv.setToolDescription('late_desc');
+    inv.setArguments({ late: true });
+    inv.setTransfer(GEN_AI_TRANSFER_MODE_VALUE_PASS_CONTROL, 'late_target');
 
     const targetWithoutMode = handler.startTool({
       toolName: 'regular_tool',

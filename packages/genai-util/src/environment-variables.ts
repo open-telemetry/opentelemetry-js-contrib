@@ -12,7 +12,8 @@ import type { ContentCaptureMode } from './types';
  *
  * Accepted values (case-insensitive):
  * - `'span_only'`, `'span'`, `'span_and_event'`, `'true'` → `'span_only'`
- * - `'none'`, `'no_content'`, `'false'`, `''` (or any other value) → `'none'`
+ * - `'none'`, `'no_content'`, `'false'` (or any unrecognized non-empty value) → `'none'`
+ * - Unset, empty (`''`), or whitespace-only → falls back to programmatic config (default `'none'`)
  */
 export const ENV_GENAI_CAPTURE_MESSAGE_CONTENT =
   'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT' as const;

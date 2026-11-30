@@ -531,6 +531,7 @@ describe('AgentInvocation', () => {
       const inv = handler.startLocalAgent({ agentName: 'OptsAgent' });
       inv.setRequestOptions({ temperature: 0.3, maxTokens: 128 });
       inv.stop();
+      inv.setRequestOptions({ temperature: 0.9, maxTokens: 999 });
 
       const [span] = ctx.memoryExporter.getFinishedSpans();
       assert.strictEqual(span.attributes[ATTR_GEN_AI_REQUEST_TEMPERATURE], 0.3);

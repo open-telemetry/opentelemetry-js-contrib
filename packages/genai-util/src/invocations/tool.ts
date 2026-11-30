@@ -48,8 +48,7 @@ function nonEmptyString(value: string | undefined): string | undefined {
 function buildInitialAttributes(
   options: ToolInvocationOptions,
   operationName: string,
-  toolName: string,
-  contentCaptureMode: ContentCaptureMode
+  toolName: string
 ): Attributes {
   const attrs: Attributes = {
     ...options.attributes,
@@ -72,15 +71,6 @@ function buildInitialAttributes(
   }
   if (options.toolType) {
     attrs[ATTR_GEN_AI_TOOL_TYPE] = options.toolType;
-  }
-  if (
-    options.toolArguments !== undefined &&
-    contentCaptureMode === 'span_only'
-  ) {
-    const formatted = serializeContent(options.toolArguments);
-    if (formatted) {
-      attrs[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS] = formatted;
-    }
   }
 
   return attrs;
@@ -125,12 +115,7 @@ export class ToolInvocation extends BaseInvocation {
     // operation name so overriding it cannot leave the span name out of sync.
     super(spanName, handler, {
       kind: SpanKind.INTERNAL,
-      attributes: buildInitialAttributes(
-        options,
-        operationName,
-        toolName,
-        contentCaptureMode
-      ),
+      attributes: buildInitialAttributes(options, operationName, toolName),
       metricAttributes: options.metricAttributes,
       context: options.parentContext,
       startTime: options.startTime,
@@ -141,6 +126,12 @@ export class ToolInvocation extends BaseInvocation {
     this._toolName = toolName;
     this._toolType = options.toolType;
     this._agentName = options.agentName;
+    if (
+      options.toolArguments !== undefined &&
+      contentCaptureMode === 'span_only'
+    ) {
+      this._arguments = options.toolArguments;
+    }
     const transferMode = nonEmptyString(options.transferMode);
     if (transferMode) {
       this._transferMode = transferMode as TransferMode;
@@ -154,6 +145,9 @@ export class ToolInvocation extends BaseInvocation {
    * Empty or whitespace-only names are ignored.
    */
   public setToolName(name: string): this {
+    if (this._isEnded) {
+      return this;
+    }
     const trimmed = nonEmptyString(name);
     if (!trimmed) {
       return this;
@@ -169,6 +163,9 @@ export class ToolInvocation extends BaseInvocation {
    * Empty strings are ignored; non-empty IDs are recorded verbatim.
    */
   public setToolCallId(id: string): this {
+    if (this._isEnded) {
+      return this;
+    }
     if (id) {
       this._span.setAttribute(ATTR_GEN_AI_TOOL_CALL_ID, id);
     }
@@ -180,6 +177,9 @@ export class ToolInvocation extends BaseInvocation {
    * Empty or whitespace-only values are ignored.
    */
   public setToolDescription(description: string): this {
+    if (this._isEnded) {
+      return this;
+    }
     const trimmed = nonEmptyString(description);
     if (trimmed) {
       this._span.setAttribute(ATTR_GEN_AI_TOOL_DESCRIPTION, trimmed);
@@ -195,6 +195,9 @@ export class ToolInvocation extends BaseInvocation {
    * if `contentCaptureMode` is `'span_only'`.
    */
   public setArguments(args: unknown): this {
+    if (this._isEnded) {
+      return this;
+    }
     if (this._contentCaptureMode === 'span_only') {
       this._arguments = args;
     }
@@ -221,6 +224,9 @@ export class ToolInvocation extends BaseInvocation {
    * invocation ends.
    */
   public setTransfer(mode: TransferMode, targetName?: string): this {
+    if (this._isEnded) {
+      return this;
+    }
     const trimmedMode = nonEmptyString(mode);
     if (!trimmedMode) {
       return this;
