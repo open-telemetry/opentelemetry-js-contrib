@@ -395,7 +395,9 @@ describe('ToolInvocation', () => {
     switchedMode.setTransfer(GEN_AI_TRANSFER_MODE_VALUE_RETURN_TO_CALLER);
     switchedMode.stop();
 
-    const [handoffSpan, asToolSpan, regularSpan, switchedSpan] =
+    handler.startTool({ toolName: '  ' }).stop();
+
+    const [handoffSpan, asToolSpan, regularSpan, switchedSpan, blankNameSpan] =
       ctx.memoryExporter.getFinishedSpans();
     assert.strictEqual(
       handoffSpan.attributes[ATTR_GEN_AI_TRANSFER_MODE],
@@ -440,6 +442,11 @@ describe('ToolInvocation', () => {
     );
     assert.strictEqual(
       switchedSpan.attributes[ATTR_GEN_AI_TRANSFER_TARGET_NAME],
+      undefined
+    );
+    assert.strictEqual(blankNameSpan.name, 'execute_tool');
+    assert.strictEqual(
+      blankNameSpan.attributes[ATTR_GEN_AI_TOOL_NAME],
       undefined
     );
   });

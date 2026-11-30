@@ -48,14 +48,17 @@ function nonEmptyString(value: string | undefined): string | undefined {
 function buildInitialAttributes(
   options: ToolInvocationOptions,
   operationName: string,
-  toolName: string,
+  toolName: string | undefined,
   contentCaptureMode: ContentCaptureMode
 ): Attributes {
   const attrs: Attributes = {
     ...options.attributes,
     [ATTR_GEN_AI_OPERATION_NAME]: operationName,
-    [ATTR_GEN_AI_TOOL_NAME]: toolName,
   };
+
+  if (toolName) {
+    attrs[ATTR_GEN_AI_TOOL_NAME] = toolName;
+  }
 
   if (options.agentName) {
     attrs[ATTR_GEN_AI_AGENT_NAME] = options.agentName;
@@ -94,7 +97,7 @@ function buildInitialAttributes(
 export class ToolInvocation extends BaseInvocation {
   private readonly _contentCaptureMode: ContentCaptureMode;
   private readonly _operationName: string;
-  private _toolName: string;
+  private _toolName?: string;
   private readonly _toolType?: ToolType;
   private readonly _agentName?: string;
   private _transferMode?: TransferMode;
@@ -114,12 +117,13 @@ export class ToolInvocation extends BaseInvocation {
     const contentCaptureMode = handler.getContentCaptureMode();
     const operationName =
       options.operationName ?? GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL;
-    const toolName = nonEmptyString(options.toolName) ?? options.toolName;
+    const toolName = nonEmptyString(options.toolName);
+    const spanName = toolName ? `${operationName} ${toolName}` : operationName;
 
-    // Span name follows `{gen_ai.operation.name} {gen_ai.tool.name}`, so it is built from
-    // the resolved operation name rather than the `execute_tool` constant: overriding the
-    // operation name must not leave the span name disagreeing with the attribute.
-    super(`${operationName} ${toolName}`, handler, {
+    // Span name follows `{gen_ai.operation.name} {gen_ai.tool.name}` (or just
+    // `{gen_ai.operation.name}` when `toolName` is blank), built from the resolved
+    // operation name so overriding it cannot leave the span name out of sync.
+    super(spanName, handler, {
       kind: SpanKind.INTERNAL,
       attributes: buildInitialAttributes(
         options,
@@ -233,9 +237,10 @@ export class ToolInvocation extends BaseInvocation {
    * {@link BaseInvocation._getMetricAttributes}.
    */
   protected override _getSemconvMetricAttributes(): Attributes {
-    const metricAttrs: Attributes = {
-      [ATTR_GEN_AI_TOOL_NAME]: this._toolName,
-    };
+    const metricAttrs: Attributes = {};
+    if (this._toolName) {
+      metricAttrs[ATTR_GEN_AI_TOOL_NAME] = this._toolName;
+    }
     if (this._agentName) {
       metricAttrs[ATTR_GEN_AI_AGENT_NAME] = this._agentName;
     }

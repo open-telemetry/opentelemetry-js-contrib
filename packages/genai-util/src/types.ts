@@ -596,8 +596,8 @@ interface CommonAgentInvocationOptions extends CommonInvocationOptions {
   /**
    * Tool definitions available to the agent (`gen_ai.tool.definitions`).
    *
-   * Per GenAI semantic conventions (PR #722), tool definitions are opt-in content
-   * and are only recorded when `contentCaptureMode` is `'span_only'`.
+   * Per GenAI semantic conventions (https://github.com/open-telemetry/semantic-conventions-genai/pull/722),
+   * tool definitions are opt-in content and are only recorded when `contentCaptureMode` is `'span_only'`.
    */
   toolDefinitions?: ToolDefinitions;
 }
