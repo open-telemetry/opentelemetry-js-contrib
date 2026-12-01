@@ -28,7 +28,7 @@ const tracerProvider = new NodeTracerProvider({ resource });
 
 ## Available detectors
 
-This package implements Semantic Convention [Version 1.39.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.39.0/docs/README.md)
+This package implements Semantic Convention [Version 1.40.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.40.0/docs/README.md)
 
 ### GCP Detector
 
