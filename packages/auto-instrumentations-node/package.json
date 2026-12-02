@@ -61,7 +61,7 @@
     "@opentelemetry/core": "^3.0.0"
   },
   "dependencies": {
-    "@opentelemetry/instrumentation": "^0.301.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
     "@opentelemetry/instrumentation-amqplib": "^0.72.0",
     "@opentelemetry/instrumentation-aws-lambda": "^0.77.1",
     "@opentelemetry/instrumentation-aws-sdk": "^0.80.0",
@@ -75,10 +75,10 @@
     "@opentelemetry/instrumentation-fs": "^0.44.0",
     "@opentelemetry/instrumentation-generic-pool": "^0.68.0",
     "@opentelemetry/instrumentation-graphql": "^0.73.0",
-    "@opentelemetry/instrumentation-grpc": "^0.301.0",
+    "@opentelemetry/instrumentation-grpc": "^0.302.0",
     "@opentelemetry/instrumentation-hapi": "^0.71.0",
     "@opentelemetry/instrumentation-host-metrics": "^0.8.0",
-    "@opentelemetry/instrumentation-http": "^0.301.0",
+    "@opentelemetry/instrumentation-http": "^0.302.0",
     "@opentelemetry/instrumentation-ioredis": "^0.73.0",
     "@opentelemetry/instrumentation-kafkajs": "^0.34.0",
     "@opentelemetry/instrumentation-knex": "^0.69.0",
@@ -109,7 +109,7 @@
     "@opentelemetry/resource-detector-container": "^0.9.1",
     "@opentelemetry/resource-detector-gcp": "^0.60.0",
     "@opentelemetry/resources": "^3.0.0",
-    "@opentelemetry/sdk-node": "^0.301.0"
+    "@opentelemetry/sdk-node": "^0.302.0"
   },
   "files": [
     "README.md",
