@@ -1268,7 +1268,8 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       ? ownValue(input, 'messages')
       : undefined;
     const invocation = telemetry.startLocalAgent({
-      agentName: this._name(graph),
+      agentName: this._stringConfigValue(graph, 'name'),
+      agentDescription: this._stringConfigValue(graph, 'description'),
       conversationId: this._conversationId(options),
       inputMessages:
         inputHistory != null
@@ -1325,9 +1326,9 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     );
   }
 
-  private _name(target: unknown, key = 'name'): string | undefined {
-    const name = this._configValue(target, key);
-    return typeof name === 'string' && name.trim() ? name : undefined;
+  private _stringConfigValue(target: unknown, key: string): string | undefined {
+    const value = this._configValue(target, key);
+    return typeof value === 'string' && value.trim() ? value : undefined;
   }
 
   private _generateWorkflowAttributes(
@@ -1337,7 +1338,9 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     capture: boolean
   ): Attributes {
     const conversation = this._conversationId(options);
-    const name = this._name(options, 'runName') ?? this._name(target);
+    const name =
+      this._stringConfigValue(options, 'runName') ??
+      this._stringConfigValue(target, 'name');
     const attributes: Attributes = {
       [ATTR_GEN_AI_OPERATION_NAME]: GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
     };

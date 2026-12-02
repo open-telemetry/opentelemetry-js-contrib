@@ -194,6 +194,10 @@ this observes SDK start, end, and error callbacks. Only callbacks for the
 agent's own graph run drive its span. Tool calls nest beneath it, and provider
 instrumentation remains responsible for model calls.
 
+When `createAgent` is given a description, the span records it as
+`gen_ai.agent.description` even when message capture is off. The system prompt
+is not used as a fallback.
+
 With `captureMessageContent: 'span_only'`, the span records messages explicitly
 passed in `state.messages`. It records the final assistant message only when
 the same message was observed in a model completion callback for that run.

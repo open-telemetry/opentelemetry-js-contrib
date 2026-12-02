@@ -1252,6 +1252,33 @@ describe('LangChain donated graph callbacks', () => {
     }
   });
 
+  it('records the createAgent description only when provided', async () => {
+    const model = new (class extends FakeChatModel {
+      override bindTools() {
+        return this;
+      }
+    })({});
+    for (const description of ['Looks up weather forecasts', undefined]) {
+      const agent = createAgent({
+        model,
+        tools: [],
+        description,
+        systemPrompt: 'Use the weather tool.',
+      });
+      await agent.invoke({ messages: [new HumanMessage('hello')] });
+    }
+    const spans = getTestSpans();
+    assert.deepEqual(
+      spans.map(span => span.name),
+      ['invoke_agent', 'invoke_agent']
+    );
+    assert.equal(
+      spans[0].attributes['gen_ai.agent.description'],
+      'Looks up weather forecasts'
+    );
+    assert.ok(!('gen_ai.agent.description' in spans[1].attributes));
+  });
+
   it('does not interpret createAgent middleware state or retained assistant history as new messages', async () => {
     instrumentation.setConfig({ captureMessageContent: 'span_only' });
     const model = new (class extends FakeChatModel {
