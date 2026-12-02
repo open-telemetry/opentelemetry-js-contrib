@@ -389,6 +389,25 @@ describe('OpenAI capture and context', function () {
     ).toBeUndefined();
   });
 
+  it('records the API error code on the span and duration metric', async () => {
+    nock(endpoint)
+      .post('/chat/completions')
+      .reply(429, { error: { code: 'insufficient_quota' } });
+
+    await expect(
+      client.chat.completions.create({ model: 'test', messages: [] })
+    ).rejects.toThrow(OpenAI.RateLimitError);
+
+    expect(getTestSpans()[0].attributes[ATTR_ERROR_TYPE]).toBe(
+      'insufficient_quota'
+    );
+    await assertInferenceMetrics({
+      requestModel: 'test',
+      serverAddress: 'example.test',
+      errorType: 'insufficient_quota',
+    });
+  });
+
   it('captures the parsed result once after inspecting raw headers', async () => {
     const request = chat();
     const raw = await request.asResponse();

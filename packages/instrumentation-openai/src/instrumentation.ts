@@ -62,7 +62,6 @@ import {
   extractChatOutputMessages,
   extractChatTokenUsage,
   extractResponsesTokenUsage,
-  getOpenAIErrorType,
   inferEmbeddingDimensions,
   normalizeChatFinishReason,
   parseBaseURL,
@@ -157,10 +156,7 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
     invocation: InferenceInvocation | EmbeddingInvocation,
     err: unknown
   ): void {
-    invocation.fail({
-      exception: err instanceof Error ? err : undefined,
-      errorType: getOpenAIErrorType(err),
-    });
+    invocation.fail({ exception: err instanceof Error ? err : undefined });
   }
 
   private _observeResponse<T>(
@@ -235,10 +231,7 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
     apiPromise: APIPromise<Stream<TChunk>>,
     handler: TelemetryHandler,
     invocation: InferenceInvocation,
-    createOptions: () => Omit<
-      AsyncStreamWrapperOptions<TChunk>,
-      'invocation' | 'onError'
-    >
+    createOptions: () => Omit<AsyncStreamWrapperOptions<TChunk>, 'invocation'>
   ): APIPromise<Stream<TChunk>> {
     this._observeResponse(
       apiPromise,
@@ -248,7 +241,6 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
           handler.wrapAsyncStream(source, {
             invocation,
             ...createOptions(),
-            onError: error => this._failInvocation(invocation, error),
           });
         if (!hasIteratorFactory(stream)) {
           wrap(stream);

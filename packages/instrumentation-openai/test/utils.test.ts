@@ -9,7 +9,6 @@ import {
   extractChatOutputMessages,
   extractChatTokenUsage,
   extractResponsesTokenUsage,
-  getOpenAIErrorType,
   inferEmbeddingDimensions,
   normalizeChatFinishReason,
   parseBaseURL,
@@ -69,35 +68,6 @@ describe('utils', function () {
       expect(attrs).toEqual({});
       expect(debugMsgs.length).toBe(1);
       expect(debugMsgs[0]).toContain('could not determine server');
-    });
-  });
-
-  describe('getOpenAIErrorType', function () {
-    it('extracts subclass constructor name when error.name is generic Error', () => {
-      class RateLimitError extends Error {
-        constructor(msg: string) {
-          super(msg);
-          this.name = 'Error';
-        }
-      }
-      expect(getOpenAIErrorType(new RateLimitError('429 limit'))).toBe(
-        'RateLimitError'
-      );
-    });
-
-    it('falls back to error.name, error.code, or _OTHER', () => {
-      const namedErr = new Error('boom');
-      namedErr.name = 'CustomAuthError';
-      expect(getOpenAIErrorType(namedErr)).toBe('CustomAuthError');
-
-      const codedErr = Object.assign(new Error('network fail'), {
-        code: 'ECONNRESET',
-      });
-      expect(getOpenAIErrorType(codedErr)).toBe('ECONNRESET');
-
-      expect(getOpenAIErrorType(new Error('plain'))).toBe('Error');
-      expect(getOpenAIErrorType('string error')).toBe('_OTHER');
-      expect(getOpenAIErrorType(null)).toBe('_OTHER');
     });
   });
 

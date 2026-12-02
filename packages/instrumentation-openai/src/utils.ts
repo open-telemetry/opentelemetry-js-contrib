@@ -96,38 +96,6 @@ export function redactHttpUriForTelemetry(url: string): string {
 }
 
 /**
- * Derive a low-cardinality `error.type` string from an OpenAI SDK error or
- * arbitrary thrown value.
- *
- * OpenAI's `APIError` and `APIConnectionError` subclasses leave `error.name` as
- * `'Error'` while exposing specific subclass names on `error.constructor.name`
- * (e.g. `'APIConnectionError'`, `'RateLimitError'`, `'AuthenticationError'`)
- * and API-specific error codes on `error.code`. Preferring the subclass
- * constructor name keeps `error.type` low-cardinality and consistent across
- * network and HTTP API failures.
- */
-export function getOpenAIErrorType(error: unknown): string {
-  if (error instanceof Error) {
-    const ctorName = error.constructor?.name;
-    if (ctorName && ctorName !== 'Error' && ctorName !== 'Object') {
-      return ctorName;
-    }
-    if (error.name && error.name !== 'Error') {
-      return error.name;
-    }
-    if (
-      'code' in error &&
-      error.code != null &&
-      String(error.code).trim().length > 0
-    ) {
-      return String(error.code);
-    }
-    return error.name || 'Error';
-  }
-  return '_OTHER';
-}
-
-/**
  * Map an OpenAI `response_format` or `text.format` specification to a
  * standardized `gen_ai.output.type` value.
  */

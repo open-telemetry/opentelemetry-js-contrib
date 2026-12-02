@@ -48,6 +48,8 @@ and `false` with `none`. The old boolean values no longer enable capture.
 
 Chat Completions, Embeddings, and Responses use `@opentelemetry/genai-util` for
 [GenAI spans and metrics](https://opentelemetry.io/docs/specs/semconv/gen-ai/).
+For SDK exceptions, `error.type` uses the error code when available, otherwise
+the error name or class (for example, `APIConnectionError`).
 The provider is `openai` even when the client uses a custom base URL. Legacy
 per-message logs and the old token histogram are no longer emitted. Streaming
 spans end when iteration completes, fails, or exits early. A stream that is
