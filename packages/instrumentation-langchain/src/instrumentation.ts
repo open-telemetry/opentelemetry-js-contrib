@@ -89,6 +89,17 @@ interface WorkflowPatch {
   restore: () => void;
 }
 
+function hasEnabledOwner(
+  owners: Set<LangChainInstrumentation>,
+  restore: () => void
+): boolean {
+  for (const owner of owners) {
+    if (owner.isEnabled()) return true;
+  }
+  restore();
+  return false;
+}
+
 const workflowPatches = new WeakMap<object, Map<PropertyKey, WorkflowPatch>>();
 const graphConfigurations = new WeakMap<object, (config: unknown) => void>();
 interface AgentCall {
@@ -294,9 +305,11 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
           this._patchMethod(
             module,
             'mergeConfigs',
-            () => original =>
+            (owners, restore) => original =>
               new Proxy(original, {
                 apply(target, receiver, args: Parameters<typeof original>) {
+                  if (!hasEnabledOwner(owners, restore))
+                    return Reflect.apply(target, receiver, args);
                   const result = Reflect.apply(target, receiver, args);
                   const call = agentCalls.getStore()?.preparing;
                   if (call && args[1] === call.options) call.resolved = result;
@@ -429,8 +442,10 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
               this._patchMethod(
                 module.ReactAgent.prototype,
                 'invoke',
-                () => original =>
+                (owners, restore) => original =>
                   function (this: object, ...args) {
+                    if (!hasEnabledOwner(owners, restore))
+                      return original.apply(this, args);
                     const graph = getAgentGraph(this);
                     if (!graph || isTracingSuppressed(context.active()))
                       return original.apply(this, args);
@@ -652,10 +667,11 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     this._patchMethod(
       prototype,
       'getState',
-      () => original =>
+      (owners, restore) => original =>
         new Proxy(original, {
           apply(target, receiver, args) {
             const invoke = () => Reflect.apply(target, receiver, args);
+            if (!hasEnabledOwner(owners, restore)) return invoke();
             // Checkpointers receive the agent's resolved config and can reuse
             // even that exact object for an independent graph call.
             return agentCalls.getStore()?.preparing
@@ -667,12 +683,13 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     this._patchMethod(
       prototype,
       'invoke',
-      () => original =>
+      (owners, restore) => original =>
         new Proxy(original, {
           apply(target, receiver, args) {
+            const invoke = () => Reflect.apply(target, receiver, args);
+            if (!hasEnabledOwner(owners, restore)) return invoke();
             const scope = agentCalls.getStore();
             const call = scope?.preparing;
-            const invoke = () => Reflect.apply(target, receiver, args);
             if (
               call &&
               receiver === call.graph &&

@@ -5,6 +5,7 @@
 
 import { LangChainInstrumentation } from '../src';
 import type { LangChainInstrumentationConfig } from '../src';
+import { markAgentGraph } from '../src/internal-workflows';
 import { diag, DiagLogLevel } from '@opentelemetry/api';
 import {
   isWrapped,
@@ -367,6 +368,72 @@ describe('LangChainInstrumentation', () => {
       });
     }
   }
+
+  it('passes agent calls through while disabled and restores exposed wrappers', () => {
+    const original = (_input: unknown, options: object) => options;
+    const agent = { invoke: original };
+    const pregel = {
+      invoke: original,
+      getState: original,
+      _streamIterator() {},
+      withConfig() {},
+    };
+    const config = { mergeConfigs: original };
+    const receiver = { graph: pregel };
+    markAgentGraph(receiver);
+
+    function check<K extends string>(
+      fileName: string,
+      module: object,
+      target: Record<K, typeof original>,
+      method: K
+    ) {
+      const instance = new TestInstrumentation({ enabled: false });
+      const file = instance.definitions
+        .flatMap(definition => definition.files)
+        .find(file => file.name === normalize(fileName))!;
+      try {
+        instance.enable();
+        file.moduleExports = module;
+        file.patch(module);
+        const wrapped: typeof original = target[method];
+        expect(wrapped).not.toBe(original);
+        const outer = sinon.spy(wrapped);
+        target[method] = outer;
+        instance.disable();
+
+        const options = {};
+        expect(target[method].call(receiver, 'input', options)).toBe(options);
+        expect(target[method]).toBe(outer);
+        target[method] = wrapped;
+        expect(target[method].call(receiver, 'input', options)).toBe(options);
+        expect(target[method]).toBe(original);
+      } finally {
+        instance.disable();
+      }
+    }
+
+    check(
+      'langchain/dist/agents/ReactAgent.cjs',
+      { ReactAgent: { prototype: agent } },
+      agent,
+      'invoke'
+    );
+    for (const method of ['invoke', 'getState'] as const) {
+      check(
+        '@langchain/langgraph/dist/pregel/index.cjs',
+        { Pregel: { prototype: pregel } },
+        pregel,
+        method
+      );
+    }
+    check(
+      '@langchain/core/dist/runnables/config.cjs',
+      config,
+      config,
+      'mergeConfigs'
+    );
+  });
 
   const trackingHooks = [
     ['base', 'pipe'],
