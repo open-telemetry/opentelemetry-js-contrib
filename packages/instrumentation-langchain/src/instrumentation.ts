@@ -301,24 +301,21 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       ),
       createTrackedModuleFile(
         `${MODULE_NAME}/dist/runnables/config.${extension}`,
+        () => {},
+        () => {},
         (module: Pick<typeof Runnables, 'mergeConfigs'>) => {
-          this._patchMethod(
-            module,
-            'mergeConfigs',
-            (owners, restore) => original =>
-              new Proxy(original, {
-                apply(target, receiver, args: Parameters<typeof original>) {
-                  if (!hasEnabledOwner(owners, restore))
-                    return Reflect.apply(target, receiver, args);
-                  const result = Reflect.apply(target, receiver, args);
-                  const call = agentCalls.getStore()?.preparing;
-                  if (call && args[1] === call.options) call.resolved = result;
-                  return result;
-                },
-              })
-          );
-        },
-        module => this._unpatchMethod(module, 'mergeConfigs')
+          // The CJS runnables entry point copies this export at load time.
+          if (!isTrackingFactory(module.mergeConfigs))
+            this._wrapTracking(
+              module,
+              'mergeConfigs',
+              trackFactory((result, _receiver, args) => {
+                const call = agentCalls.getStore()?.preparing;
+                if (call && args[1] === call.options && isRecord(result))
+                  call.resolved = result;
+              }, this._diag)
+            );
+        }
       ),
       createTrackedModuleFile(
         `${MODULE_NAME}/dist/runnables/history.${extension}`,
@@ -1108,7 +1105,6 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       | '_call'
       | 'handleToolStart'
       | '_streamIterator'
-      | 'mergeConfigs'
       | 'getState'
   ) {
     const patches = workflowPatches.get(target);

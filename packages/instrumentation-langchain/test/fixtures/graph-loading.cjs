@@ -35,6 +35,11 @@ async function main() {
     const modes = [process.argv[2], process.argv[2] === 'cjs' ? 'esm' : 'cjs'];
     const modules = [];
     for (const mode of modes) {
+      // Exercise both an enabled-at-load and a disabled-at-load SDK copy.
+      if (mode !== modes[0]) {
+        first.disable();
+        second.disable();
+      }
       modules.push(
         mode === 'cjs'
           ? {
@@ -53,6 +58,7 @@ async function main() {
             }
       );
     }
+    first.enable();
     for (const module of modules) {
       const { Annotation, StateGraph, START, END } = module.graph;
       const { createReactAgent } = module.prebuilt;

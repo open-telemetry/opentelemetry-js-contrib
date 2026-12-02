@@ -378,7 +378,6 @@ describe('LangChainInstrumentation', () => {
       _streamIterator() {},
       withConfig() {},
     };
-    const config = { mergeConfigs: original };
     const receiver = { graph: pregel };
     markAgentGraph(receiver);
 
@@ -427,15 +426,10 @@ describe('LangChainInstrumentation', () => {
         method
       );
     }
-    check(
-      '@langchain/core/dist/runnables/config.cjs',
-      config,
-      config,
-      'mergeConfigs'
-    );
   });
 
   const trackingHooks = [
+    ['config', 'mergeConfigs'],
     ['base', 'pipe'],
     ['base', 'asTool'],
     ['base', 'assign'],
@@ -467,6 +461,7 @@ describe('LangChainInstrumentation', () => {
           return args[0];
         });
         const methods = {
+          mergeConfigs: original,
           pipe: original,
           asTool: original,
           assign: original,
@@ -491,6 +486,7 @@ describe('LangChainInstrumentation', () => {
           BaseChatModel: { prototype },
         };
         const target =
+          fileName === 'config' ||
           fileName === 'structured_output' ||
           fileName === 'withAgentName' ||
           fileName === 'utils'

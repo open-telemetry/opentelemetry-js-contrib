@@ -325,6 +325,10 @@ created during that time can still be recognized after re-enabling. These hooks
 do not emit telemetry and wrap the current method without removing wrappers
 installed by other code.
 
+Agent config tracking also stays installed because LangChain can copy
+`mergeConfigs` when it loads. The hook uses the merged config's identity to
+recognize the agent's own graph call. It does not emit the config as telemetry.
+
 The existing workflow implementation remains unchanged. Its adoption of a
 shared workflow API is deferred until that API is ready.
 
