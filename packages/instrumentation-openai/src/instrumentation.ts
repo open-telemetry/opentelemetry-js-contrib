@@ -15,6 +15,7 @@ import {
   ATTR_GEN_AI_CONVERSATION_ID,
   ATTR_GEN_AI_OUTPUT_TYPE,
   ATTR_GEN_AI_RESPONSE_STATUS,
+  GEN_AI_FINISH_REASON_VALUE_ERROR,
   GEN_AI_OPERATION_NAME_VALUE_CHAT,
   GEN_AI_OPERATION_NAME_VALUE_EMBEDDINGS,
   GEN_AI_PROVIDER_NAME_VALUE_OPENAI,
@@ -715,11 +716,12 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
           if (hasCompactionItems(completedTypes)) {
             invocation.setAttribute(ATTR_GEN_AI_CONVERSATION_COMPACTED, true);
           }
-          const finishReason = deriveResponsesFinishReason(completedTypes);
-          if (finishReason) invocation.setFinishReasons([finishReason]);
           if (completedItems) {
             invocation.addOutputMessages(
-              convertResponsesOutputToMessages(completedItems, finishReason)
+              convertResponsesOutputToMessages(
+                completedItems,
+                GEN_AI_FINISH_REASON_VALUE_ERROR
+              )
             );
           }
         }

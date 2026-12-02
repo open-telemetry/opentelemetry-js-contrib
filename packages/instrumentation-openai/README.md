@@ -56,6 +56,10 @@ spans end when iteration completes, fails, or exits early, including when a
 reader cancels before its first read. A stream that is neither read nor closed
 can leave its span open.
 
+If a Responses stream ends without a terminal response event, the finish reason
+is `error` even if individual output items completed. Breaking out of the stream
+does not by itself mark the span as failed.
+
 When OpenAI reports zero reasoning tokens, the reasoning token counter records
 `0` with modality `text`. If OpenAI omits the count, the modality is `unknown`.
 

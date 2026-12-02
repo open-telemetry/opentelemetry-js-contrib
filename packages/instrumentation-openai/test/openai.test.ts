@@ -499,6 +499,67 @@ describe('OpenAI capture and context', function () {
     expect(getTestSpans()).toHaveLength(1);
   });
 
+  for (const ending of ['error event', 'early break'] as const) {
+    it(`keeps partial Responses output without reporting stop on ${ending}`, async function () {
+      if (!client.responses) this.skip();
+      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      const events = [
+        {
+          type: 'response.output_item.done',
+          item: {
+            id: 'rs_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Partial summary' }],
+          },
+        },
+        { type: 'error', code: 'server_error', message: 'Interrupted' },
+      ];
+      nock(endpoint)
+        .post('/responses')
+        .reply(
+          200,
+          events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''),
+          {
+            'content-type': 'text/event-stream',
+          }
+        );
+      const stream = await client.responses.create({
+        model: 'test',
+        input: 'hello',
+        stream: true,
+      });
+      for await (const event of stream) {
+        if (
+          ending === 'early break' &&
+          event.type === 'response.output_item.done'
+        )
+          break;
+      }
+
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(1);
+      const [span] = spans;
+      expect(span.status.code).toBe(
+        ending === 'error event' ? SpanStatusCode.ERROR : SpanStatusCode.UNSET
+      );
+      expect(span.attributes[ATTR_ERROR_TYPE]).toBe(
+        ending === 'error event' ? 'server_error' : undefined
+      );
+      expect(span.attributes['gen_ai.response.finish_reasons']).toEqual([
+        'error',
+      ]);
+      expect(
+        JSON.parse(String(span.attributes['gen_ai.output.messages']))
+      ).toEqual([
+        {
+          role: 'assistant',
+          parts: [{ type: 'reasoning', content: 'Partial summary' }],
+          finish_reason: 'error',
+        },
+      ]);
+    });
+  }
+
   it('finishes a partially consumed stream once and preserves streamed function arguments', async () => {
     instrumentation.setConfig({ captureMessageContent: 'span_only' });
     const frame = (delta: object) =>
