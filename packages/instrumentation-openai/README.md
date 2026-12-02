@@ -52,8 +52,9 @@ For SDK exceptions, `error.type` uses the error code when available, otherwise
 the error name or class (for example, `APIConnectionError`).
 The provider is `openai` even when the client uses a custom base URL. Legacy
 per-message logs and the old token histogram are no longer emitted. Streaming
-spans end when iteration completes, fails, or exits early. A stream that is
-never consumed can leave its span open.
+spans end when iteration completes, fails, or exits early, including when a
+reader cancels before its first read. A stream that is neither read nor closed
+can leave its span open.
 
 When OpenAI reports zero reasoning tokens, the reasoning token counter records
 `0` with modality `text`. If OpenAI omits the count, the modality is `unknown`.

@@ -248,18 +248,45 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
         }
 
         // tee() uses this factory directly, bypassing Symbol.asyncIterator.
-        // Iterator construction does not consume the stream. Let the first
-        // iterator that actually advances own its telemetry.
         const original = stream.iterator.bind(stream);
-        let wrapped = false;
+        let claimed = false;
         stream.iterator = () => {
-          const iterator = original();
-          const source = { [Symbol.asyncIterator]: () => iterator };
-          return (async function* () {
-            if (wrapped) return yield* source;
-            wrapped = true;
-            return yield* wrap(source);
-          })();
+          if (claimed || invocation.isEnded()) return original();
+          let iterator: AsyncIterator<TChunk>;
+          try {
+            iterator = invocation.withContext(original);
+          } catch (error) {
+            this._failInvocation(invocation, error);
+            throw error;
+          }
+
+          // Claim on the first next, return or throw, not on construction.
+          // Other iterators must not finalize an active reader's span.
+          let selected = iterator;
+          const select = () => {
+            if (!claimed && !invocation.isEnded()) {
+              claimed = true;
+              selected = wrap({
+                [Symbol.asyncIterator]: () => iterator,
+              })[Symbol.asyncIterator]();
+            }
+            return selected;
+          };
+          const reader: AsyncIterableIterator<TChunk> = {
+            next: (...args) => select().next(...args),
+            return: async value =>
+              select().return?.(value) ?? { done: true, value },
+            throw: async error => {
+              const target = select();
+              if (target.throw) return target.throw(error);
+              await target.return?.();
+              throw error;
+            },
+            [Symbol.asyncIterator]() {
+              return this;
+            },
+          };
+          return reader;
         };
       },
       true

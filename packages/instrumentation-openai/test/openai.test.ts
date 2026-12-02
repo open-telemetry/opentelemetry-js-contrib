@@ -451,6 +451,54 @@ describe('OpenAI capture and context', function () {
     expect(getTestSpans()[0].attributes['gen_ai.response.model']).toBe('test');
   });
 
+  function openStream() {
+    nock(endpoint)
+      .post('/chat/completions')
+      .reply(200, 'data: {"choices":[]}\n\ndata: [DONE]\n\n', {
+        'content-type': 'text/event-stream',
+      });
+    return client.chat.completions.create({
+      model: 'test',
+      messages: [],
+      stream: true,
+    });
+  }
+
+  it('ends the span when a stream is closed before the first read', async () => {
+    const stream = await openStream();
+    if (stream.toReadableStream) {
+      await stream.toReadableStream().cancel();
+    } else {
+      await stream[Symbol.asyncIterator]().return!();
+    }
+    const spans = getTestSpans();
+    expect(spans).toHaveLength(1);
+    expect(spans[0].status.code).toBe(SpanStatusCode.UNSET);
+  });
+
+  it('records an iterator error thrown before the first next', async () => {
+    const stream = await openStream();
+    const error = new TypeError('stopped');
+    await expect(stream[Symbol.asyncIterator]().throw!(error)).rejects.toBe(
+      error
+    );
+    const spans = getTestSpans();
+    expect(spans).toHaveLength(1);
+    expect(spans[0].status.code).toBe(SpanStatusCode.ERROR);
+    expect(spans[0].attributes[ATTR_ERROR_TYPE]).toBe('TypeError');
+  });
+
+  it('keeps the active span open when a second iterator closes', async () => {
+    const stream = await openStream();
+    const reader = stream[Symbol.asyncIterator]();
+    const other = stream[Symbol.asyncIterator]();
+    expect((await reader.next()).done).toBe(false);
+    await other.return!();
+    expect(getTestSpans()).toHaveLength(0);
+    expect((await reader.next()).done).toBe(true);
+    expect(getTestSpans()).toHaveLength(1);
+  });
+
   it('finishes a partially consumed stream once and preserves streamed function arguments', async () => {
     instrumentation.setConfig({ captureMessageContent: 'span_only' });
     const frame = (delta: object) =>
