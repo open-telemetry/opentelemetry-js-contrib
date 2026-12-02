@@ -72,6 +72,7 @@ interface AssertInferenceMetricsOptions {
   serverPort?: number;
   inputTokens?: number;
   outputTokens?: number;
+  reasoningTokens?: number;
   errorType?: string;
   isStreaming?: boolean;
 }
@@ -166,17 +167,16 @@ async function assertInferenceMetrics(
     }),
   ]);
 
-  const modalityUnknownAttrs: Attributes = {
-    ...baseAttrs,
-    'gen_ai.token.modality': 'unknown',
-  };
-
-  for (const [metricName, expectedVal] of [
+  for (const [metricName, expectedVal, modality = 'unknown'] of [
     ['gen_ai.client.inference.usage.input_tokens', options.inputTokens ?? 0],
     ['gen_ai.client.inference.usage.output_tokens', options.outputTokens ?? 0],
     ['gen_ai.client.inference.usage.cache_read.input_tokens', 0],
     ['gen_ai.client.inference.usage.cache_write.input_tokens', 0],
-    ['gen_ai.client.inference.usage.reasoning.output_tokens', 0],
+    [
+      'gen_ai.client.inference.usage.reasoning.output_tokens',
+      options.reasoningTokens ?? 0,
+      options.reasoningTokens === undefined ? 'unknown' : 'text',
+    ],
   ] as const) {
     const counter = scopeMetrics.metrics.filter(
       m => m.descriptor.name === metricName
@@ -189,7 +189,7 @@ async function assertInferenceMetrics(
     expect(counter[0].dataPoints).toEqual([
       expect.objectContaining({
         value: expectedVal,
-        attributes: modalityUnknownAttrs,
+        attributes: { ...baseAttrs, 'gen_ai.token.modality': modality },
       }),
     ]);
   }
@@ -562,6 +562,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 3,
+        reasoningTokens: 0,
       });
     });
 
@@ -618,6 +619,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 3,
+        reasoningTokens: 0,
       });
     });
 
@@ -661,6 +663,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 6,
+        reasoningTokens: 0,
       });
     });
 
@@ -724,6 +727,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 57,
         outputTokens: 46,
+        reasoningTokens: 0,
       });
 
       metricExporter.reset();
@@ -775,6 +779,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 125,
         outputTokens: 26,
+        reasoningTokens: 0,
       });
     });
 
@@ -882,6 +887,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 4,
+        reasoningTokens: 0,
       });
     });
 
@@ -941,6 +947,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 6,
+        reasoningTokens: 0,
       });
     });
 
@@ -1028,6 +1035,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 57,
         outputTokens: 46,
+        reasoningTokens: 0,
       });
 
       metricExporter.reset();
@@ -1140,6 +1148,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 125,
         outputTokens: 27,
+        reasoningTokens: 0,
       });
     });
   });
@@ -1299,6 +1308,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 4,
+        reasoningTokens: 0,
         isStreaming: true,
       });
     });
@@ -1966,6 +1976,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 3,
+        reasoningTokens: 0,
       });
     });
 
@@ -2005,6 +2016,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 3,
+        reasoningTokens: 0,
       });
     });
 
@@ -2090,6 +2102,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 291,
         outputTokens: 23,
+        reasoningTokens: 0,
       });
     });
 
@@ -2133,6 +2146,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4.1-2025-04-14',
         inputTokens: 291,
         outputTokens: 23,
+        reasoningTokens: 0,
       });
     });
 
@@ -2179,6 +2193,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4.1-2025-04-14',
         inputTokens: 291,
         outputTokens: 23,
+        reasoningTokens: 0,
       });
     });
 
@@ -2221,6 +2236,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4.1-2025-04-14',
         inputTokens: 291,
         outputTokens: 23,
+        reasoningTokens: 0,
       });
     });
 
@@ -2278,6 +2294,7 @@ describe('OpenAI', function () {
         responseModel: 'computer-use-preview-2025-04-14',
         inputTokens: 291,
         outputTokens: 23,
+        reasoningTokens: 0,
       });
     });
 
@@ -2324,6 +2341,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4.1-2025-04-14',
         inputTokens: 291,
         outputTokens: 23,
+        reasoningTokens: 0,
       });
     });
 
@@ -2380,6 +2398,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4.1-2025-04-14',
         inputTokens: 291,
         outputTokens: 23,
+        reasoningTokens: 0,
       });
     });
 
@@ -2468,6 +2487,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4.1-2025-04-14',
         inputTokens: 291,
         outputTokens: 23,
+        reasoningTokens: 0,
       });
     });
 
@@ -2770,6 +2790,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 3,
+        reasoningTokens: 0,
       });
     });
   });
@@ -2817,6 +2838,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 3,
+        reasoningTokens: 0,
         isStreaming: true,
       });
     });
@@ -2960,6 +2982,7 @@ describe('OpenAI', function () {
         responseModel: 'gpt-4o-mini-2024-07-18',
         inputTokens: 22,
         outputTokens: 3,
+        reasoningTokens: 0,
         isStreaming: true,
       });
     });

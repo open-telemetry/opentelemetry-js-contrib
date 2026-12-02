@@ -55,6 +55,9 @@ per-message logs and the old token histogram are no longer emitted. Streaming
 spans end when iteration completes, fails, or exits early. A stream that is
 never consumed can leave its span open.
 
+When OpenAI reports zero reasoning tokens, the reasoning token counter records
+`0` with modality `text`. If OpenAI omits the count, the modality is `unknown`.
+
 The instrumentation does not read or clone the SDK's response body. For
 non-streaming calls consumed only through `.asResponse()`, or left unread
 until after the response arrives, spans can contain request metadata without

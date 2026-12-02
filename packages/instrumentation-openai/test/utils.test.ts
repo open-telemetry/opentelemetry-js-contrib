@@ -153,8 +153,8 @@ describe('utils', function () {
       ).toEqual({
         inputTokenCount: 100,
         outputTokenCount: 50,
-        reasoningTokenCount: undefined,
-        cacheReadTokenCount: undefined,
+        reasoningTokenCount: 0,
+        cacheReadTokenCount: 0,
         tokenUsageByModality: undefined,
       });
 
@@ -178,13 +178,12 @@ describe('utils', function () {
       });
     });
 
-    it('omits zero and negative usage detail fields', () => {
+    it('omits missing and negative usage detail fields', () => {
       expect(
         extractChatTokenUsage({
           prompt_tokens: 10,
           completion_tokens: 5,
           total_tokens: 15,
-          prompt_tokens_details: { cached_tokens: 0, audio_tokens: 0 },
           completion_tokens_details: { reasoning_tokens: -1, audio_tokens: 0 },
         })
       ).toEqual({
@@ -329,6 +328,19 @@ describe('utils', function () {
         reasoningTokenCount: 12,
         cacheReadTokenCount: 16,
         cacheWriteTokenCount: 8,
+      });
+      expect(
+        extractResponsesTokenUsage({
+          input_tokens: 40,
+          output_tokens: 25,
+          total_tokens: 65,
+          input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+          output_tokens_details: { reasoning_tokens: 0 },
+        })
+      ).toMatchObject({
+        reasoningTokenCount: 0,
+        cacheReadTokenCount: 0,
+        cacheWriteTokenCount: 0,
       });
     });
 

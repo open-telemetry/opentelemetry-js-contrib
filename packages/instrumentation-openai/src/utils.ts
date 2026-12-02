@@ -205,10 +205,15 @@ export function inferEmbeddingDimensions(
   return undefined;
 }
 
+// A negative count must not overwrite an earlier usage update on a stream.
+function nonNegativeTokenCount(count: number | undefined): number | undefined {
+  return count !== undefined && count >= 0 ? count : undefined;
+}
+
 /**
  * Map OpenAI Chat Completions `CompletionUsage` into `genai-util`'s
- * `TokenUsageDetails`, including cache-read, reasoning, and audio modality
- * breakdowns when reported (`> 0`).
+ * `TokenUsageDetails`, including reported cache-read and reasoning counts
+ * and positive audio modality counts.
  */
 export function extractChatTokenUsage(
   usage: CompletionUsage | null | undefined
@@ -217,8 +222,6 @@ export function extractChatTokenUsage(
     return undefined;
   }
 
-  const reasoningTokens = usage.completion_tokens_details?.reasoning_tokens;
-  const cachedTokens = usage.prompt_tokens_details?.cached_tokens;
   const promptAudioTokens = usage.prompt_tokens_details?.audio_tokens;
   const completionAudioTokens = usage.completion_tokens_details?.audio_tokens;
 
@@ -237,12 +240,12 @@ export function extractChatTokenUsage(
   return {
     inputTokenCount: usage.prompt_tokens,
     outputTokenCount: usage.completion_tokens,
-    reasoningTokenCount:
-      reasoningTokens !== undefined && reasoningTokens > 0
-        ? reasoningTokens
-        : undefined,
-    cacheReadTokenCount:
-      cachedTokens !== undefined && cachedTokens > 0 ? cachedTokens : undefined,
+    reasoningTokenCount: nonNegativeTokenCount(
+      usage.completion_tokens_details?.reasoning_tokens
+    ),
+    cacheReadTokenCount: nonNegativeTokenCount(
+      usage.prompt_tokens_details?.cached_tokens
+    ),
     tokenUsageByModality: hasModalityUsage ? modalityUsage : undefined,
   };
 }
@@ -258,23 +261,18 @@ export function extractResponsesTokenUsage(
     return undefined;
   }
 
-  const reasoningTokens = usage.output_tokens_details?.reasoning_tokens;
-  const cachedTokens = usage.input_tokens_details?.cached_tokens;
-  const cacheWriteTokens = usage.input_tokens_details?.cache_write_tokens;
-
   return {
     inputTokenCount: usage.input_tokens,
     outputTokenCount: usage.output_tokens,
-    reasoningTokenCount:
-      reasoningTokens !== undefined && reasoningTokens > 0
-        ? reasoningTokens
-        : undefined,
-    cacheReadTokenCount:
-      cachedTokens !== undefined && cachedTokens > 0 ? cachedTokens : undefined,
-    cacheWriteTokenCount:
-      cacheWriteTokens !== undefined && cacheWriteTokens > 0
-        ? cacheWriteTokens
-        : undefined,
+    reasoningTokenCount: nonNegativeTokenCount(
+      usage.output_tokens_details?.reasoning_tokens
+    ),
+    cacheReadTokenCount: nonNegativeTokenCount(
+      usage.input_tokens_details?.cached_tokens
+    ),
+    cacheWriteTokenCount: nonNegativeTokenCount(
+      usage.input_tokens_details?.cache_write_tokens
+    ),
   };
 }
 
