@@ -48,7 +48,7 @@
   "packages/instrumentation-ioredis": "0.74.0",
   "packages/instrumentation-knex": "0.70.0",
   "packages/instrumentation-koa": "0.74.0",
-  "packages/instrumentation-langchain": "0.17.0",
+  "packages/instrumentation-langchain": "0.18.0",
   "packages/instrumentation-memcached": "0.69.0",
   "packages/instrumentation-mongodb": "0.79.0",
   "packages/instrumentation-mysql": "0.72.0",
