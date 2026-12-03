@@ -1091,6 +1091,44 @@ describe('pg-pool', () => {
       }
     });
 
+    it('should report connection counts for each pool separately', async () => {
+      const busyPool = createNamedPool('busy-pool', 3);
+      const quietPool = createNamedPool('quiet-pool', 3);
+      const clients: pg.PoolClient[] = [];
+
+      try {
+        clients.push(await busyPool.connect(), await busyPool.connect());
+        clients.push(await quietPool.connect());
+
+        const { resourceMetrics, errors } = await metricReader.collect();
+        assert.deepEqual(errors, [], 'expected no errors during collection');
+        const metric = resourceMetrics.scopeMetrics
+          .flatMap(scope => scope.metrics)
+          .find(
+            metric =>
+              metric.descriptor.name === METRIC_DB_CLIENT_CONNECTION_COUNT
+          );
+        assert.ok(metric, `expected ${METRIC_DB_CLIENT_CONNECTION_COUNT}`);
+
+        const getCount = (pool: pgPool<pg.Client>, state: string) =>
+          metric.dataPoints.find(
+            point =>
+              point.attributes[ATTR_DB_CLIENT_CONNECTION_POOL_NAME] ===
+                getTestPoolName(pool) &&
+              point.attributes[ATTR_DB_CLIENT_CONNECTION_STATE] === state
+          )?.value;
+
+        assert.strictEqual(getCount(busyPool, 'used'), 2);
+        assert.strictEqual(getCount(busyPool, 'idle'), 0);
+        assert.strictEqual(getCount(quietPool, 'used'), 1);
+        assert.strictEqual(getCount(quietPool, 'idle'), 0);
+      } finally {
+        clients.forEach(client => client.release());
+        await busyPool.end();
+        await quietPool.end();
+      }
+    });
+
     it('should transfer active pool maxima when replacing the MeterProvider and remove them on shutdown', async () => {
       const poolAux = createNamedPool('lifecycle-pool', 4);
       const poolName = getTestPoolName(poolAux);
