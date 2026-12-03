@@ -1,6 +1,36 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.71.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-instrumentations-web-v0.71.0...auto-instrumentations-web-v0.71.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* force new release PR ([#3958](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3958)) ([5162dd4](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/5162dd49b61417f248effb352ac61b2c216ffee8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/instrumentation-document-load bumped from ^0.71.0 to ^0.71.1
+    * @opentelemetry/instrumentation-user-interaction bumped from ^0.70.0 to ^0.70.1
+
+## [0.71.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-instrumentations-web-v0.70.1...auto-instrumentations-web-v0.71.0) (2026-12-02)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#3954](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3954)) ([880fbd1](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/880fbd149b6a50425bb9751fa03647481563605c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/instrumentation-document-load bumped from ^0.70.1 to ^0.71.0
+    * @opentelemetry/instrumentation-user-interaction bumped from ^0.69.1 to ^0.70.0
+
 ## [0.70.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-instrumentations-web-v0.70.0...auto-instrumentations-web-v0.70.1) (2026-11-12)
 
 

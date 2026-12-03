@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/instrumentation-undici",
-  "version": "0.35.1",
+  "version": "0.36.1",
   "description": "OpenTelemetry instrumentation for `undici` http client and Node.js fetch()",
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.cts",
@@ -64,7 +64,7 @@
   },
   "dependencies": {
     "@opentelemetry/core": "^3.0.0",
-    "@opentelemetry/instrumentation": "^0.301.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
     "@opentelemetry/semantic-conventions": "^1.24.0"
   },
   "homepage": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-undici#readme",
