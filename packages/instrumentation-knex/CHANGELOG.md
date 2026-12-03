@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.70.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-knex-v0.70.0...instrumentation-knex-v0.70.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* force new release PR ([#3958](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3958)) ([5162dd4](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/5162dd49b61417f248effb352ac61b2c216ffee8))
+
 ## [0.70.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-knex-v0.69.0...instrumentation-knex-v0.70.0) (2026-12-02)
 
 
