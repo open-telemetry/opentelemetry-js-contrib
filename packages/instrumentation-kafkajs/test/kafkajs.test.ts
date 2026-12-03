@@ -11,6 +11,7 @@ import {
   context,
   SpanKind,
   SpanStatusCode,
+  trace,
   Baggage,
 } from '@opentelemetry/api';
 import {
@@ -1477,6 +1478,23 @@ describe('instrumentation-kafkajs', () => {
   });
 
   describe('context propagation', () => {
+    const createEachMessagePayload = (
+      headers: KafkaMessage['headers'] = {}
+    ): EachMessagePayload => ({
+      topic: 'topic-name-1',
+      partition: 0,
+      message: {
+        key: Buffer.alloc(0),
+        value: Buffer.alloc(0),
+        timestamp: '1234',
+        attributes: 0,
+        offset: '0',
+        headers,
+      },
+      heartbeat: async () => {},
+      pause: () => () => {},
+    });
+
     beforeEach(() => {
       patchProducerSend(async (): Promise<RecordMetadata[]> => []);
       storeRunConfig();
@@ -1512,21 +1530,9 @@ describe('instrumentation-kafkajs', () => {
       );
 
       assert.strictEqual(messagesSent.length, 1);
-      const consumerPayload: EachMessagePayload = {
-        topic: 'topic-name-1',
-        partition: 0,
-        message: {
-          key: Buffer.alloc(0),
-          value: Buffer.alloc(0),
-          timestamp: '1234',
-          attributes: 0,
-          offset: '0',
-          headers: messagesSent[0].headers ?? {},
-        },
-        heartbeat: async () => {},
-        pause: () => () => {},
-      };
-      await runConfig?.eachMessage!(consumerPayload);
+      await runConfig?.eachMessage!(
+        createEachMessagePayload(messagesSent[0].headers)
+      );
 
       const spans = getTestSpans();
       assert.strictEqual(spans.length, 2);
@@ -1539,11 +1545,81 @@ describe('instrumentation-kafkajs', () => {
         consumerSpan.parentSpanContext?.spanId,
         producerSpan.spanContext().spanId
       );
+      assert.strictEqual(consumerSpan.links.length, 0);
       assert.strictEqual(callbackBaggage!.getAllEntries().length, 1);
       assert.strictEqual(callbackBaggage!.getEntry('foo')?.value, 'bar');
     });
 
-    it('context injected in producer is extracted as links in batch consumer', async () => {
+    it('links the producer span and starts a new trace in eachMessage link mode', async () => {
+      instrumentation.setConfig({ processSpanCreationContext: 'link' });
+      let callbackSpanId: string | undefined;
+      let callbackBaggage: string | undefined;
+      consumer.run({
+        eachMessage: async () => {
+          callbackSpanId = trace.getActiveSpan()?.spanContext().spanId;
+          callbackBaggage = propagation
+            .getBaggage(context.active())
+            ?.getEntry('foo')?.value;
+        },
+      });
+
+      await producer.send({
+        topic: 'topic-name-1',
+        messages: [
+          { value: 'testing message content', headers: { baggage: 'foo=bar' } },
+        ],
+      });
+      assert.strictEqual(messagesSent.length, 1);
+      await runConfig?.eachMessage!(
+        createEachMessagePayload(messagesSent[0].headers)
+      );
+
+      const spans = getTestSpans();
+      assert.strictEqual(spans.length, 2);
+      const [producerSpan, consumerSpan] = spans;
+      assert.strictEqual(consumerSpan.parentSpanContext, undefined);
+      assert.notStrictEqual(
+        consumerSpan.spanContext().traceId,
+        producerSpan.spanContext().traceId
+      );
+      assert.strictEqual(consumerSpan.links.length, 1);
+      assert.strictEqual(
+        consumerSpan.links[0].context.traceId,
+        producerSpan.spanContext().traceId
+      );
+      assert.strictEqual(
+        consumerSpan.links[0].context.spanId,
+        producerSpan.spanContext().spanId
+      );
+      assert.strictEqual(callbackSpanId, consumerSpan.spanContext().spanId);
+      assert.strictEqual(callbackBaggage, 'bar');
+    });
+
+    it('uses the active consumer span as parent when there is no creation context to link', async () => {
+      instrumentation.setConfig({ processSpanCreationContext: 'link' });
+      consumer.run({ eachMessage: async () => {} });
+
+      await trace
+        .getTracer('test')
+        .startActiveSpan('consumer', async parent => {
+          try {
+            await runConfig?.eachMessage!(createEachMessagePayload());
+
+            const spans = getTestSpans();
+            assert.strictEqual(spans.length, 1);
+            assert.strictEqual(
+              spans[0].parentSpanContext?.spanId,
+              parent.spanContext().spanId
+            );
+            assert.strictEqual(spans[0].links.length, 0);
+          } finally {
+            parent.end();
+          }
+        });
+    });
+
+    it('context injected in producer is extracted as links in batch consumer regardless of the eachMessage setting', async () => {
+      instrumentation.setConfig({ processSpanCreationContext: 'link' });
       consumer.run({
         eachBatch: async (_payload: EachBatchPayload): Promise<void> => {},
       });
