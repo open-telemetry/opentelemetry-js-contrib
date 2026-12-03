@@ -6,11 +6,6 @@ on:
     inputs:
       npm-workspace-args:
         type: string
-  workflow_call:
-    inputs:
-      npm-workspace-args:
-        required: true
-        type: string
 
 permissions:
   contents: read
