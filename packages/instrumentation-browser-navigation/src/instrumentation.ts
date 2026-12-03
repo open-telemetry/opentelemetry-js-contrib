@@ -140,8 +140,10 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
    * executes callback {_onDOMContentLoaded } when the page is viewed
    */
   private _waitForPageLoad() {
-    // Check if document has already loaded completely
-    if (document.readyState === 'complete' && !this._hasProcessedInitialLoad) {
+    // Past 'loading' the document is parsed. DOMContentLoaded may already have
+    // fired (e.g. for an async script), and a listener added now would never
+    // run.
+    if (document.readyState !== 'loading' && !this._hasProcessedInitialLoad) {
       this._hasProcessedInitialLoad = true;
       this._onHardNavigation();
       return;
