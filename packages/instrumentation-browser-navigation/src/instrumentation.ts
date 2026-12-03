@@ -37,8 +37,12 @@ export const ATTR_BROWSER_NAVIGATION_TYPE = 'browser.navigation.type';
  * https://github.com/open-telemetry/opentelemetry-browser/blob/main/docs/migration-guide.md
  */
 export class BrowserNavigationInstrumentation extends InstrumentationBase<BrowserNavigationInstrumentationConfig> {
-  applyCustomLogRecordData: ApplyCustomLogRecordDataFunction | undefined =
-    undefined;
+  // Set in setConfig(), which the base constructor calls before the
+  // constructor-time enable() can emit the initial hard navigation. `declare`
+  // so no class field resets them after super() returns.
+  declare applyCustomLogRecordData:
+    | ApplyCustomLogRecordDataFunction
+    | undefined;
   declare sanitizeUrl?: SanitizeUrlFunction; // No default sanitization
   declare private _onLoadHandler?: () => void;
   declare private _onPopStateHandler?: (ev: PopStateEvent) => void;
@@ -58,6 +62,10 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
    */
   constructor(config: BrowserNavigationInstrumentationConfig) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
+  }
+
+  override setConfig(config: BrowserNavigationInstrumentationConfig) {
+    super.setConfig(config);
     this.applyCustomLogRecordData = config?.applyCustomLogRecordData;
     this.sanitizeUrl = config?.sanitizeUrl;
   }

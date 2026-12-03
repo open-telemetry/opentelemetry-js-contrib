@@ -53,6 +53,41 @@ describe('Browser Navigation Instrumentation', () => {
       assert.strictEqual(exporter.getFinishedLogRecords().length, 0);
       assert.ok(instrumentation instanceof BrowserNavigationInstrumentation);
     });
+
+    it('should apply sanitizeUrl and applyCustomLogRecordData to the hard navigation exported when enabled at construction', done => {
+      assert.strictEqual(document.readyState, 'complete');
+      instrumentation = new BrowserNavigationInstrumentation({
+        useNavigationApiIfAvailable: false,
+        sanitizeUrl: () => 'https://sanitized.example/',
+        applyCustomLogRecordData: logRecord => {
+          logRecord.attributes = {
+            ...logRecord.attributes,
+            'custom.attr': 'value',
+          };
+        },
+      });
+
+      setTimeout(() => {
+        const records = exporter.getFinishedLogRecords();
+        assert.strictEqual(records.length, 1);
+        assert.deepEqual(records[0].attributes, {
+          [ATTR_URL_FULL]: 'https://sanitized.example/',
+          [ATTR_BROWSER_NAVIGATION_SAME_DOCUMENT]: false,
+          [ATTR_BROWSER_NAVIGATION_HASH_CHANGE]: false,
+          'custom.attr': 'value',
+        });
+        done();
+      }, 10);
+    });
+
+    it('should apply sanitizeUrl passed to setConfig()', () => {
+      instrumentation = new BrowserNavigationInstrumentation({
+        enabled: false,
+      });
+      const sanitizeUrl = () => 'https://sanitized.example/';
+      instrumentation.setConfig({ enabled: false, sanitizeUrl });
+      assert.strictEqual(instrumentation.sanitizeUrl, sanitizeUrl);
+    });
   });
 
   describe('export navigation LogRecord', () => {
