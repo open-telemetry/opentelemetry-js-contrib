@@ -34,7 +34,7 @@ const currentReadmeContent = fs.readFileSync(
 
 // make sure the footer is present
 
-const footerToVerify = `## Useful links
+const getFooter = npmImgUrl => `## Useful links
 
 - For more information on OpenTelemetry, visit: <https://opentelemetry.io/>
 - For more about OpenTelemetry JavaScript: <https://github.com/open-telemetry/opentelemetry-js>
@@ -48,14 +48,19 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/${instrumentationPackageName}
-[npm-img]: https://badge.fury.io/js/${encodeURIComponent(
-  instrumentationPackageName
-)}.svg
+[npm-img]: ${npmImgUrl}
 `;
 
-if (!currentReadmeContent.includes(footerToVerify)) {
+// Both badge providers are accepted: some packages still use badge.fury.io.
+const encodedPackageName = encodeURIComponent(instrumentationPackageName);
+const footersToVerify = [
+  `https://img.shields.io/npm/v/${encodedPackageName}.svg`,
+  `https://badge.fury.io/js/${encodedPackageName}.svg`,
+].map(getFooter);
+
+if (!footersToVerify.some(footer => currentReadmeContent.includes(footer))) {
   throw new Error(
-    `README.md footer is not valid. Please add the following text to the README.md file:\n\n${footerToVerify}`
+    `README.md footer is not valid. Please add the following text to the README.md file:\n\n${footersToVerify[0]}`
   );
 }
 
