@@ -25,6 +25,7 @@ import {
   ATTR_GEN_AI_USAGE_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
   GEN_AI_FINISH_REASON_VALUE_ERROR,
+  GEN_AI_FINISH_REASON_VALUE_INTERRUPTED,
   GEN_AI_FINISH_REASON_VALUE_STOP,
   GEN_AI_OPERATION_NAME_VALUE_CHAT,
   METRIC_GEN_AI_CLIENT_INVOKE_AGENT_DURATION,
@@ -299,7 +300,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     assert.strictEqual(spans[0].status.code, SpanStatusCode.UNSET);
   });
 
-  it('should support early break (return) in for await loop, process chunk before yielding, and default finish_reasons to error', async () => {
+  it('should support early break (return) in for await loop, process chunk before yielding, and default finish_reasons to interrupted', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test',
       instrumentationVersion: '1.2.3',
@@ -342,7 +343,29 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     assert.strictEqual(spans[0].status.code, SpanStatusCode.UNSET);
     assert.deepStrictEqual(
       spans[0].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS],
-      [GEN_AI_FINISH_REASON_VALUE_ERROR]
+      [GEN_AI_FINISH_REASON_VALUE_INTERRUPTED]
+    );
+  });
+
+  it('should not report finish_reasons for a wrapped stream that is stopped without being read', async () => {
+    const handler = new TelemetryHandler({
+      instrumentationName: 'test',
+      instrumentationVersion: '1.2.3',
+      tracerProvider: ctx.tracerProvider,
+    });
+    const invocation = handler.startInference({ providerName: 'openai' });
+
+    // Wrapping eagerly is not reading: the caller may still hand the response
+    // over unread and stop the invocation itself.
+    handler.wrapAsyncStream(createAsyncChunkGenerator(['1']), { invocation });
+    invocation.stop();
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(spans[0].attributes[ATTR_GEN_AI_REQUEST_STREAM], true);
+    assert.strictEqual(
+      spans[0].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS],
+      undefined
     );
   });
 

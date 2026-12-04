@@ -7,6 +7,7 @@ import { context } from '@opentelemetry/api';
 import { hrTime } from '@opentelemetry/core';
 import type { BaseInvocation } from './invocations/base';
 import { InferenceInvocation } from './invocations/inference';
+import type { StreamEnd } from './types';
 
 /**
  * Structural type for asynchronous stream objects.
@@ -55,6 +56,13 @@ export function wrapAsyncStream<
 
   let isFinalized = false;
   let pendingChunks: Promise<void> = Promise.resolve();
+
+  // Only inference invocations report finish reasons.
+  const recordStreamEnd = (end: StreamEnd): void => {
+    if (invocation instanceof InferenceInvocation) {
+      invocation.recordStreamEnd(end);
+    }
+  };
 
   const runWithInvocationContext = <T>(fn: () => T): T =>
     isFinalized || invocation.isEnded()
@@ -152,6 +160,7 @@ export function wrapAsyncStream<
       try {
         const result = await step();
         if (result.done) {
+          recordStreamEnd('complete');
           await finalizeSuccess();
           return result;
         }
@@ -193,6 +202,9 @@ export function wrapAsyncStream<
       },
 
       async return(value?: unknown): Promise<IteratorResult<TChunk>> {
+        // The caller is closing the stream before its end (e.g. `break`). After
+        // a natural end this is a no-op: the first recorded end is kept.
+        recordStreamEnd('interrupted');
         try {
           const result: IteratorResult<TChunk> = originalReturn
             ? await runWithInvocationContext(() => originalReturn(value))
