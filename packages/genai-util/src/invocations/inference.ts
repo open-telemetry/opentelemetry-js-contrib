@@ -38,6 +38,7 @@ import {
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
   ATTR_GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
   GEN_AI_FINISH_REASON_VALUE_ERROR,
+  GEN_AI_FINISH_REASON_VALUE_INTERRUPTED,
   GEN_AI_OPERATION_NAME_VALUE_CHAT,
 } from '../semconv';
 import type {
@@ -46,6 +47,7 @@ import type {
   InferenceInvocationOptions,
   InputMessages,
   OutputMessages,
+  StreamEnd,
   SystemInstructions,
   TokenUsageDetails,
 } from '../types';
@@ -127,13 +129,6 @@ export class InferenceInvocation extends BaseInvocation {
   private readonly _serverAddress?: string;
   private readonly _serverPort?: number;
   private readonly _contentCaptureMode: ContentCaptureMode;
-  /**
-   * Whether the response was observed as a stream, through {@link setStreaming}
-   * (called by the stream wrapper and {@link recordStreamChunk}). Requesting a
-   * stream alone does not set it: a caller that never reads the stream has no
-   * finish reason to report, missing or otherwise.
-   */
-  private _isStreaming = false;
   private _responseModel?: string;
   private _finishReasons?: FinishReason[];
   private _usage?: TokenUsageDetails;
@@ -141,6 +136,15 @@ export class InferenceInvocation extends BaseInvocation {
   private _outputMessages?: OutputMessages;
   private _systemInstructions?: SystemInstructions;
   private _lastChunkTime?: HrTime;
+  /**
+   * Whether the response was observed as a stream, through
+   * {@link recordStreamChunk} or {@link recordStreamEnd}. Requesting a stream
+   * alone does not set it: a caller that never reads the stream has no finish
+   * reason to report, missing or otherwise.
+   */
+  private _streamObserved = false;
+  /** How the observed stream ended, as first reported to {@link recordStreamEnd}. */
+  private _streamEnd?: StreamEnd;
 
   /**
    * Start an inference invocation, creating and starting the underlying span.
@@ -176,11 +180,9 @@ export class InferenceInvocation extends BaseInvocation {
    * Set the request streaming attribute to true.
    *
    * This is a convenience method for the case when the user is streaming the response.
-   * Once called, a stream that ends without a finish reason reports `'error'`.
    */
   public setStreaming(): this {
     this.setAttribute(ATTR_GEN_AI_REQUEST_STREAM, true);
-    this._isStreaming = true;
     return this;
   }
 
@@ -296,11 +298,36 @@ export class InferenceInvocation extends BaseInvocation {
 
     if (isFirstChunk) {
       this.setStreaming();
+      this._streamObserved = true;
       this._span.setAttribute(ATTR_GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK, gap);
       this._handler.recordTimeToFirstChunk(gap, attrs, this._context);
     } else {
       this._handler.recordTimePerOutputChunk(gap, attrs, this._context);
     }
+    return this;
+  }
+
+  /**
+   * Record how the streamed response ended, which decides the finish reason
+   * reported for any choice that did not receive one:
+   *
+   * - `'complete'`: the stream ran to its end. A missing finish reason means it
+   *   ended unexpectedly, and is reported as `'error'`.
+   * - `'interrupted'`: the caller closed or disposed of the stream before its
+   *   end, without an error. A missing finish reason is reported as
+   *   `'interrupted'`.
+   *
+   * Only the first call counts, and calls after the invocation has ended are
+   * ignored. {@link wrapAsyncStream} calls this itself.
+   *
+   * @experimental This method is experimental and subject to change.
+   */
+  public recordStreamEnd(end: StreamEnd = 'complete'): this {
+    if (this._isEnded || this._streamEnd !== undefined) {
+      return this;
+    }
+    this._streamObserved = true;
+    this._streamEnd = end;
     return this;
   }
 
@@ -366,16 +393,20 @@ export class InferenceInvocation extends BaseInvocation {
     _endTime: HrTime,
     errorType?: string
   ): void {
-    // Avoids putting ['error'] on a successful span when setFinishReasons()
-    // wasn't called and no stream was observed, while still defaulting to
-    // ['error'] if an observed stream ends early (e.g. break before the final
-    // chunk) or if fail() is called.
+    // A successful call that reported no finish reasons and whose stream, if
+    // any, was never observed has nothing to report. Otherwise each missing
+    // reason is 'interrupted' if the caller closed the stream early, and
+    // 'error' if the call failed or the stream ended without one.
     if (
       this._finishReasons !== undefined ||
       errorType !== undefined ||
-      this._isStreaming
+      this._streamObserved
     ) {
-      this._setFinishReasonsAttribute();
+      this._setFinishReasonsAttribute(
+        errorType === undefined && this._streamEnd === 'interrupted'
+          ? GEN_AI_FINISH_REASON_VALUE_INTERRUPTED
+          : GEN_AI_FINISH_REASON_VALUE_ERROR
+      );
     }
 
     if (this._usage) {
@@ -410,9 +441,9 @@ export class InferenceInvocation extends BaseInvocation {
 
   /**
    * Populate `gen_ai.response.finish_reasons` on the span, filling any expected
-   * choice position that did not receive a finish reason with `'error'`.
+   * choice position that did not receive a finish reason with `missingReason`.
    */
-  private _setFinishReasonsAttribute(): void {
+  private _setFinishReasonsAttribute(missingReason: FinishReason): void {
     const expectedCount = Math.max(
       1,
       this._outputMessages?.length ?? 0,
@@ -421,11 +452,7 @@ export class InferenceInvocation extends BaseInvocation {
     const reasons: FinishReason[] = [];
     for (let i = 0; i < expectedCount; i++) {
       const reason = this._finishReasons?.[i];
-      reasons.push(
-        reason != null && reason !== ''
-          ? reason
-          : GEN_AI_FINISH_REASON_VALUE_ERROR
-      );
+      reasons.push(reason != null && reason !== '' ? reason : missingReason);
     }
     this._span.setAttribute(ATTR_GEN_AI_RESPONSE_FINISH_REASONS, reasons);
   }
