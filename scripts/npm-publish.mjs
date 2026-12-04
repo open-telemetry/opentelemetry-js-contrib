@@ -89,8 +89,8 @@ function npmPublishUnpublishedVersions() {
     options: {
       help: { type: 'boolean', short: 'h' },
       list: { type: 'boolean' },
-      'dry-run': { type: 'boolean', short: 'n' }
-    }
+      'dry-run': { type: 'boolean', short: 'n' },
+    },
   });
   if (opts.help) {
     console.log(`usage: node ./scripts/npm-publish.sh [opts]
@@ -108,11 +108,13 @@ options:
         fs.readFileSync(path.join(dir, 'package.json'), 'utf8')
       );
       pj.dir = dir;
-      pj.depNames = new Set([
-        Object.keys(pj.dependencies ?? {}),
-        Object.keys(pj.devDependencies ?? {}),
-        Object.keys(pj.peerDependencies ?? {}),
-      ].flat())
+      pj.depNames = new Set(
+        [
+          Object.keys(pj.dependencies ?? {}),
+          Object.keys(pj.devDependencies ?? {}),
+          Object.keys(pj.peerDependencies ?? {}),
+        ].flat()
+      );
       return pj;
     })
     .filter(pj => isPublicPackage(pj));
@@ -126,7 +128,9 @@ options:
   // includes.
   // (This alg is far from optimal, but is just fine here.)
   const pjFromName = {};
-  pjs.forEach(pj => { pjFromName[pj.name] = pj; });
+  pjs.forEach(pj => {
+    pjFromName[pj.name] = pj;
+  });
   const unsortedNames = new Set(Object.keys(pjFromName));
   const sortedNames = [];
   while (unsortedNames.size > 0) {
@@ -146,7 +150,9 @@ options:
       }
     }
     if (unsortedNames.size === startSize) {
-      throw new Error(`unexpected noop loop: is there a circular dep in these packages? ${Array.from(unsortedNames).join(', ')}`);
+      throw new Error(
+        `unexpected noop loop: is there a circular dep in these packages? ${Array.from(unsortedNames).join(', ')}`
+      );
     }
   }
   pjs = sortedNames.map(name => pjFromName[name]);
@@ -161,12 +167,19 @@ options:
     }
   }
   if (toPublish.length > 0) {
-    console.log('Packages to publish (%d of %d):', toPublish.length, pjs.length)
+    console.log(
+      'Packages to publish (%d of %d):',
+      toPublish.length,
+      pjs.length
+    );
     for (let pj of toPublish) {
       console.log('  %s@%s', pj.name, pj.version);
     }
   } else {
-    console.log('All %d packages are published at the current version.', pjs.length);
+    console.log(
+      'All %d packages are published at the current version.',
+      pjs.length
+    );
     return;
   }
 
@@ -181,7 +194,13 @@ options:
     npmArgs.push('--dry-run');
   }
   for (const pj of toPublish) {
-    console.log('\n> publish %s%s@%s (%s)\n', dryRunStr, pj.name, pj.version, pj.dir);
+    console.log(
+      '\n> publish %s%s@%s (%s)\n',
+      dryRunStr,
+      pj.name,
+      pj.version,
+      pj.dir
+    );
 
     // Notes:
     // - dist-tag: This only supports "latest". By not explicitly specifying
@@ -196,11 +215,15 @@ options:
       stdio: 'inherit',
     });
     if (p.status || p.signal) {
-      throw new Error(`Publishing ${pj.name}@${pj.version} failed: status=${p.status}, signal=${p.signal}`)
+      throw new Error(
+        `Publishing ${pj.name}@${pj.version} failed: status=${p.status}, signal=${p.signal}`
+      );
     }
   }
 
-  console.log(`${dryRunStr}Successfully npm published ${toPublish.length} packages.`);
+  console.log(
+    `${dryRunStr}Successfully npm published ${toPublish.length} packages.`
+  );
 }
 
 // ---- caching
@@ -228,7 +251,6 @@ function saveCache() {
     fs.writeFileSync(gCachePath, JSON.stringify(gCache, null, 2));
   }
 }
-
 
 // ---- mainline
 
