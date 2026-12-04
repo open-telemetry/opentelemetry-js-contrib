@@ -224,9 +224,10 @@ function convertMessageContentParts(
         } else if (fileItem.file_url) {
           parts.push(parseUriOrBlobPart(fileItem.file_url, 'document'));
         } else {
+          // The schema reserves 'file' for parts with both file_id and modality.
           parts.push({
-            ...(content as unknown as Record<string, unknown>),
-            type: 'file',
+            ...content,
+            type: 'openai.input_file',
           } satisfies GenericPart);
         }
         break;

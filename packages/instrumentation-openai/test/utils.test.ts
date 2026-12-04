@@ -732,6 +732,10 @@ describe('utils', function () {
       expect(allInputs).toHaveLength(20);
       expect(JSON.stringify(allInputs)).not.toContain('base64img');
       expect(allInputs[0].parts).toHaveLength(11);
+      expect(allInputs[0].parts).toContainEqual({
+        type: 'openai.input_file',
+        filename: 'empty.pdf',
+      });
       expect(allInputs[1].parts[0]).toEqual({
         type: 'tool_call',
         id: 'call_fn_1',
