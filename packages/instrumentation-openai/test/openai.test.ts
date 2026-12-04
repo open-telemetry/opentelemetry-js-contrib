@@ -2074,7 +2074,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4o-mini-2024-07-18',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 22,
         'gen_ai.usage.output_tokens': 3,
         'gen_ai.response.finish_reasons': ['stop'],
@@ -2114,7 +2113,6 @@ describe('OpenAI', function () {
         'gen_ai.request.top_p': 1.0,
         'gen_ai.response.model': 'gpt-4o-mini-2024-07-18',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 22,
         'gen_ai.usage.output_tokens': 3,
         'gen_ai.response.finish_reasons': ['stop'],
@@ -2200,7 +2198,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4o-mini-2024-07-18',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['tool_call'],
@@ -2244,7 +2241,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4.1-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['tool_call'],
@@ -2291,7 +2287,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4.1-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['stop'],
@@ -2334,7 +2329,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4.1-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['stop'],
@@ -2392,7 +2386,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': computerModel,
         'gen_ai.response.model': 'computer-use-preview-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['tool_call'],
@@ -2439,7 +2432,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4.1-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['stop'],
@@ -2496,7 +2488,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4.1-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['stop'],
@@ -2585,7 +2576,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4.1-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['stop'],
@@ -2629,7 +2619,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4.1-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['stop'],
@@ -2662,7 +2651,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4.1-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['tool_call'],
@@ -2701,7 +2689,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4.1-2025-04-14',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 291,
         'gen_ai.usage.output_tokens': 23,
         'gen_ai.response.finish_reasons': ['tool_call'],
@@ -2803,7 +2790,6 @@ describe('OpenAI', function () {
       expect(spans.length).toBe(1);
       assertSpanScope(spans[0], `chat ${model}`);
       expect(spans[0].attributes['gen_ai.input.messages']).toBeUndefined();
-      expect(spans[0].attributes['gen_ai.response.status']).toBe('completed');
       expect(spans[0].attributes['gen_ai.response.finish_reasons']).toEqual([
         'stop',
       ]);
@@ -2835,7 +2821,6 @@ describe('OpenAI', function () {
       expect(spans.length).toBe(1);
       assertSpanScope(spans[0], `chat ${model}`);
       expect(spans[0].attributes['gen_ai.input.messages']).toBeUndefined();
-      expect(spans[0].attributes['gen_ai.response.status']).toBe('completed');
       expect(spans[0].attributes['gen_ai.response.finish_reasons']).toEqual([
         'stop',
       ]);
@@ -2869,7 +2854,6 @@ describe('OpenAI', function () {
         'gen_ai.request.model': model,
         'gen_ai.response.model': 'gpt-4o-mini-2024-07-18',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.usage.input_tokens': 22,
         'gen_ai.usage.output_tokens': 3,
         'gen_ai.response.finish_reasons': ['stop'],
@@ -2935,7 +2919,6 @@ describe('OpenAI', function () {
         'gen_ai.request.stream': true,
         'gen_ai.response.model': 'gpt-4o-mini-2024-07-18',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.response.time_to_first_chunk': expect.any(Number),
         'gen_ai.usage.input_tokens': 22,
         'gen_ai.usage.output_tokens': 3,
@@ -3060,7 +3043,6 @@ describe('OpenAI', function () {
         'gen_ai.request.stream': true,
         'gen_ai.response.model': 'gpt-4o-mini-2024-07-18',
         'gen_ai.response.id': expect.stringMatching(/^resp_/),
-        'gen_ai.response.status': 'completed',
         'gen_ai.response.time_to_first_chunk': expect.any(Number),
         'gen_ai.usage.input_tokens': 22,
         'gen_ai.usage.output_tokens': 3,

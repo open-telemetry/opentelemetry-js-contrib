@@ -14,7 +14,6 @@ import {
   ATTR_GEN_AI_CONVERSATION_COMPACTED,
   ATTR_GEN_AI_CONVERSATION_ID,
   ATTR_GEN_AI_OUTPUT_TYPE,
-  ATTR_GEN_AI_RESPONSE_STATUS,
   GEN_AI_FINISH_REASON_VALUE_ERROR,
   GEN_AI_OPERATION_NAME_VALUE_CHAT,
   GEN_AI_OPERATION_NAME_VALUE_EMBEDDINGS,
@@ -748,9 +747,6 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
     const convId = extractResponsesConversationId(result.conversation);
     if (convId) {
       invocation.setAttribute(ATTR_GEN_AI_CONVERSATION_ID, convId);
-    }
-    if (result.status) {
-      invocation.setAttribute(ATTR_GEN_AI_RESPONSE_STATUS, result.status);
     }
 
     const usage = extractResponsesTokenUsage(result.usage);
