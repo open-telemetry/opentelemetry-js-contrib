@@ -685,15 +685,6 @@ export interface InvocationError {
   errorType?: string;
 
   /**
-   * When `true` and {@link exception} is provided, records an `exception` span event
-   * (`Span.recordException(exception, endTime)`) when the invocation fails.
-   *
-   * Defaults to `false` to prevent leaking sensitive or high-cardinality error messages
-   * and stack traces onto spans.
-   */
-  recordException?: boolean;
-
-  /**
    * Human readable additional information about the error which is not expected to contain
    * sensitive details.
    *

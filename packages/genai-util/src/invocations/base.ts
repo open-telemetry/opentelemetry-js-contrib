@@ -338,15 +338,6 @@ export abstract class BaseInvocation {
               }
             : { code: SpanStatusCode.ERROR }
         );
-        if (error.recordException && error.exception) {
-          try {
-            this._span.recordException(error.exception, endHr);
-          } catch (recordErr) {
-            this._handler
-              .getDiag()
-              .warn('Failed to record exception on span:', recordErr);
-          }
-        }
       }
 
       this._onInvocationEnd(endHr, errorType);

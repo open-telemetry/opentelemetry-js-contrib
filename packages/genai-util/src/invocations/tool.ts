@@ -24,6 +24,7 @@ import type {
   ToolType,
   TransferMode,
 } from '../types';
+import { CONTENT_CAPTURE_MODE } from '../environment-variables';
 import { serializeContent } from '../utils';
 import type { TelemetryHandler } from '../handler';
 import { BaseInvocation } from './base';
@@ -77,7 +78,7 @@ function buildInitialAttributes(
   }
   if (
     options.toolArguments !== undefined &&
-    contentCaptureMode === 'span_only'
+    contentCaptureMode === CONTENT_CAPTURE_MODE.SPAN_ONLY
   ) {
     const formatted = serializeContent(options.toolArguments);
     if (formatted) {
@@ -202,7 +203,10 @@ export class ToolInvocation extends BaseInvocation {
    * `contentCaptureMode` is `'span_only'`.
    */
   public setArguments(args: unknown): this {
-    if (this._isEnded || this._contentCaptureMode !== 'span_only') {
+    if (
+      this._isEnded ||
+      this._contentCaptureMode !== CONTENT_CAPTURE_MODE.SPAN_ONLY
+    ) {
       return this;
     }
     const formatted = serializeContent(args);
@@ -306,7 +310,7 @@ export class ToolInvocation extends BaseInvocation {
     if (_errorType === undefined) {
       if (
         this._result !== undefined &&
-        this._contentCaptureMode === 'span_only'
+        this._contentCaptureMode === CONTENT_CAPTURE_MODE.SPAN_ONLY
       ) {
         const formatted = serializeContent(this._result);
         if (formatted) {

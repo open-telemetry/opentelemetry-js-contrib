@@ -63,6 +63,7 @@ import {
   getAgentRequestOptionsAttributes,
   mergeTokenUsageDetails,
 } from '../utils';
+import { CONTENT_CAPTURE_MODE } from '../environment-variables';
 import type { TelemetryHandler } from '../handler';
 import { BaseInvocation } from './base';
 
@@ -216,7 +217,8 @@ export abstract class AgentInvocation extends BaseInvocation {
       : undefined;
     this._systemInstructions = options.systemInstructions;
     this._toolDefinitions =
-      options.toolDefinitions && this._contentCaptureMode === 'span_only'
+      options.toolDefinitions &&
+      this._contentCaptureMode === CONTENT_CAPTURE_MODE.SPAN_ONLY
         ? [...options.toolDefinitions]
         : undefined;
   }
@@ -347,7 +349,7 @@ export abstract class AgentInvocation extends BaseInvocation {
    * Serialized once when the invocation ends if `contentCaptureMode` is `'span_only'`.
    */
   public setToolDefinitions(definitions: ToolDefinitions): this {
-    if (this._contentCaptureMode === 'span_only') {
+    if (this._contentCaptureMode === CONTENT_CAPTURE_MODE.SPAN_ONLY) {
       this._toolDefinitions = [...definitions];
     }
     return this;
@@ -369,7 +371,7 @@ export abstract class AgentInvocation extends BaseInvocation {
       this._setUsageAttributes(this._usage);
     }
 
-    if (this._contentCaptureMode !== 'span_only') {
+    if (this._contentCaptureMode !== CONTENT_CAPTURE_MODE.SPAN_ONLY) {
       return;
     }
 

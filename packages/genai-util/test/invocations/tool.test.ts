@@ -268,10 +268,7 @@ describe('ToolInvocation', () => {
 
       const failed = createHandler().startTool({ toolName: 'calculator' });
       failed.setArguments({ expr: '1/0' });
-      failed.fail({
-        exception: new RangeError('Division by zero'),
-        recordException: true,
-      });
+      failed.fail({ exception: new RangeError('Division by zero') });
 
       const [okSpan, failedSpan] = ctx.memoryExporter.getFinishedSpans();
       assert.strictEqual(
@@ -281,10 +278,6 @@ describe('ToolInvocation', () => {
       assert.strictEqual(
         failedSpan.attributes[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS],
         '{"expr":"1/0"}'
-      );
-      assert.strictEqual(
-        failedSpan.events[0]?.attributes?.['exception.message'],
-        'Division by zero'
       );
     });
 

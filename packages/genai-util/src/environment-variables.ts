@@ -8,11 +8,23 @@ import { getStringFromEnv } from '@opentelemetry/core';
 import type { ContentCaptureMode } from './types';
 
 /**
+ * Supported content capture modes.
+ *
+ * NOTE: Event-based modes (`event_only`, `span_and_event`) from the GenAI
+ * semantic conventions are not yet supported because `@opentelemetry/api-logs`
+ * is not stable.
+ */
+export const CONTENT_CAPTURE_MODE = {
+  NONE: 'none',
+  SPAN_ONLY: 'span_only',
+} as const;
+
+/**
  * Environment variable controlling capture of message content (prompt/completion).
  *
  * Accepted values (case-insensitive):
- * - `'span_only'`, `'span'`, `'span_and_event'`, `'true'` → `'span_only'`
- * - `'none'`, `'no_content'`, `'false'` (or any unrecognized non-empty value) → `'none'`
+ * - `'span_only'`, `'span'` → `'span_only'`
+ * - `'none'`, `'no_content'` (or any unsupported/unrecognized non-empty value) → `'none'`
  * - Unset, empty (`''`), or whitespace-only → falls back to programmatic config (default `'none'`)
  */
 export const ENV_GENAI_CAPTURE_MESSAGE_CONTENT =
@@ -21,10 +33,10 @@ export const ENV_GENAI_CAPTURE_MESSAGE_CONTENT =
 /**
  * Parse an arbitrary input value into a valid ContentCaptureMode.
  *
- * Maps `'span_only'`, `'span'`, `'span_and_event'`, and `'true'` (case-insensitive)
- * to `'span_only'`, and `'none'`, `'no_content'`, `'false'`, or any other value to `'none'`.
- * Logs a warning via `diagLogger` when a value is downgraded (`'span_and_event'`, `'event_only'`)
- * or unrecognized.
+ * Maps `'span_only'` and `'span'` (case-insensitive) to `'span_only'`, and
+ * `'none'`, `'no_content'`, or any other value to `'none'`.
+ * Logs a warning via `diagLogger` when an unsupported (`'span_and_event'`, `'event_only'`)
+ * or unrecognized value falls back to `'none'`.
  *
  * @experimental This function is experimental and subject to change.
  */
@@ -33,35 +45,29 @@ export function parseContentCaptureMode(
   diagLogger: DiagLogger = diag
 ): ContentCaptureMode {
   if (value === undefined || value === null) {
-    return 'none';
+    return CONTENT_CAPTURE_MODE.NONE;
   }
 
   const strVal = String(value).trim().toLowerCase();
   switch (strVal) {
     case 'span_only':
     case 'span':
-    case 'true':
-      return 'span_only';
-    case 'span_and_event':
-      diagLogger.warn(
-        "Content capture mode 'span_and_event' is not fully supported yet; downgrading to 'span_only' (events are not emitted)"
-      );
-      return 'span_only';
+      return CONTENT_CAPTURE_MODE.SPAN_ONLY;
     case 'none':
     case 'no_content':
-    case 'false':
     case '':
-      return 'none';
+      return CONTENT_CAPTURE_MODE.NONE;
     case 'event_only':
+    case 'span_and_event':
       diagLogger.warn(
-        "Content capture mode 'event_only' is not supported yet; falling back to 'none'"
+        `Content capture mode '${strVal}' is not supported yet; falling back to 'none'`
       );
-      return 'none';
+      return CONTENT_CAPTURE_MODE.NONE;
     default:
       diagLogger.warn(
         `Unrecognized content capture mode '${value}'; falling back to 'none'`
       );
-      return 'none';
+      return CONTENT_CAPTURE_MODE.NONE;
   }
 }
 
