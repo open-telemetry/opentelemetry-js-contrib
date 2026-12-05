@@ -541,6 +541,81 @@ describe('InferenceInvocation', () => {
     );
   });
 
+  it('should report missing finish_reasons only once a requested stream has been observed', () => {
+    const handler = new TelemetryHandler({
+      instrumentationName: 'test-instrumentation',
+      instrumentationVersion: '1.0.0',
+      tracerProvider: ctx.tracerProvider,
+    });
+    const startStreaming = () =>
+      handler.startInference({
+        providerName: 'openai',
+        requestOptions: { stream: true },
+      });
+
+    // The caller took the raw response and never read the stream, so there is
+    // no finish reason to report.
+    startStreaming().stop();
+
+    // `setStreaming()` only sets the request attribute.
+    const attributeOnly = startStreaming();
+    attributeOnly.setStreaming();
+    attributeOnly.stop();
+
+    const chunkObserved = startStreaming();
+    chunkObserved.recordStreamChunk();
+    chunkObserved.stop();
+
+    const ranToEnd = startStreaming();
+    ranToEnd.recordStreamEnd('complete');
+    ranToEnd.stop();
+
+    startStreaming().fail({ errorType: 'TimeoutError' });
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.deepStrictEqual(
+      spans.map(span => span.attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]),
+      [undefined, undefined, ['error'], ['error'], ['error']]
+    );
+    assert.strictEqual(spans[0].attributes[ATTR_GEN_AI_REQUEST_STREAM], true);
+  });
+
+  it('should report missing finish_reasons as interrupted when the caller closes the stream early', () => {
+    const handler = new TelemetryHandler({
+      instrumentationName: 'test-instrumentation',
+      instrumentationVersion: '1.0.0',
+      tracerProvider: ctx.tracerProvider,
+    });
+
+    const closed = handler.startInference({ providerName: 'openai' });
+    closed.recordStreamChunk();
+    closed.recordStreamEnd('interrupted');
+    closed.stop();
+
+    // Only the choices without a reason are filled.
+    const partial = handler.startInference({ providerName: 'openai' });
+    partial.setFinishReasons(['stop', '']);
+    partial.recordStreamEnd('interrupted');
+    partial.stop();
+
+    // The first recorded end is kept.
+    const completedFirst = handler.startInference({ providerName: 'openai' });
+    completedFirst.recordStreamEnd('complete');
+    completedFirst.recordStreamEnd('interrupted');
+    completedFirst.stop();
+
+    // A failure is an error however the stream ended.
+    const failed = handler.startInference({ providerName: 'openai' });
+    failed.recordStreamEnd('interrupted');
+    failed.fail({ errorType: 'TimeoutError' });
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.deepStrictEqual(
+      spans.map(span => span.attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]),
+      [['interrupted'], ['stop', 'interrupted'], ['error'], ['error']]
+    );
+  });
+
   it('should record time to first chunk once and time per output chunk for each later chunk', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
