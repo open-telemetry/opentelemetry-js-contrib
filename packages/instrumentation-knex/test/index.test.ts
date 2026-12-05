@@ -18,6 +18,7 @@ import {
 import * as assert from 'assert';
 
 import { KnexInstrumentation } from '../src';
+import { extractTableName } from '../src/utils';
 const plugin = new KnexInstrumentation({
   maxQueryLength: 50,
 });
@@ -133,6 +134,26 @@ describe('Knex instrumentation', () => {
           ]);
         }
       );
+    });
+
+    it('should omit the table attribute for callback subqueries', async () => {
+      await client.schema.createTable('testTable1', (table: any) => {
+        table.string('title');
+      });
+      await client.insert({ title: 'test1' }).into('testTable1');
+      assert.strictEqual(
+        extractTableName({ _single: { table: () => {} } }),
+        undefined
+      );
+      const result = await client
+        .select('*')
+        .from(function () {
+          this.select('title').from('testTable1').as('p');
+        });
+
+      assert.deepEqual(result, [{ title: 'test1' }]);
+      const [span] = memoryExporter.getFinishedSpans().slice(-1);
+      assert.strictEqual(span?.attributes['db.collection.name'], undefined);
     });
 
     it('should truncate the query', async () => {

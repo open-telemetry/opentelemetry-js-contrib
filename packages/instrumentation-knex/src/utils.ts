@@ -117,10 +117,10 @@ export const extractPortFromConnectionString = (
   }
 };
 
-export const extractTableName = (builder: any): string => {
+export const extractTableName = (builder: any): string | undefined => {
   const table = builder?._single?.table;
-  if (typeof table === 'object') {
+  if (table && typeof table === 'object') {
     return extractTableName(table);
   }
-  return table;
+  return typeof table === 'string' ? table : undefined;
 };
