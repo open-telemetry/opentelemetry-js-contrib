@@ -83,14 +83,13 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
   >();
   // Pool events connect, acquire, release and remove can be called
   // multiple times without changing the values of total, idle and waiting
-  // connections. The _connectionsCounter is used to keep track of latest
-  // values and only update the metrics _connectionsCount and _connectionPendingRequests
-  // when the value change.
-  private _connectionsCounter: utils.poolConnectionsCounter = {
-    used: 0,
-    idle: 0,
-    pending: 0,
-  };
+  // connections. The _connectionsCounters keep track of the latest values of
+  // each pool and only update the metrics _connectionsCount and
+  // _connectionPendingRequests when the values of that pool change.
+  private _connectionsCounters = new WeakMap<
+    PgPoolExtended,
+    utils.poolConnectionsCounter
+  >();
 
   constructor(config: PgInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
@@ -119,11 +118,7 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
       }
     );
 
-    this._connectionsCounter = {
-      idle: 0,
-      pending: 0,
-      used: 0,
-    };
+    this._connectionsCounters = new WeakMap();
     this._connectionsCount = this.meter.createUpDownCounter(
       METRIC_DB_CLIENT_CONNECTION_COUNT,
       {
@@ -611,45 +606,38 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
     const poolName = utils.getPoolName(pgPool.options);
 
     pgPool.on('connect', () => {
-      this._connectionsCounter = utils.updateCounter(
-        poolName,
-        pgPool,
-        this._connectionsCount,
-        this._connectionPendingRequests,
-        this._connectionsCounter
-      );
+      this._updatePoolCounter(poolName, pgPool);
     });
 
     pgPool.on('acquire', () => {
-      this._connectionsCounter = utils.updateCounter(
-        poolName,
-        pgPool,
-        this._connectionsCount,
-        this._connectionPendingRequests,
-        this._connectionsCounter
-      );
+      this._updatePoolCounter(poolName, pgPool);
     });
 
     pgPool.on('remove', () => {
-      this._connectionsCounter = utils.updateCounter(
-        poolName,
-        pgPool,
-        this._connectionsCount,
-        this._connectionPendingRequests,
-        this._connectionsCounter
-      );
+      this._updatePoolCounter(poolName, pgPool);
     });
 
     pgPool.on('release' as any, () => {
-      this._connectionsCounter = utils.updateCounter(
+      this._updatePoolCounter(poolName, pgPool);
+    });
+    pgPool[EVENT_LISTENERS_SET] = true;
+  }
+
+  private _updatePoolCounter(poolName: string, pgPool: PgPoolExtended) {
+    this._connectionsCounters.set(
+      pgPool,
+      utils.updateCounter(
         poolName,
         pgPool,
         this._connectionsCount,
         this._connectionPendingRequests,
-        this._connectionsCounter
-      );
-    });
-    pgPool[EVENT_LISTENERS_SET] = true;
+        this._connectionsCounters.get(pgPool) ?? {
+          used: 0,
+          idle: 0,
+          pending: 0,
+        }
+      )
+    );
   }
 
   private _recordPoolMax(pgPool: PgPoolExtended) {
