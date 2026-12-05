@@ -437,6 +437,59 @@ describe('OpenAIAgentsTracingProcessor', () => {
     assert.strictEqual(exporter.getFinishedSpans().length, 1);
   });
 
+  it('records a rejection after the SDK ends the owned trace', async () => {
+    const sdkTrace: OpenAIAgentsTrace = { traceId: 'agents-trace' };
+    const token = {};
+    const failure = new TypeError('model failed');
+
+    await context.with(
+      context.active().setValue(OPENAI_AGENTS_RUN_CONTEXT_KEY, token),
+      () => processor.onTraceStart(sdkTrace)
+    );
+    await processor.onTraceEnd(sdkTrace);
+    assert.strictEqual(exporter.getFinishedSpans().length, 0);
+
+    processor.onRunError(token, failure);
+    await processor.onTraceEnd(sdkTrace);
+
+    const spans = exporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(spans[0].status.code, SpanStatusCode.ERROR);
+    assert.strictEqual(spans[0].attributes['error.type'], 'TypeError');
+    assert.strictEqual(spans[0].events.length, 1);
+    assert.strictEqual(
+      spans[0].events[0].attributes?.['exception.message'],
+      failure.message
+    );
+  });
+
+  it('defers only the owned trace until a successful run settles', async () => {
+    const sdkTrace: OpenAIAgentsTrace = { traceId: 'agents-trace' };
+    const nested: OpenAIAgentsTrace = { traceId: 'nested-trace' };
+    const token = {};
+
+    await context.with(
+      context.active().setValue(OPENAI_AGENTS_RUN_CONTEXT_KEY, token),
+      async () => {
+        await processor.onTraceStart(sdkTrace);
+        await processor.onTraceStart(nested);
+        await processor.onTraceEnd(nested);
+        assert.strictEqual(exporter.getFinishedSpans().length, 1);
+        await processor.onTraceEnd(sdkTrace);
+        assert.strictEqual(exporter.getFinishedSpans().length, 1);
+      }
+    );
+    processor.onRunEnd(token);
+    processor.onRunEnd(token);
+    await processor.onTraceEnd(sdkTrace);
+
+    const spans = exporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 2);
+    for (const span of spans) {
+      assert.strictEqual(span.status.code, SpanStatusCode.UNSET);
+    }
+  });
+
   it('restores the owning run mapping after a nested trace ends', async () => {
     const token = {};
     const outer: OpenAIAgentsTrace = { traceId: 'outer-trace' };
@@ -495,6 +548,7 @@ describe('OpenAIAgentsTracingProcessor', () => {
 
     await context.with(runContext, () => processor.onTraceStart(sdkTrace));
     processor.onRunStreamStart(token, sdkTrace.traceId);
+    processor.onRunEnd(token);
     // The SDK ends the trace as soon as the run promise resolves.
     await processor.onTraceEnd(sdkTrace);
     assert.strictEqual(exporter.getFinishedSpans().length, 0);
