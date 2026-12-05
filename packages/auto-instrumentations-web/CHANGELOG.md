@@ -1,6 +1,16 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.71.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-instrumentations-web-v0.71.1...auto-instrumentations-web-v0.71.2) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/instrumentation-document-load bumped from ^0.71.1 to ^0.71.2
+    * @opentelemetry/instrumentation-user-interaction bumped from ^0.70.1 to ^0.70.2
+
 ## [0.71.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-instrumentations-web-v0.71.0...auto-instrumentations-web-v0.71.1) (2026-12-03)
 
 

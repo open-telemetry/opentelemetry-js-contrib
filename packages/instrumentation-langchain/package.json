@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/instrumentation-langchain",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "private": true,
   "description": "OpenTelemetry instrumentation for the `langchain` LangChain.js library",
   "main": "./dist/index.cjs",
