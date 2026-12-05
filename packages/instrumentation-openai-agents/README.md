@@ -101,8 +101,10 @@ flowchart TD
 ```
 
 The wrappers are lifecycle safety hooks, not a second tracing implementation.
-They preserve the SDK's native callbacks and only fill gaps where a rejected
-run or stream would otherwise leave an OpenTelemetry span open.
+They preserve the SDK's native callbacks and keep runner-owned trace spans open
+until the run promise settles, so a rejection is recorded even if the SDK ends
+its trace first. Streamed runs remain open until stream completion. Nested and
+caller-managed traces retain their own lifecycle.
 
 ### What is not instrumented
 
