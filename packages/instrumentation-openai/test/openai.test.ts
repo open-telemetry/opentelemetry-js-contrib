@@ -44,6 +44,7 @@ import * as nock from 'nock';
 import { type Definition, back as nockBack } from 'nock';
 import { OpenAI } from 'openai';
 import * as path from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 
 // Remove any data from recorded responses that could have sensitive data
 // and that we don't need for testing.
@@ -389,6 +390,45 @@ describe('OpenAI capture and context', function () {
     ).toBeUndefined();
   });
 
+  it('records the parsed response and usage when the caller awaits after headers arrive', async () => {
+    const response = new Response(
+      JSON.stringify({
+        model: 'returned-model',
+        choices: [],
+        usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+      }),
+      { headers: { 'content-type': 'application/json' } }
+    );
+    const localClient = new OpenAI({
+      apiKey: 'test',
+      baseURL: endpoint,
+      fetch: async () => response,
+    });
+    const request = localClient.chat.completions.create({
+      model: 'test',
+      messages: [],
+    });
+    // The in-memory fetch settles in microtasks. Let a full turn pass without
+    // calling any of the SDK's response-consumption methods.
+    await nextTurn();
+    await nextTurn();
+    expect(response.bodyUsed).toBe(false);
+    expect(getTestSpans()).toHaveLength(0);
+
+    expect((await request).model).toBe('returned-model');
+    expect(getTestSpans()).toHaveLength(1);
+    expect(getTestSpans()[0].attributes['gen_ai.response.model']).toBe(
+      'returned-model'
+    );
+    await assertInferenceMetrics({
+      requestModel: 'test',
+      responseModel: 'returned-model',
+      serverAddress: 'example.test',
+      inputTokens: 7,
+      outputTokens: 3,
+    });
+  });
+
   it('records the API error code on the span and duration metric', async () => {
     nock(endpoint)
       .post('/chat/completions')
@@ -461,6 +501,19 @@ describe('OpenAI capture and context', function () {
       model: 'test',
       messages: [],
       stream: true,
+    });
+  }
+
+  for (const derived of [false, true]) {
+    it(`ends the span for a raw streaming response from ${derived ? 'a derived' : 'the original'} promise`, async () => {
+      const request = openStream();
+      const raw = await (
+        derived ? request._thenUnwrap(s => s) : request
+      ).asResponse();
+      await nextTurn();
+      expect(getTestSpans()).toHaveLength(1);
+      expect(raw.bodyUsed).toBe(false);
+      expect(await raw.text()).toContain('data: [DONE]');
     });
   }
 

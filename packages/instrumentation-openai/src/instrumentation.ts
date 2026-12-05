@@ -162,8 +162,7 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
   private _observeResponse<T>(
     promise: APIPromise<T>,
     invocation: InferenceInvocation | EmbeddingInvocation,
-    onParsed: (result: T) => void,
-    streaming = false
+    onParsed: (result: T) => void
   ): void {
     let parsing = false;
     let observed = false;
@@ -179,8 +178,18 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
       const parse = descriptor?.value as
         | ((...args: unknown[]) => T | Promise<T>)
         | undefined;
-      const canObserve = typeof parse === 'function' && descriptor?.writable;
-      if (canObserve) {
+      const transport: unknown = Object.getOwnPropertyDescriptor(
+        promise,
+        'responsePromise'
+      )?.value;
+      if (
+        typeof parse === 'function' &&
+        descriptor?.writable &&
+        transport instanceof Promise
+      ) {
+        // HTTP errors reject before the SDK calls parseResponse. A successful
+        // transport alone doesn't tell us how the caller will use the body.
+        void transport.catch(fail);
         const diag = this._diag;
         void Object.defineProperty(promise, 'parseResponse', {
           ...descriptor,
@@ -207,20 +216,21 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
             return result;
           },
         });
+        observeRawResponses(promise, () => {
+          if (!parsing) {
+            // A caller can inspect the headers and immediately await the same
+            // request. Let the parser or stream own the span in that case.
+            setImmediate(() => {
+              if (!parsing) invocation.stop();
+            });
+          }
+        });
       } else {
         this._diag.warn(
           'OpenAI response parser unavailable, recording request metadata only'
         );
+        void promise.asResponse().then(() => invocation.stop(), fail);
       }
-      // Let a caller await asResponse() and then the same APIPromise.
-      // If nobody starts parsing, finish without reading or cloning the body.
-      void promise.asResponse().then(() => {
-        if (!parsing && (!streaming || !canObserve)) {
-          setImmediate(() => {
-            if (!parsing) invocation.stop();
-          });
-        }
-      }, fail);
     } catch (err) {
       this._diag.error('Unable to observe OpenAI APIPromise', err);
       invocation.stop();
@@ -288,8 +298,7 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
           };
           return reader;
         };
-      },
-      true
+      }
     );
 
     return apiPromise;
@@ -801,6 +810,27 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
       }
     }
   }
+}
+
+function observeRawResponses<T>(
+  request: APIPromise<T>,
+  onRaw: () => void
+): void {
+  const asResponse = request.asResponse.bind(request);
+  request.asResponse = () =>
+    asResponse().then(response => {
+      onRaw();
+      return response;
+    });
+
+  // Helpers such as completions.parse() return a new APIPromise that shares
+  // the transport and parser, but has its own asResponse() method.
+  const unwrap = request._thenUnwrap.bind(request);
+  request._thenUnwrap = transform => {
+    const derived = unwrap(transform);
+    observeRawResponses(derived, onRaw);
+    return derived;
+  };
 }
 
 function hasIteratorFactory<T>(

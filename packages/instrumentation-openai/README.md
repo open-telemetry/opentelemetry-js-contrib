@@ -63,11 +63,15 @@ does not by itself mark the span as failed.
 When OpenAI reports zero reasoning tokens, the reasoning token counter records
 `0` with modality `text`. If OpenAI omits the count, the modality is `unknown`.
 
-The instrumentation does not read or clone the SDK's response body. For
-non-streaming calls consumed only through `.asResponse()`, or left unread
-until after the response arrives, spans can contain request metadata without
-parsed response or usage fields. With `span_only`, audio output is represented
-by its modality and available transcript, not the original audio bytes.
+The instrumentation does not read or clone the SDK's response body. Awaiting
+the SDK promise after headers arrive still records parsed response and usage
+fields. If you only call `.asResponse()`, the span ends without those fields,
+even for streaming requests. You can inspect the headers and immediately await
+the same promise to capture the parsed response. A successful request that you
+never consume does not emit a finished span.
+
+With `span_only`, audio output is represented by its modality and available
+transcript, not the original audio bytes.
 
 To check the three operations against the GenAI semantic conventions, install
 the [conformance runner](https://github.com/open-telemetry/semantic-conventions-conformance/tree/main/tools/gen-ai/runner),
