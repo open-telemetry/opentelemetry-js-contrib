@@ -357,5 +357,29 @@ describe('OTTracePropagator', () => {
         ['bar', { value: 'baz' }],
       ]);
     });
+
+    it('caps the number of extracted baggage entries', () => {
+      carrier = {
+        [OT_TRACE_ID_HEADER]: '80f198ee56343ba864fe8b2a57d3eff7',
+        [OT_SPAN_ID_HEADER]: 'e457b5a2e4d86bd1',
+        [OT_SAMPLED_HEADER]: 'false',
+      };
+      for (let i = 0; i < 1000; i++) {
+        carrier[`${OT_BAGGAGE_PREFIX}k${i}`] = 'v';
+      }
+
+      const context = propagator.extract(
+        ROOT_CONTEXT,
+        carrier,
+        defaultTextMapGetter
+      );
+
+      const baggage = propagation.getBaggage(context);
+      assert.ok(baggage);
+      assert.ok(
+        baggage.getAllEntries().length <= 180,
+        `expected at most 180 entries, got ${baggage.getAllEntries().length}`
+      );
+    });
   });
 });
