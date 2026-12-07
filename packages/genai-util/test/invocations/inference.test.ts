@@ -35,9 +35,9 @@ import {
   ATTR_GEN_AI_CONVERSATION_ID,
   ATTR_GEN_AI_REQUEST_STREAM,
   ATTR_GEN_AI_REQUEST_TEMPERATURE,
-  METRIC_GEN_AI_CLIENT_OPERATION_DURATION,
-  METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK,
-  METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK,
+  METRIC_GEN_AI_CLIENT_INFERENCE_DURATION,
+  METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK,
+  METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK,
   METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS,
@@ -45,7 +45,6 @@ import {
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
-  GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN,
   ATTR_GEN_AI_TOKEN_MODALITY,
 } from '../../src/semconv';
 import {
@@ -208,7 +207,7 @@ describe('InferenceInvocation', () => {
     const { resourceMetrics } = await ctx.metricReader.collect();
     const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
     const durationMetric = metrics.find(
-      m => m.descriptor.name === METRIC_GEN_AI_CLIENT_OPERATION_DURATION
+      m => m.descriptor.name === METRIC_GEN_AI_CLIENT_INFERENCE_DURATION
     );
     assert.ok(durationMetric);
     const dataPoint = durationMetric.dataPoints[0];
@@ -572,11 +571,11 @@ describe('InferenceInvocation', () => {
         ?.count;
     };
     assert.strictEqual(
-      histogramCount(METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK),
+      histogramCount(METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK),
       1
     );
     assert.strictEqual(
-      histogramCount(METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK),
+      histogramCount(METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK),
       2
     );
   });
@@ -603,12 +602,18 @@ describe('InferenceInvocation', () => {
       'custom.metric.attr': 'metric-value',
     });
     invocation.recordStreamChunk();
+    invocation.recordStreamChunk();
     invocation.setUsage({
       inputTokenCount: 10,
       outputTokenCount: 20,
+      cacheReadTokenCount: 5,
+      cacheWriteTokenCount: 3,
+      reasoningTokenCount: 2,
       tokenUsageByModality: {
         inputTokens: { text: 10 },
         outputTokens: { text: 20 },
+        cacheReadTokens: { text: 5 },
+        cacheWriteTokens: { text: 3 },
       },
     });
     invocation.stop();
@@ -618,8 +623,9 @@ describe('InferenceInvocation', () => {
     assert.deepStrictEqual(
       metrics.map(m => m.descriptor.name).sort(),
       [
-        METRIC_GEN_AI_CLIENT_OPERATION_DURATION,
-        METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK,
+        METRIC_GEN_AI_CLIENT_INFERENCE_DURATION,
+        METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK,
+        METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK,
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS,
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS,
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
@@ -737,7 +743,7 @@ describe('InferenceInvocation', () => {
     );
   });
 
-  it('should not record error.type on token metrics when inference fails', async () => {
+  it('should record error.type on duration and token metrics when inference fails', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
@@ -753,9 +759,14 @@ describe('InferenceInvocation', () => {
     invocation.setUsage({
       inputTokenCount: 10,
       outputTokenCount: 5,
+      cacheReadTokenCount: 4,
+      cacheWriteTokenCount: 2,
+      reasoningTokenCount: 3,
       tokenUsageByModality: {
         inputTokens: { text: 10 },
         outputTokens: { text: 5 },
+        cacheReadTokens: { text: 4 },
+        cacheWriteTokens: { text: 2 },
       },
     });
     invocation.fail({
@@ -767,7 +778,7 @@ describe('InferenceInvocation', () => {
     assert.deepStrictEqual(
       [...metrics.keys()].sort(),
       [
-        METRIC_GEN_AI_CLIENT_OPERATION_DURATION,
+        METRIC_GEN_AI_CLIENT_INFERENCE_DURATION,
         METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS,
         METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS,
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS,
@@ -778,20 +789,22 @@ describe('InferenceInvocation', () => {
       ].sort()
     );
     for (const [name, metric] of metrics) {
-      // Only the duration metric defines `error.type`.
-      const expectedErrorType =
-        name === METRIC_GEN_AI_CLIENT_OPERATION_DURATION ? 'Error' : undefined;
       for (const { attributes } of metric.dataPoints) {
-        assert.strictEqual(
-          attributes[ATTR_ERROR_TYPE],
-          expectedErrorType,
-          name
-        );
+        assert.strictEqual(attributes[ATTR_ERROR_TYPE], 'Error', name);
       }
     }
+    const reasoningMetric = metrics.get(
+      METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
+    );
+    assert.ok(reasoningMetric?.dataPointType === DataPointType.SUM);
+    assert.strictEqual(reasoningMetric.dataPoints.length, 1);
+    assert.strictEqual(
+      ATTR_GEN_AI_TOKEN_MODALITY in reasoningMetric.dataPoints[0].attributes,
+      false
+    );
   });
 
-  it('should record 0 on histograms and unknown modality on counters when failed without usage', async () => {
+  it('should record 0 with error.type on histograms and omit usage counters when failed without usage', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
@@ -810,21 +823,20 @@ describe('InferenceInvocation', () => {
 
     const metrics = await collectMetricsByName(ctx.metricReader);
 
-    // Histograms record 0
-    assert.deepStrictEqual(
-      histogramPoints(
-        metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS)
-      ),
-      [{ count: 1, sum: 0 }]
-    );
-    assert.deepStrictEqual(
-      histogramPoints(
-        metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS)
-      ),
-      [{ count: 1, sum: 0 }]
-    );
+    // Histograms record 0 with error.type
+    for (const name of [
+      METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS,
+      METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS,
+    ]) {
+      const metric = metrics.get(name);
+      assert.deepStrictEqual(histogramPoints(metric), [{ count: 1, sum: 0 }]);
+      assert.strictEqual(
+        metric?.dataPoints[0].attributes[ATTR_ERROR_TYPE],
+        'Error'
+      );
+    }
 
-    // All 5 usage counters record exactly 1 data point with modality: 'unknown' and value 0
+    // Usage counters MUST only record strictly positive measurements and are omitted.
     for (const name of [
       METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS,
       METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS,
@@ -832,21 +844,15 @@ describe('InferenceInvocation', () => {
       METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
       METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
     ]) {
-      const metric = metrics.get(name);
       assert.strictEqual(
-        metric?.dataPoints.length,
-        1,
-        `Expected exactly 1 data point for ${name}, got ${metric?.dataPoints.length}`
-      );
-      assert.deepStrictEqual(
-        counterValuesByModality(metric),
-        { [GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN]: 0 },
-        `Expected ${name} to record only unknown modality with count 0`
+        metrics.get(name),
+        undefined,
+        `Expected no measurement for ${name} when usage was not reported`
       );
     }
   });
 
-  it('should not emit spurious zeros for unreported modalities when usage is present', async () => {
+  it('should not emit spurious zeros for unreported modalities or counters when usage is present', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
@@ -884,21 +890,21 @@ describe('InferenceInvocation', () => {
       { text: 50 }
     );
 
-    // Cache and reasoning were not reported: should record 0 under unknown modality
+    // Cache and reasoning were not reported: usage counters must not emit 0
     for (const name of [
       METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
       METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
       METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
     ]) {
-      assert.deepStrictEqual(
-        counterValuesByModality(metrics.get(name)),
-        { [GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN]: 0 },
-        `Expected unknown: 0 for unreported metric ${name}`
+      assert.strictEqual(
+        metrics.get(name),
+        undefined,
+        `Expected no measurement for unreported metric ${name}`
       );
     }
   });
 
-  it('should record explicit 0 on metrics when reported by provider', async () => {
+  it('should omit zero counts from usage counters even when reported as 0 by provider', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
@@ -924,30 +930,17 @@ describe('InferenceInvocation', () => {
     invocation.stop();
 
     const metrics = await collectMetricsByName(ctx.metricReader);
-    assert.deepStrictEqual(
-      counterValuesByModality(
-        metrics.get(
-          METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS
-        )
-      ),
-      { text: 0 }
-    );
-    assert.deepStrictEqual(
-      counterValuesByModality(
-        metrics.get(
-          METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS
-        )
-      ),
-      { image: 0, text: 0 }
-    );
-    assert.deepStrictEqual(
-      counterValuesByModality(
-        metrics.get(
-          METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
-        )
-      ),
-      { text: 0 }
-    );
+    for (const name of [
+      METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
+      METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
+      METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
+    ]) {
+      assert.strictEqual(
+        metrics.get(name),
+        undefined,
+        `Expected no measurement for zero-valued metric ${name}`
+      );
+    }
   });
 
   describe('token usage finalization', () => {
@@ -987,11 +980,9 @@ describe('InferenceInvocation', () => {
       );
 
       const metrics = await collectMetricsByName(ctx.metricReader);
-      assert.deepStrictEqual(
-        counterValuesByModality(
-          metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS)
-        ),
-        { unknown: 0 }
+      assert.strictEqual(
+        metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS),
+        undefined
       );
       assert.deepStrictEqual(
         histogramPoints(
@@ -1035,11 +1026,9 @@ describe('InferenceInvocation', () => {
       );
 
       const metrics = await collectMetricsByName(ctx.metricReader);
-      assert.deepStrictEqual(
-        counterValuesByModality(
-          metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS)
-        ),
-        { unknown: 0 }
+      assert.strictEqual(
+        metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS),
+        undefined
       );
       assert.deepStrictEqual(
         histogramPoints(
@@ -1047,13 +1036,15 @@ describe('InferenceInvocation', () => {
         ),
         [{ count: 1, sum: 0 }]
       );
-      assert.deepStrictEqual(
-        counterValuesByModality(
-          metrics.get(
-            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
-          )
-        ),
-        { text: 45 }
+      const reasoningMetric = metrics.get(
+        METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
+      );
+      assert.ok(reasoningMetric?.dataPointType === DataPointType.SUM);
+      assert.strictEqual(reasoningMetric.dataPoints.length, 1);
+      assert.strictEqual(reasoningMetric.dataPoints[0].value, 45);
+      assert.strictEqual(
+        ATTR_GEN_AI_TOKEN_MODALITY in reasoningMetric.dataPoints[0].attributes,
+        false
       );
     });
 
@@ -1079,13 +1070,15 @@ describe('InferenceInvocation', () => {
         ),
         { unknown: 620 }
       );
-      assert.deepStrictEqual(
-        counterValuesByModality(
-          metrics.get(
-            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
-          )
-        ),
-        { text: 384 }
+      const reasoningMetric = metrics.get(
+        METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
+      );
+      assert.ok(reasoningMetric?.dataPointType === DataPointType.SUM);
+      assert.strictEqual(reasoningMetric.dataPoints.length, 1);
+      assert.strictEqual(reasoningMetric.dataPoints[0].value, 384);
+      assert.strictEqual(
+        ATTR_GEN_AI_TOKEN_MODALITY in reasoningMetric.dataPoints[0].attributes,
+        false
       );
     });
 

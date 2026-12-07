@@ -9,7 +9,7 @@
  *
  * These conventions were referenced from the repository
  * https://github.com/open-telemetry/semantic-conventions-genai at commit ID
- * e6658f14c9d9ea0760825f029cb82e7673f48fab
+ * f6929856c11c99f2c39fd66456cecc3251ac5f44
  *
  * Rationale:
  * Per OpenTelemetry JavaScript Contrib repository guidelines (GUIDELINES.md),
@@ -17,10 +17,13 @@
  * because incubating semantic conventions are experimental/unstable and subject
  * to breaking changes across minor releases.
  *
+ * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-inference.md
+ * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-embeddings.md
  * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md
  * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-invoke-agent.md
  * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-events.md
  * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-metrics.md
+ * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-token-metrics.md
  */
 
 // ============================================================================
@@ -29,9 +32,11 @@
 
 /**
  * The OpenTelemetry schema URL for GenAI semantic conventions.
+ *
+ * Uses the latest published `semantic-conventions-genai` release schema URL (`v0.1.0`).
  */
 export const GEN_AI_SCHEMA_URL =
-  'https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev' as const;
+  'https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev' as const;
 
 // ============================================================================
 // Span Attributes
@@ -575,12 +580,25 @@ export const GEN_AI_TOOL_TYPE_VALUE_DATASTORE = 'datastore' as const;
 // Metrics
 // ============================================================================
 
+/**
+ * GenAI operation duration for generic client operations.
+ *
+ * Per semantic conventions, this metric SHOULD NOT be reported for inference,
+ * embeddings, execute tool, invoke agent, or retrieval operations; use the
+ * operation-specific duration metric instead.
+ */
 export const METRIC_GEN_AI_CLIENT_OPERATION_DURATION =
   'gen_ai.client.operation.duration' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_DURATION =
+  'gen_ai.client.inference.duration' as const;
+export const METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION =
+  'gen_ai.client.embeddings.duration' as const;
 export const METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS =
   'gen_ai.client.inference.operation.output_tokens' as const;
 export const METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS =
   'gen_ai.client.inference.operation.input_tokens' as const;
+export const METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS =
+  'gen_ai.client.embeddings.operation.input_tokens' as const;
 export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS =
   'gen_ai.client.inference.usage.input_tokens' as const;
 export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS =
@@ -591,10 +609,10 @@ export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS =
   'gen_ai.client.inference.usage.cache_write.input_tokens' as const;
 export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS =
   'gen_ai.client.inference.usage.reasoning.output_tokens' as const;
-export const METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK =
-  'gen_ai.client.operation.time_to_first_chunk' as const;
-export const METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK =
-  'gen_ai.client.operation.time_per_output_chunk' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK =
+  'gen_ai.client.inference.time_to_first_chunk' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK =
+  'gen_ai.client.inference.time_per_output_chunk' as const;
 /**
  * @deprecated Use {@link METRIC_GEN_AI_INVOKE_AGENT_DURATION} with `gen_ai.operation.name = 'invoke_workflow'` instead.
  */

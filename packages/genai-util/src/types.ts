@@ -374,9 +374,7 @@ export interface TokenUsageDetails {
    * This includes reasoning tokens.
    */
   outputTokenCount?: number;
-  /** Number of tokens used for model reasoning / thinking (`gen_ai.client.inference.usage.reasoning.output_tokens`).
-   * Reasoning tokens are always inferred as tokens with modality 'text'.
-   */
+  /** Number of tokens used for model reasoning / thinking (`gen_ai.client.inference.usage.reasoning.output_tokens`). */
   reasoningTokenCount?: number;
   /** Number of cached tokens read from prompt cache (`gen_ai.client.inference.usage.cache_read.input_tokens`).*/
   cacheReadTokenCount?: number;
