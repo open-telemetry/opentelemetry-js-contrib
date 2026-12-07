@@ -264,9 +264,15 @@ export class ExpressInstrumentation extends InstrumentationBase<ExpressInstrumen
         };
 
         // verify we have a callback
-        const args = Array.from(arguments);
-        const callbackIdx = args.findIndex(arg => typeof arg === 'function');
+        let callbackIdx = -1;
+        for (let i = 0; i < arguments.length; i++) {
+          if (typeof arguments[i] === 'function') {
+            callbackIdx = i;
+            break;
+          }
+        }
         if (callbackIdx >= 0) {
+          const callback = arguments[callbackIdx] as Function;
           arguments[callbackIdx] = function () {
             // express considers anything but an empty value, "route" or "router"
             // passed to its callback to be an error
@@ -291,7 +297,6 @@ export class ExpressInstrumentation extends InstrumentationBase<ExpressInstrumen
             if (!(req.route && isError) && isLayerPathStored) {
               (req[_LAYERS_STORE_PROPERTY] as string[]).pop();
             }
-            const callback = args[callbackIdx] as Function;
             // Preserve the active context (which may include baggage set by middleware)
             // but restore the parent span to prevent sibling middleware spans
             // from nesting under each other
