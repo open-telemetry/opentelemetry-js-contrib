@@ -382,6 +382,62 @@ describe('ExpressInstrumentation', () => {
           }
         );
       });
+
+      it('should drop the path of an ignored router that does not match', async () => {
+        instrumentation.setConfig({
+          ignoreLayersType: [ExpressLayerType.ROUTER],
+        });
+        let rpcMetadata: RPCMetadata | undefined;
+        const rootSpan = tracer.startSpan('rootSpan');
+
+        app.use((req, res, next) => {
+          rpcMetadata = { type: RPCType.HTTP, span: rootSpan };
+          return context.with(
+            setRPCMetadata(
+              trace.setSpan(context.active(), rootSpan),
+              rpcMetadata
+            ),
+            next
+          );
+        });
+        const items = express.Router();
+        items.get('/:teamId/items', (req, res) => res.send('items'));
+        const members = express.Router();
+        members.get('/teams/:teamId/members', (req, res) =>
+          res.send('members')
+        );
+        const api = express.Router();
+        api.use('/teams', items);
+        api.use(members);
+        app.use('/api', api);
+
+        await context.with(
+          trace.setSpan(context.active(), rootSpan),
+          async () => {
+            await httpRequest.get(
+              `http://localhost:${port}/api/teams/t1/members`
+            );
+            rootSpan.end();
+
+            const handlerSpan = memoryExporter
+              .getFinishedSpans()
+              .find(
+                s =>
+                  s.attributes[AttributeNames.EXPRESS_TYPE] ===
+                  'request_handler'
+              );
+            assert.strictEqual(
+              handlerSpan?.attributes[ATTR_HTTP_ROUTE],
+              '/api/teams/:teamId/members',
+              'the path of the router that fell through must not leak into http.route'
+            );
+            assert.strictEqual(
+              rpcMetadata!.route,
+              '/api/teams/:teamId/members'
+            );
+          }
+        );
+      });
     });
   });
 });
