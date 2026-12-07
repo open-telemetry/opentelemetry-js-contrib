@@ -33,7 +33,10 @@
 /**
  * The OpenTelemetry schema URL for GenAI semantic conventions.
  *
- * Uses the latest published `semantic-conventions-genai` release schema URL (`v0.1.0`).
+ * Uses the latest published `semantic-conventions-genai` release schema URL
+ * (`v0.1.0`) while tracking post-`v0.1.0` metric updates from commit `f6929856`
+ * (`error.type` on inference usage counters and updated duration bucket
+ * boundaries). Update to `0.2.0-dev` once `v0.2.0` is released.
  */
 export const GEN_AI_SCHEMA_URL =
   'https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev' as const;

@@ -361,8 +361,10 @@ export interface TokenUsageByModality {
  * The span attributes and the token metrics are all derived from these
  * values, so they stay consistent. Prefer billable counts when the provider
  * reports both used and billable tokens. Leave fields `undefined` when they
- * were not reported; do not default to `0`, which would skew the token
- * distributions.
+ * were not reported rather than defaulting to `0`, so unreported counts are
+ * omitted from span attributes and do not overwrite previously merged values
+ * (operation histograms default missing counts to `0` per semantic conventions,
+ * while usage counters omit both `undefined` and `0`).
  */
 export interface TokenUsageDetails {
   /**
