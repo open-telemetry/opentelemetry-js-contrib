@@ -33,7 +33,10 @@ import {
   createCacheWriteInputTokenUsageCounter,
   createClientInvokeAgentDurationHistogram,
   createDurationHistogram,
+  createEmbeddingsDurationHistogram,
+  createEmbeddingsInputTokenOperationHistogram,
   createExecuteToolDurationHistogram,
+  createInferenceDurationHistogram,
   createInputTokenOperationHistogram,
   createInputTokenUsageCounter,
   createInvokeAgentDurationHistogram,
@@ -121,6 +124,9 @@ export class TelemetryHandler {
   private _diag: DiagLogger;
   private _contentCaptureMode: ContentCaptureMode;
   private readonly _operationDurationHistogram: Histogram;
+  private readonly _inferenceDurationHistogram: Histogram;
+  private readonly _embeddingsDurationHistogram: Histogram;
+  private readonly _embeddingsInputTokenOperationHistogram: Histogram;
   private readonly _inputTokenOperationHistogram: Histogram;
   private readonly _outputTokenOperationHistogram: Histogram;
   private readonly _inputTokenUsageCounter: Counter;
@@ -166,6 +172,14 @@ export class TelemetryHandler {
     }
 
     this._operationDurationHistogram = createDurationHistogram(this._meter);
+    this._inferenceDurationHistogram = createInferenceDurationHistogram(
+      this._meter
+    );
+    this._embeddingsDurationHistogram = createEmbeddingsDurationHistogram(
+      this._meter
+    );
+    this._embeddingsInputTokenOperationHistogram =
+      createEmbeddingsInputTokenOperationHistogram(this._meter);
     this._inputTokenOperationHistogram = createInputTokenOperationHistogram(
       this._meter
     );
@@ -302,7 +316,14 @@ export class TelemetryHandler {
   }
 
   /**
-   * Record operation duration metric.
+   * Record the `gen_ai.client.operation.duration` metric for generic GenAI
+   * client operations.
+   *
+   * Per semantic conventions, this metric SHOULD NOT be reported for inference,
+   * embeddings, execute tool, invoke agent, or retrieval operations; use
+   * {@link recordInferenceDuration}, {@link recordEmbeddingsDuration},
+   * {@link recordExecuteToolDuration}, or {@link recordClientInvokeAgentDuration}
+   * instead.
    *
    * @param durationSeconds - The duration of the operation, in seconds.
    * @param attributes - Metric attributes.
@@ -324,22 +345,92 @@ export class TelemetryHandler {
   }
 
   /**
+   * Record the `gen_ai.client.inference.duration` metric for a model inference operation.
+   *
+   * @param durationSeconds - The duration of the inference operation, in seconds.
+   * @param attributes - Metric attributes, including `error.type` when the operation failed.
+   * @param context - Context used to associate an exemplar with the measurement.
+   *   Defaults to the currently active context.
+   */
+  public recordInferenceDuration(
+    durationSeconds: number,
+    attributes?: Attributes,
+    context?: Context
+  ): void {
+    this._inferenceDurationHistogram.record(
+      durationSeconds,
+      attributes,
+      context
+    );
+  }
+
+  /**
+   * Record the `gen_ai.client.embeddings.duration` metric for an embeddings operation.
+   *
+   * @param durationSeconds - The duration of the embeddings operation, in seconds.
+   * @param attributes - Metric attributes, including `error.type` when the operation failed.
+   * @param context - Context used to associate an exemplar with the measurement.
+   *   Defaults to the currently active context.
+   */
+  public recordEmbeddingsDuration(
+    durationSeconds: number,
+    attributes?: Attributes,
+    context?: Context
+  ): void {
+    this._embeddingsDurationHistogram.record(
+      durationSeconds,
+      attributes,
+      context
+    );
+  }
+
+  /**
+   * Record the `gen_ai.client.embeddings.operation.input_tokens` metric for a
+   * single embeddings operation.
+   *
+   * If `inputTokens` is `undefined`, a value of `0` is recorded per semantic
+   * conventions. Negative counts are skipped.
+   *
+   * @param inputTokens - Input token count of the operation, or `undefined` if not reported.
+   * @param attributes - Metric attributes, including `error.type` when the operation failed.
+   * @param context - Context used to associate an exemplar with the measurement.
+   *   Defaults to the currently active context.
+   */
+  public recordEmbeddingsTokenUsage(
+    inputTokens: number | undefined,
+    attributes?: Attributes,
+    context?: Context
+  ): void {
+    const tokens = inputTokens ?? 0;
+    if (tokens >= 0) {
+      this._embeddingsInputTokenOperationHistogram.record(
+        tokens,
+        attributes,
+        context
+      );
+    }
+  }
+
+  /**
    * Record the token usage metrics of a single inference operation.
    *
    * Call once per operation with its final usage. Input and output tokens are
-   * recorded on both metric families defined by the semantic conventions: once
-   * on the `gen_ai.client.inference.operation.*` histograms, and on the
-   * `gen_ai.client.inference.usage.*` counters split by `gen_ai.token.modality`
-   * Negative counts are skipped.
+   * recorded on both metric families defined by the semantic conventions:
+   * - `gen_ai.client.inference.operation.*` histograms record the per-operation
+   *   total, defaulting missing or `undefined` counts to `0` (negative counts
+   *   are skipped).
+   * - `gen_ai.client.inference.usage.*` counters record strictly positive
+   *   (`> 0`) token counts only, per semantic conventions. The `input_tokens`,
+   *   `output_tokens`, `cache_read.input_tokens`, and `cache_write.input_tokens`
+   *   counters are split by `gen_ai.token.modality`, while
+   *   `reasoning.output_tokens` is recorded without `gen_ai.token.modality`.
    *
    * Intended to be called by {@link InferenceInvocation} when the invocation
-   * ends. This method does not infer missing token counts: if usage is missing
-   * or undefined, a count of 0 is recorded for the input / output histograms,
-   * and for the usage counters with `gen_ai.token.modality` set to `'unknown'`.
+   * ends.
    *
    * @param usage - Token counts of the operation, or undefined if not reported.
-   * @param attributes - Metric attributes. Token metrics do not define
-   *   `error.type`, so leave it out even when the operation failed.
+   * @param attributes - Metric attributes, including `error.type` when the
+   *   operation failed.
    * @param context - Context used to associate an exemplar with the
    *   measurement. Defaults to the currently active context.
    */
@@ -398,8 +489,7 @@ export class TelemetryHandler {
       context
     );
 
-    // Special handling for reasoning tokens since they are always recorded
-    // with modality 'text'
+    // Reasoning output tokens are not split by `gen_ai.token.modality`.
     this.recordReasoningTokenUsage(
       effectiveUsage?.reasoningTokenCount,
       attributes,
@@ -408,7 +498,7 @@ export class TelemetryHandler {
   }
 
   /**
-   * Record time to first chunk metric for streaming responses.
+   * Record the `gen_ai.client.inference.time_to_first_chunk` metric for streaming responses.
    *
    * @param durationSeconds - Time elapsed until the first chunk, in seconds.
    * @param attributes - Metric attributes.
@@ -428,7 +518,7 @@ export class TelemetryHandler {
   }
 
   /**
-   * Record time per output chunk metric for streaming responses.
+   * Record the `gen_ai.client.inference.time_per_output_chunk` metric for streaming responses.
    *
    * Called once per output chunk after the first, with the time elapsed since the
    * previous chunk.
@@ -548,9 +638,9 @@ export class TelemetryHandler {
   /**
    * Record a token usage counter across reported modalities.
    *
-   * If token counts are reported for specific modalities, each non-negative count
-   * is recorded under its modality. If no valid counts were reported for any modality
-   * (or if the breakdown is missing/unreported), 0 is recorded under the 'unknown' modality.
+   * Per semantic conventions, each usage counter measurement MUST be a known,
+   * strictly positive (`> 0`) modality contribution; zero, negative, and
+   * unreported counts are omitted.
    */
   private recordTokenUsageCounter(
     tokenCounter: Counter,
@@ -558,74 +648,48 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    let hasRecorded = false;
-    if (counts) {
-      for (const modality of ALL_TOKEN_MODALITIES) {
-        const count = counts[modality];
-        if (isValidTokenCount(count)) {
-          tokenCounter.add(
-            count,
-            {
-              ...attributes,
-              [ATTR_GEN_AI_TOKEN_MODALITY]: modality,
-            },
-            context
-          );
-          hasRecorded = true;
-        }
-      }
+    if (!counts) {
+      return;
     }
 
-    if (!hasRecorded) {
-      tokenCounter.add(
-        0,
-        {
-          ...attributes,
-          [ATTR_GEN_AI_TOKEN_MODALITY]: GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN,
-        },
-        context
-      );
+    for (const modality of ALL_TOKEN_MODALITIES) {
+      const count = counts[modality];
+      if (isPositiveTokenCount(count)) {
+        tokenCounter.add(
+          count,
+          {
+            ...attributes,
+            [ATTR_GEN_AI_TOKEN_MODALITY]: modality,
+          },
+          context
+        );
+      }
     }
   }
 
   /**
-   * Record reasoning output token usage.
+   * Record reasoning output token usage (`gen_ai.client.inference.usage.reasoning.output_tokens`).
    *
-   * Reasoning tokens are always inferred as tokens with modality 'text' when reported.
-   * When no reasoning usage was reported (or response was not received), 0 is recorded
-   * under the 'unknown' modality.
+   * Per semantic conventions, reasoning token usage is not broken down by
+   * `gen_ai.token.modality`, and each measurement MUST be strictly positive (`> 0`).
    */
   private recordReasoningTokenUsage(
     count?: number,
     attributes?: Attributes,
     context?: Context
   ): void {
-    if (isValidTokenCount(count)) {
-      this._reasoningOutputTokenUsageCounter.add(
-        count,
-        {
-          ...attributes,
-          [ATTR_GEN_AI_TOKEN_MODALITY]: GEN_AI_TOKEN_MODALITY_VALUE_TEXT,
-        },
-        context
-      );
-    } else {
-      this._reasoningOutputTokenUsageCounter.add(
-        0,
-        {
-          ...attributes,
-          [ATTR_GEN_AI_TOKEN_MODALITY]: GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN,
-        },
-        context
-      );
+    if (isPositiveTokenCount(count)) {
+      this._reasoningOutputTokenUsageCounter.add(count, attributes, context);
     }
   }
 }
 
 /**
- * Return whether `value` is a valid token count to record: non-negative counts
- * (including explicit zero) are valid, while undefined and negative counts are skipped.
+ * Return whether `value` is a strictly positive token count to record on a
+ * usage counter: counts `> 0` are recorded, while `0`, negative, and
+ * `undefined` values are omitted.
  */
-function isValidTokenCount(value: number | undefined): value is number {
-  return value !== undefined && value >= 0;
+function isPositiveTokenCount(value: number | undefined): value is number {
+  // The Metrics SDK only rejects < 0; guard > 0 to avoid exporting 0-valued series or warnings.
+  return value !== undefined && value > 0;
 }
