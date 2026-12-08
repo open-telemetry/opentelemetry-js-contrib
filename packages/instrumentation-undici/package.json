@@ -55,6 +55,7 @@
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-config": "^0.302.0",
     "@opentelemetry/sdk-metrics": "^3.0.0",
     "@opentelemetry/sdk-trace": "^3.0.0",
     "undici": "7.30.2"
@@ -63,6 +64,7 @@
     "@opentelemetry/api": "^1.10.0"
   },
   "dependencies": {
+    "@opentelemetry/api-config": "^0.302.0",
     "@opentelemetry/core": "^3.0.0",
     "@opentelemetry/instrumentation": "^0.302.0",
     "@opentelemetry/semantic-conventions": "^1.24.0"
