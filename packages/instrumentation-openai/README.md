@@ -60,8 +60,9 @@ If a Responses stream ends without a terminal response event, the finish reason
 is `error` even if individual output items completed. Breaking out of the stream
 does not by itself mark the span as failed.
 
-When OpenAI reports zero reasoning tokens, the reasoning token counter records
-`0` with modality `text`. If OpenAI omits the count, the modality is `unknown`.
+Token usage counters are recorded only for strictly positive token counts (zero
+and omitted counts are skipped), and the reasoning output token counter is not
+split by `gen_ai.token.modality`.
 
 The instrumentation does not read or clone the SDK's response body. Awaiting
 the SDK promise after headers arrive still records parsed response and usage
