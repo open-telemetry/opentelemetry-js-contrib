@@ -24,6 +24,7 @@
   "packages/instrumentation-cucumber": "0.42.1",
   "packages/instrumentation-dataloader": "0.43.1",
   "packages/instrumentation-fs": "0.45.1",
+  "packages/instrumentation-ibmmq": "0.1.0",
   "packages/instrumentation-kafkajs": "0.35.1",
   "packages/instrumentation-lru-memoizer": "0.70.1",
   "packages/instrumentation-mongoose": "0.72.1",

@@ -65,6 +65,8 @@ components:
     - henrinormak
   packages/instrumentation-fs: []
     # Unmaintained
+  packages/instrumentation-ibmmq:
+    - shashank-reddy-nr
   packages/instrumentation-kafkajs:
     - seemk
   packages/instrumentation-lru-memoizer:
