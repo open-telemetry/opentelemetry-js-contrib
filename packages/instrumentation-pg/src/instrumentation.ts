@@ -8,7 +8,9 @@ import {
   InstrumentationNodeModuleDefinition,
   safeExecuteInTheMiddle,
   InstrumentationNodeModuleFile,
+  readDeclarativeConfig,
 } from '@opentelemetry/instrumentation';
+import type { ConfigProvider } from '@opentelemetry/api-config';
 import {
   context,
   trace,
@@ -94,6 +96,33 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
 
   constructor(config: PgInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
+  }
+
+  /** Merges settings from declarative config into the current config. */
+  setConfigProvider(configProvider: ConfigProvider): void {
+    const config = readDeclarativeConfig({
+      configProvider,
+      instrumentationName: this.instrumentationName,
+      currentConfig: this.getConfig() as Record<string, unknown>,
+      diag: this._diag,
+      reader: (own): Partial<PgInstrumentationConfig> => ({
+        enhancedDatabaseReporting: own.getBoolean(
+          'enhanced_database_reporting'
+        ),
+        requireParentSpan: own.getBoolean('require_parent_span'),
+        addSqlCommenterCommentToQueries: own.getBoolean(
+          'add_sql_commenter_comment_to_queries'
+        ),
+        ignoreConnectSpans: own.getBoolean('ignore_connect_spans'),
+        enableTraceContextPropagation: own.getBoolean(
+          'enable_trace_context_propagation'
+        ),
+      }),
+    });
+
+    if (Object.keys(config).length > 0) {
+      this.setConfig({ ...this.getConfig(), ...config });
+    }
   }
 
   override _updateMetricInstruments() {
