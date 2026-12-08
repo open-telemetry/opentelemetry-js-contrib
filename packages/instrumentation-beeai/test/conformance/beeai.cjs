@@ -3,6 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * Offline driver script invoked by `otel-conformance` (configured in
+ * `conformance.yaml`) to emit OTLP telemetry from the compiled
+ * `@opentelemetry/instrumentation-beeai` CommonJS bundle (`../../dist/index.cjs`)
+ * for Weaver semantic-convention validation.
+ *
+ * Sets up OpenTelemetry trace and metric providers exporting over OTLP gRPC,
+ * manually instruments `beeai-framework`, executes one scenario backed by
+ * in-process mock chat/embedding models (no network calls or API keys needed),
+ * and shuts down the providers so telemetry is flushed before exit.
+ *
+ * Usage (run via `npm run test:conformance -w @opentelemetry/instrumentation-beeai`):
+ *   node beeai.cjs [agent|chat|embeddings|tool]  (defaults to `tool`)
+ */
+
 const assert = require('node:assert/strict');
 const { BeeAIInstrumentation } = require('../../dist/index.cjs');
 const {
@@ -65,8 +80,10 @@ async function main() {
       return 'ollama';
     }
     async _create() {
+      const msg = new AssistantMessage(this._text);
+      msg.id = 'resp_123';
       return new ChatModelOutput(
-        [new AssistantMessage(this._text)],
+        [msg],
         { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
         'stop'
       );
