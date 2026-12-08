@@ -67,20 +67,24 @@ export const ATTR_GEN_AI_USAGE_OUTPUT_TOKENS = 'gen_ai.usage.output_tokens';
 export const ATTR_GEN_AI_USAGE_REASONING_OUTPUT_TOKENS =
   'gen_ai.usage.reasoning.output_tokens';
 
+export const METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION =
+  'gen_ai.client.embeddings.duration';
+export const METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS =
+  'gen_ai.client.embeddings.operation.input_tokens';
+export const METRIC_GEN_AI_CLIENT_INFERENCE_DURATION =
+  'gen_ai.client.inference.duration';
 export const METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS =
   'gen_ai.client.inference.operation.input_tokens';
 export const METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS =
   'gen_ai.client.inference.operation.output_tokens';
+export const METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK =
+  'gen_ai.client.inference.time_per_output_chunk';
+export const METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK =
+  'gen_ai.client.inference.time_to_first_chunk';
 export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS =
   'gen_ai.client.inference.usage.input_tokens';
 export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS =
   'gen_ai.client.inference.usage.output_tokens';
-export const METRIC_GEN_AI_CLIENT_OPERATION_DURATION =
-  'gen_ai.client.operation.duration';
-export const METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK =
-  'gen_ai.client.operation.time_per_output_chunk';
-export const METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK =
-  'gen_ai.client.operation.time_to_first_chunk';
 export const METRIC_GEN_AI_EXECUTE_TOOL_DURATION =
   'gen_ai.execute_tool.duration';
 export const METRIC_GEN_AI_INVOKE_AGENT_DURATION =

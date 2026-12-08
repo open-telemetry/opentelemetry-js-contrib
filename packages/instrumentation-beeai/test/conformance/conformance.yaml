@@ -3,7 +3,7 @@ instrumented_library: 'beeai-framework'
 instrumentation_library: '@opentelemetry/instrumentation-beeai'
 
 weaver:
-  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@e6658f14c9d9ea0760825f029cb82e7673f48fab[model]
+  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@f6929856c11c99f2c39fd66456cecc3251ac5f44[model]
 
 scenarios:
   agent_content_disabled:
@@ -70,7 +70,7 @@ scenarios:
             gen_ai.output.messages: {present: false}
             error.type: {present: false}
     metrics:
-      - gen_ai.client.operation.duration
+      - gen_ai.client.inference.duration
       - gen_ai.client.inference.operation.input_tokens
       - gen_ai.client.inference.operation.output_tokens
     events: []
@@ -93,7 +93,7 @@ scenarios:
             gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"text","content":"chat response"}]}]'
             error.type: {present: false}
     metrics:
-      - gen_ai.client.operation.duration
+      - gen_ai.client.inference.duration
       - gen_ai.client.inference.operation.input_tokens
       - gen_ai.client.inference.operation.output_tokens
     events: []
@@ -115,7 +115,9 @@ scenarios:
             gen_ai.embeddings.dimension.count: 3
             gen_ai.usage.input_tokens: 10
             error.type: {present: false}
-    metrics: [gen_ai.client.operation.duration]
+    metrics:
+      - gen_ai.client.embeddings.duration
+      - gen_ai.client.embeddings.operation.input_tokens
     events: []
 
   tool_content_disabled:

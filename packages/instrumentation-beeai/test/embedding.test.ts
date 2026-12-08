@@ -18,7 +18,8 @@ import {
   ATTR_GEN_AI_PROVIDER_NAME,
   ATTR_GEN_AI_REQUEST_MODEL,
   ATTR_GEN_AI_USAGE_INPUT_TOKENS,
-  METRIC_GEN_AI_CLIENT_OPERATION_DURATION,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
   MockEmbeddingModel,
   setupBeeAITestSuite,
 } from './helpers';
@@ -58,10 +59,20 @@ describe('BeeAIInstrumentation - EmbeddingModel', () => {
       expect(span.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(15);
 
       const { resourceMetrics } = await getMetricReader().collect();
-      const durationMetric = resourceMetrics.scopeMetrics[0]?.metrics.find(
-        m => m.descriptor.name === METRIC_GEN_AI_CLIENT_OPERATION_DURATION
+      const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
+      const durationMetric = metrics.find(
+        m => m.descriptor.name === METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION
       );
       expect(durationMetric?.dataPoints.length).toBe(1);
+      const inputTokensMetric = metrics.find(
+        m =>
+          m.descriptor.name ===
+          METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS
+      );
+      expect(inputTokensMetric?.dataPoints.length).toBe(1);
+      expect(
+        (inputTokensMetric?.dataPoints[0]?.value as { sum?: number })?.sum
+      ).toBe(15);
     });
 
     it('records error telemetry when EmbeddingModel.create fails', async () => {
