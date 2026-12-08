@@ -59,11 +59,12 @@ const sanitizeRecordings = (scopes: Definition[]) => {
   return scopes;
 };
 
+const GEN_AI_SCHEMA_URL =
+  'https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev';
+
 function assertSpanScope(span: ReadableSpan, expectedName: string): void {
   expect(span.name).toBe(expectedName);
-  expect(span.instrumentationScope.schemaUrl).toBe(
-    'https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev'
-  );
+  expect(span.instrumentationScope.schemaUrl).toBe(GEN_AI_SCHEMA_URL);
 }
 
 interface AssertInferenceMetricsOptions {
@@ -85,9 +86,7 @@ async function assertInferenceMetrics(
   const [resourceMetrics] = metricExporter.getMetrics();
   expect(resourceMetrics.scopeMetrics.length).toBe(1);
   const scopeMetrics = resourceMetrics.scopeMetrics[0];
-  expect(scopeMetrics.scope.schemaUrl).toBe(
-    'https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev'
-  );
+  expect(scopeMetrics.scope.schemaUrl).toBe(GEN_AI_SCHEMA_URL);
 
   const legacyTokenUsage = scopeMetrics.metrics.filter(
     m => m.descriptor.name === 'gen_ai.client.token.usage'
@@ -105,19 +104,21 @@ async function assertInferenceMetrics(
     baseAttrs['gen_ai.response.model'] = options.responseModel;
   }
 
-  const durationAttrs: Attributes = { ...baseAttrs };
+  // Duration and token histograms include error.type. Usage counters do too
+  // when a strictly positive count is recorded.
+  const metricAttrs: Attributes = { ...baseAttrs };
   if (options.errorType) {
-    durationAttrs[ATTR_ERROR_TYPE] = options.errorType;
+    metricAttrs[ATTR_ERROR_TYPE] = options.errorType;
   }
 
   const operationDuration = scopeMetrics.metrics.filter(
-    m => m.descriptor.name === 'gen_ai.client.operation.duration'
+    m => m.descriptor.name === 'gen_ai.client.inference.duration'
   );
   expect(operationDuration.length).toBe(1);
   expect(operationDuration[0].descriptor).toMatchObject({
-    name: 'gen_ai.client.operation.duration',
+    name: 'gen_ai.client.inference.duration',
     type: 'HISTOGRAM',
-    description: 'Duration of GenAI client operation',
+    description: 'GenAI client inference operation duration.',
     unit: 's',
   });
   expect(operationDuration[0].dataPoints).toEqual([
@@ -125,12 +126,17 @@ async function assertInferenceMetrics(
       value: expect.objectContaining({
         sum: expect.any(Number),
       }),
-      attributes: durationAttrs,
+      attributes: metricAttrs,
     }),
   ]);
   expect(
     (operationDuration[0].dataPoints[0].value as { sum: number }).sum
   ).toBeGreaterThan(0);
+  expect(
+    scopeMetrics.metrics.filter(
+      m => m.descriptor.name === 'gen_ai.client.operation.duration'
+    )
+  ).toHaveLength(0);
 
   const opInputTokens = scopeMetrics.metrics.filter(
     m => m.descriptor.name === 'gen_ai.client.inference.operation.input_tokens'
@@ -146,7 +152,7 @@ async function assertInferenceMetrics(
       value: expect.objectContaining({
         sum: options.inputTokens ?? 0,
       }),
-      attributes: baseAttrs,
+      attributes: metricAttrs,
     }),
   ]);
 
@@ -164,25 +170,27 @@ async function assertInferenceMetrics(
       value: expect.objectContaining({
         sum: options.outputTokens ?? 0,
       }),
-      attributes: baseAttrs,
+      attributes: metricAttrs,
     }),
   ]);
 
-  for (const [metricName, expectedVal, modality = 'unknown'] of [
-    ['gen_ai.client.inference.usage.input_tokens', options.inputTokens ?? 0],
-    ['gen_ai.client.inference.usage.output_tokens', options.outputTokens ?? 0],
-    ['gen_ai.client.inference.usage.cache_read.input_tokens', 0],
-    ['gen_ai.client.inference.usage.cache_write.input_tokens', 0],
-    [
-      'gen_ai.client.inference.usage.reasoning.output_tokens',
-      options.reasoningTokens ?? 0,
-      options.reasoningTokens === undefined ? 'unknown' : 'text',
-    ],
-  ] as const) {
+  // Usage counters record only strictly positive counts. Unreported and zero
+  // counts are omitted. Input and output are attributed to the unknown
+  // modality when the SDK did not report a breakdown. Reasoning tokens are
+  // not split by modality.
+  const expectUsageCounter = (
+    metricName: string,
+    expectedVal: number,
+    attributes: Attributes
+  ) => {
     const counter = scopeMetrics.metrics.filter(
       m => m.descriptor.name === metricName
     );
-    expect(counter.length).toBe(1);
+    if (expectedVal <= 0) {
+      expect(counter).toHaveLength(0);
+      return;
+    }
+    expect(counter).toHaveLength(1);
     expect(counter[0].descriptor).toMatchObject({
       name: metricName,
       unit: '{token}',
@@ -190,18 +198,48 @@ async function assertInferenceMetrics(
     expect(counter[0].dataPoints).toEqual([
       expect.objectContaining({
         value: expectedVal,
-        attributes: { ...baseAttrs, 'gen_ai.token.modality': modality },
+        attributes,
       }),
     ]);
-  }
+  };
+
+  const modalityAttrs: Attributes = {
+    ...metricAttrs,
+    'gen_ai.token.modality': 'unknown',
+  };
+  expectUsageCounter(
+    'gen_ai.client.inference.usage.input_tokens',
+    options.inputTokens ?? 0,
+    modalityAttrs
+  );
+  expectUsageCounter(
+    'gen_ai.client.inference.usage.output_tokens',
+    options.outputTokens ?? 0,
+    modalityAttrs
+  );
+  expectUsageCounter(
+    'gen_ai.client.inference.usage.cache_read.input_tokens',
+    0,
+    metricAttrs
+  );
+  expectUsageCounter(
+    'gen_ai.client.inference.usage.cache_write.input_tokens',
+    0,
+    metricAttrs
+  );
+  expectUsageCounter(
+    'gen_ai.client.inference.usage.reasoning.output_tokens',
+    options.reasoningTokens ?? 0,
+    metricAttrs
+  );
 
   if (options.isStreaming && !options.errorType) {
     const ttfc = scopeMetrics.metrics.filter(
-      m => m.descriptor.name === 'gen_ai.client.operation.time_to_first_chunk'
+      m => m.descriptor.name === 'gen_ai.client.inference.time_to_first_chunk'
     );
     expect(ttfc.length).toBe(1);
     expect(ttfc[0].descriptor).toMatchObject({
-      name: 'gen_ai.client.operation.time_to_first_chunk',
+      name: 'gen_ai.client.inference.time_to_first_chunk',
       type: 'HISTOGRAM',
       unit: 's',
     });
@@ -216,11 +254,11 @@ async function assertInferenceMetrics(
     ]);
 
     const tpoc = scopeMetrics.metrics.filter(
-      m => m.descriptor.name === 'gen_ai.client.operation.time_per_output_chunk'
+      m => m.descriptor.name === 'gen_ai.client.inference.time_per_output_chunk'
     );
     expect(tpoc.length).toBe(1);
     expect(tpoc[0].descriptor).toMatchObject({
-      name: 'gen_ai.client.operation.time_per_output_chunk',
+      name: 'gen_ai.client.inference.time_per_output_chunk',
       type: 'HISTOGRAM',
       unit: 's',
     });
@@ -234,15 +272,14 @@ async function assertEmbeddingMetrics(options: {
   serverAddress?: string;
   serverPort?: number;
   errorType?: string;
+  inputTokens?: number;
 }): Promise<void> {
   await meterProvider.forceFlush();
   const [resourceMetrics] = metricExporter.getMetrics();
   expect(resourceMetrics.scopeMetrics.length).toBe(1);
   const scopeMetrics = resourceMetrics.scopeMetrics[0];
-  expect(scopeMetrics.scope.schemaUrl).toBe(
-    'https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev'
-  );
-  expect(scopeMetrics.metrics.length).toBe(1);
+  expect(scopeMetrics.scope.schemaUrl).toBe(GEN_AI_SCHEMA_URL);
+  expect(scopeMetrics.metrics.length).toBe(2);
 
   const attrs: Attributes = {
     'gen_ai.provider.name': 'openai',
@@ -258,14 +295,17 @@ async function assertEmbeddingMetrics(options: {
     attrs[ATTR_ERROR_TYPE] = options.errorType;
   }
 
-  const operationDuration = scopeMetrics.metrics[0];
-  expect(operationDuration.descriptor).toMatchObject({
-    name: 'gen_ai.client.operation.duration',
+  const operationDuration = scopeMetrics.metrics.find(
+    m => m.descriptor.name === 'gen_ai.client.embeddings.duration'
+  );
+  expect(operationDuration).toBeDefined();
+  expect(operationDuration!.descriptor).toMatchObject({
+    name: 'gen_ai.client.embeddings.duration',
     type: 'HISTOGRAM',
-    description: 'Duration of GenAI client operation',
+    description: 'GenAI client embeddings operation duration.',
     unit: 's',
   });
-  expect(operationDuration.dataPoints).toEqual([
+  expect(operationDuration!.dataPoints).toEqual([
     expect.objectContaining({
       value: expect.objectContaining({
         sum: expect.any(Number),
@@ -274,8 +314,31 @@ async function assertEmbeddingMetrics(options: {
     }),
   ]);
   expect(
-    (operationDuration.dataPoints[0].value as { sum: number }).sum
+    (operationDuration!.dataPoints[0].value as { sum: number }).sum
   ).toBeGreaterThan(0);
+
+  const inputTokens = scopeMetrics.metrics.find(
+    m => m.descriptor.name === 'gen_ai.client.embeddings.operation.input_tokens'
+  );
+  expect(inputTokens).toBeDefined();
+  expect(inputTokens!.descriptor).toMatchObject({
+    name: 'gen_ai.client.embeddings.operation.input_tokens',
+    type: 'HISTOGRAM',
+    unit: '{token}',
+  });
+  expect(inputTokens!.dataPoints).toEqual([
+    expect.objectContaining({
+      value: expect.objectContaining({
+        sum: options.inputTokens ?? 0,
+      }),
+      attributes: attrs,
+    }),
+  ]);
+  expect(
+    scopeMetrics.metrics.filter(
+      m => m.descriptor.name === 'gen_ai.client.operation.duration'
+    )
+  ).toHaveLength(0);
 }
 
 describe('OpenAI capture and context', function () {
@@ -2096,6 +2159,7 @@ describe('OpenAI', function () {
       await assertEmbeddingMetrics({
         requestModel: 'text-embedding-3-small',
         responseModel: 'text-embedding-3-small',
+        inputTokens: 8,
       });
     });
   });
