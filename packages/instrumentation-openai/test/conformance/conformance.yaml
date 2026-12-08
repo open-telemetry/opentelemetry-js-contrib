@@ -6,7 +6,7 @@ instrumented_library: openai
 instrumentation_library: '@opentelemetry/instrumentation-openai'
 
 weaver:
-  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@aa3b7f4394245fec260013898049780975a407a4[model]
+  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@f6929856c11c99f2c39fd66456cecc3251ac5f44[model]
 
 server:
   run: genai-mock-server --port ${PORT}
@@ -30,15 +30,12 @@ scenarios:
             gen_ai.provider.name: openai
             gen_ai.input.messages: {present: false}
             gen_ai.output.messages: {present: false}
-    metrics: &inference_metrics
-      - gen_ai.client.operation.duration
+    metrics:
+      - gen_ai.client.inference.duration
       - gen_ai.client.inference.operation.input_tokens
       - gen_ai.client.inference.operation.output_tokens
       - gen_ai.client.inference.usage.input_tokens
       - gen_ai.client.inference.usage.output_tokens
-      - gen_ai.client.inference.usage.cache_read.input_tokens
-      - gen_ai.client.inference.usage.cache_write.input_tokens
-      - gen_ai.client.inference.usage.reasoning.output_tokens
     events: []
 
   responses_content:
@@ -57,7 +54,15 @@ scenarios:
             gen_ai.system_instructions: '[{"type":"text","content":"Keep it short."}]'
             gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"hello"}]}]'
             gen_ai.output.messages: {present: true}
-    metrics: *inference_metrics
+    metrics:
+      - gen_ai.client.inference.duration
+      - gen_ai.client.inference.operation.input_tokens
+      - gen_ai.client.inference.operation.output_tokens
+      - gen_ai.client.inference.usage.input_tokens
+      - gen_ai.client.inference.usage.output_tokens
+      - gen_ai.client.inference.usage.cache_read.input_tokens
+      - gen_ai.client.inference.usage.cache_write.input_tokens
+      - gen_ai.client.inference.usage.reasoning.output_tokens
     events: []
 
   embeddings:
@@ -73,7 +78,9 @@ scenarios:
             gen_ai.provider.name: openai
             gen_ai.request.model: text-embedding-3-small
             gen_ai.request.encoding_formats: [float]
-    metrics: [gen_ai.client.operation.duration]
+    metrics: &embeddings_metrics
+      - gen_ai.client.embeddings.duration
+      - gen_ai.client.embeddings.operation.input_tokens
     events: []
 
   embeddings_implicit_encoding:
@@ -93,5 +100,5 @@ scenarios:
           attributes:
             gen_ai.provider.name: openai
             gen_ai.request.encoding_formats: {present: false}
-    metrics: [gen_ai.client.operation.duration]
+    metrics: *embeddings_metrics
     events: []
