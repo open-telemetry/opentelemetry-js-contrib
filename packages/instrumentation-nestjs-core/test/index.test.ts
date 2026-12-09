@@ -6,12 +6,12 @@
 import * as semver from 'semver';
 
 import { context, SpanStatusCode } from '@opentelemetry/api';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import * as assert from 'assert';
 import { NestInstrumentation } from '../src';
 import { getRequester, setup, App } from './setup';
@@ -27,8 +27,8 @@ util.inspect.defaultOptions.depth = 3;
 util.inspect.defaultOptions.breakLength = 200;
 
 describe('nestjs-core', () => {
-  const provider = new NodeTracerProvider({
-    spanProcessors: [new SimpleSpanProcessor(memoryExporter)],
+  const provider = new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter: memoryExporter })],
   });
   instrumentation.setTracerProvider(provider);
   let contextManager: AsyncLocalStorageContextManager;
@@ -98,6 +98,22 @@ describe('nestjs-core', () => {
         callback,
       },
     ]);
+  });
+
+  it('should redact sensitive query string values in url.full', async () => {
+    assert.strictEqual(
+      await request('/users?sig=secret&X-Amz-Signature=secret&page=2'),
+      'Hello, world!\n'
+    );
+
+    const requestSpan = memoryExporter
+      .getFinishedSpans()
+      .find(span => span.attributes['nestjs.type'] === 'request_context');
+    assert.ok(requestSpan, 'request_context span is present');
+    assert.strictEqual(
+      requestSpan.attributes['url.full'],
+      '/users?sig=REDACTED&X-Amz-Signature=REDACTED&page=2'
+    );
   });
 
   it('should not overwrite metadata set on the request handler', async () => {

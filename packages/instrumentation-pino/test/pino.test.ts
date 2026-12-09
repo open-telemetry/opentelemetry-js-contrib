@@ -8,7 +8,14 @@ import { Writable } from 'stream';
 
 import * as semver from 'semver';
 import * as sinon from 'sinon';
-import { INVALID_SPAN_CONTEXT, context, trace, Span } from '@opentelemetry/api';
+import {
+  INVALID_SPAN_CONTEXT,
+  context,
+  trace,
+  Span,
+  logs,
+  SeverityNumber,
+} from '@opentelemetry/api';
 import { diag, DiagLogLevel } from '@opentelemetry/api';
 import { hrTimeToMilliseconds } from '@opentelemetry/core';
 import {
@@ -22,14 +29,14 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
-import { logs, SeverityNumber } from '@opentelemetry/api-logs';
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import {
   LoggerProvider,
   SimpleLogRecordProcessor,
   InMemoryLogRecordExporter,
 } from '@opentelemetry/sdk-logs';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import {
   runTestFixture,
   TestCollector,
@@ -40,10 +47,12 @@ import { PACKAGE_NAME, PACKAGE_VERSION } from '../src/version';
 
 import type { pino as Pino } from 'pino';
 
-const tracerProvider = new NodeTracerProvider({
-  spanProcessors: [new SimpleSpanProcessor(new InMemorySpanExporter())],
+context.setGlobalContextManager(new AsyncLocalStorageContextManager());
+const tracerProvider = new TracerProvider({
+  spanProcessors: [
+    new SimpleSpanProcessor({ exporter: new InMemorySpanExporter() }),
+  ],
 });
-tracerProvider.register();
 const tracer = tracerProvider.getTracer('default');
 
 // Setup LoggerProvider for "log sending" tests.

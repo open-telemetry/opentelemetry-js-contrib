@@ -15,8 +15,8 @@ import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-ho
 import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 
 import { UndiciInstrumentation } from '../src/undici';
 
@@ -31,8 +31,8 @@ describe('UndiciInstrumentation `fetch` tests', function () {
   const hostname = 'localhost';
   const mockServer = new MockServer();
   const memoryExporter = new InMemorySpanExporter();
-  const provider = new NodeTracerProvider({
-    spanProcessors: [new SimpleSpanProcessor(memoryExporter)],
+  const provider = new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter: memoryExporter })],
   });
 
   async function waitForSpans(count: number, timeoutMs = 1000): Promise<void> {
@@ -174,7 +174,7 @@ describe('UndiciInstrumentation `fetch` tests', function () {
         httpStatusCode: response.status,
         httpMethod: 'GET',
         path: '/',
-        query: '?query=test',
+        query: 'query=test',
       });
     });
 
@@ -199,7 +199,7 @@ describe('UndiciInstrumentation `fetch` tests', function () {
         httpStatusCode: response.status,
         httpMethod: 'GET',
         path: '/',
-        query: '?query=test',
+        query: 'query=test',
       });
     });
 
@@ -270,7 +270,7 @@ describe('UndiciInstrumentation `fetch` tests', function () {
         httpStatusCode: queryResponse.status,
         httpMethod: 'GET',
         path: '/',
-        query: '?query=test',
+        query: 'query=test',
         reqHeaders: reqInit.headers,
       });
       assert.deepStrictEqual(
@@ -381,6 +381,7 @@ describe('UndiciInstrumentation `fetch` tests', function () {
         httpMethod: 'GET',
         path: '/error',
         error: fetchError,
+        errorType: 'UND_ERR_SOCKET',
         noNetPeer: true, // do not check network attribs
         forceStatus: {
           code: SpanStatusCode.ERROR,

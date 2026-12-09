@@ -1,6 +1,6 @@
 /*
  * Copyright The OpenTelemetry Authors
- * Copyright (c) 2025, Oracle and/or its affiliates.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates.
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -9,10 +9,18 @@ import {
   InstrumentationNodeModuleDefinition,
 } from '@opentelemetry/instrumentation';
 import type * as oracleDBTypes from 'oracledb';
-import { OracleInstrumentationConfig } from './types';
+import type { OracleInstrumentationConfig } from './types';
+import { setMetricInstruments } from './metricUtils';
 import { getOracleTelemetryTraceHandlerClass } from './OracleTelemetryTraceHandler';
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function extractModuleExports(module: any) {
+  return module[Symbol.toStringTag] === 'Module'
+    ? module.default // ESM
+    : module; // CommonJS
+}
 
 export class OracleInstrumentation extends InstrumentationBase {
   private _tmHandler: any;
@@ -21,34 +29,40 @@ export class OracleInstrumentation extends InstrumentationBase {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
   }
 
+  override _updateMetricInstruments(): void {
+    setMetricInstruments(this.meter);
+  }
+
   protected init() {
     const moduleOracleDB = new InstrumentationNodeModuleDefinition(
       'oracledb',
-      ['>= 6.7 < 7'],
+      ['>= 6.7 < 27'],
       (moduleExports: typeof oracleDBTypes) => {
         if (!moduleExports) {
           return;
         }
+        const oracledbMod = extractModuleExports(moduleExports);
         if (this._tmHandler) {
           // Already registered, so unregister it.
-          (moduleExports as any).traceHandler.setTraceInstance();
+          oracledbMod.traceHandler.setTraceInstance();
           this._tmHandler = null;
         }
         const config = this.getConfig();
-        const thClass = getOracleTelemetryTraceHandlerClass(moduleExports);
+        const thClass = getOracleTelemetryTraceHandlerClass(oracledbMod);
         if (thClass) {
           const obj = new thClass(() => this.tracer, config);
           obj.enable();
 
           // Register the instance with oracledb.
-          (moduleExports as any).traceHandler.setTraceInstance(obj);
+          oracledbMod.traceHandler.setTraceInstance(obj);
           this._tmHandler = obj;
         }
         return moduleExports;
       },
       moduleExports => {
         if (this._tmHandler) {
-          (moduleExports as any).traceHandler.setTraceInstance();
+          const oracledbMod = extractModuleExports(moduleExports);
+          oracledbMod.traceHandler.setTraceInstance();
           this._tmHandler = null;
         }
       }
@@ -59,8 +73,6 @@ export class OracleInstrumentation extends InstrumentationBase {
 
   override setConfig(config: OracleInstrumentationConfig = {}) {
     super.setConfig(config);
-
-    // update the config in OracleTelemetryTraceHandler obj.
     this._tmHandler?.setInstrumentConfig(this._config);
   }
 }

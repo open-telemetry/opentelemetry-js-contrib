@@ -20,8 +20,8 @@ import {
   BatchSpanProcessor,
   InMemorySpanExporter,
   ReadableSpan,
-} from '@opentelemetry/sdk-trace-base';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import { Context } from 'aws-lambda';
 import * as assert from 'assert';
 import {
@@ -58,6 +58,7 @@ import {
   ROOT_CONTEXT,
   defaultTextMapGetter,
 } from '@opentelemetry/api';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { AWSXRayPropagator } from '@opentelemetry/propagator-aws-xray';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { AWSXRayLambdaPropagator } from '@opentelemetry/propagator-aws-xray-lambda';
@@ -128,10 +129,11 @@ describe('lambda handler', () => {
   ) => {
     process.env._HANDLER = handler;
 
-    const provider = new NodeTracerProvider({
-      spanProcessors: [new BatchSpanProcessor(memoryExporter)],
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager());
+
+    const provider = new TracerProvider({
+      spanProcessors: [new BatchSpanProcessor({ exporter: memoryExporter })],
     });
-    provider.register();
 
     instrumentation = new AwsLambdaInstrumentation(config);
     instrumentation.setTracerProvider(provider);
@@ -813,6 +815,28 @@ describe('lambda handler', () => {
       assert.strictEqual(
         span.attributes[ATTR_URL_FULL],
         'http://www.example.com:1234/lambda/test/path?key=value'
+      );
+    });
+    it('redacts sensitive query string values', async () => {
+      initializeHandler('lambda-test/sync.handler');
+      const event = {
+        rawPath: '/lambda/test/path',
+        headers: {
+          host: 'www.example.com',
+          'x-forwarded-proto': 'https',
+        },
+        queryStringParameters: {
+          sig: 'secret',
+          'X-Amz-Signature': 'secret',
+          key: 'value',
+        },
+      };
+
+      await lambdaRequire('lambda-test/sync').handler(event, ctx);
+      const [span] = memoryExporter.getFinishedSpans();
+      assert.strictEqual(
+        span.attributes[ATTR_URL_FULL],
+        'https://www.example.com/lambda/test/path?sig=REDACTED&X-Amz-Signature=REDACTED&key=value'
       );
     });
   });

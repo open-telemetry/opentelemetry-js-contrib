@@ -12,7 +12,7 @@ describe('utils.ts', () => {
 
     it('return the pool name', () => {
       pool = mysqlTypes.createPool({
-        port: 33306,
+        port: 13306,
         user: 'otel',
         host: '127.0.0.1',
         password: 'secret',
@@ -20,22 +20,22 @@ describe('utils.ts', () => {
       });
 
       assert.strictEqual(
-        utils.getPoolNameOld(pool),
-        "host: '127.0.0.1', port: 33306, database: 'test_db', user: 'otel'"
+        utils.getPoolName(pool),
+        "host: '127.0.0.1', port: 13306, database: 'test_db', user: 'otel'"
       );
     });
 
     it('trim the pool name in case there is no user', () => {
       pool = mysqlTypes.createPool({
-        port: 33306,
+        port: 13306,
         host: '127.0.0.1',
         password: 'secret',
         database: 'test_db',
       });
 
       assert.strictEqual(
-        utils.getPoolNameOld(pool),
-        "host: '127.0.0.1', port: 33306, database: 'test_db'"
+        utils.getPoolName(pool),
+        "host: '127.0.0.1', port: 13306, database: 'test_db'"
       );
     });
   });

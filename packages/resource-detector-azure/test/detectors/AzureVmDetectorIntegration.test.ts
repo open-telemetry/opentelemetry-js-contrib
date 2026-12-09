@@ -9,7 +9,7 @@ import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { TestMetricReader } from '@opentelemetry/contrib-test-utils';
 
@@ -18,7 +18,7 @@ describe('[Integration] AzureVmServiceDetector', () => {
     const memoryExporter = new InMemorySpanExporter();
     const sdk = new NodeSDK({
       instrumentations: [new HttpInstrumentation()],
-      spanProcessors: [new SimpleSpanProcessor(memoryExporter)],
+      spanProcessors: [new SimpleSpanProcessor({ exporter: memoryExporter })],
       metricReaders: [new TestMetricReader()],
     });
 
@@ -36,7 +36,8 @@ describe('[Integration] AzureVmServiceDetector', () => {
     // scenario.
     const {
       azureVmDetector,
-    } = require('../../build/src/detectors/AzureVmDetector');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+    } = require('../../dist/detectors/AzureVmDetector.cjs');
     const resource = azureVmDetector.detect();
     await resource.waitForAsyncAttributes?.();
 

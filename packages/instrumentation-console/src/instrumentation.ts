@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { context } from '@opentelemetry/api';
-import { logs, Logger, SeverityNumber } from '@opentelemetry/api-logs';
+import { context, logs, Logger, SeverityNumber } from '@opentelemetry/api';
 import { InstrumentationBase } from '@opentelemetry/instrumentation';
 import { format } from 'util';
 import { ConsoleInstrumentationConfig } from './types';
@@ -36,7 +35,9 @@ const CONSOLE_SEVERITY_TEXT: Record<string, string> = {
 export class ConsoleInstrumentation extends InstrumentationBase<ConsoleInstrumentationConfig> {
   private _otelLogger: Logger | undefined;
   private _isEmitting = false;
-  private _originals: Map<string, (...args: unknown[]) => void> = new Map();
+  // Lazily created in _patchConsole(); `declare` avoids an inline initializer
+  // that would run after super()'s constructor-time enable() and wipe it.
+  declare private _originals: Map<string, (...args: unknown[]) => void>;
 
   constructor(config: ConsoleInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
@@ -88,6 +89,7 @@ export class ConsoleInstrumentation extends InstrumentationBase<ConsoleInstrumen
   }
 
   private _unpatchConsole(): void {
+    if (!this._originals) return;
     for (const [method, original] of this._originals) {
       (console as any)[method] = original;
     }

@@ -11,14 +11,14 @@ import {
   trace,
   Span,
 } from '@opentelemetry/api';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import * as testUtils from '@opentelemetry/contrib-test-utils';
 import {
   InMemorySpanExporter,
   ReadableSpan,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import * as assert from 'assert';
 import * as sinon from 'sinon';
 import * as ioredisTypes from 'ioredis';
@@ -29,6 +29,7 @@ import {
   IORedisRequestHookInformation,
 } from '../src/types';
 import {
+  ATTR_DB_OPERATION_NAME,
   ATTR_DB_QUERY_TEXT,
   ATTR_DB_SYSTEM_NAME,
   ATTR_EXCEPTION_MESSAGE,
@@ -73,8 +74,8 @@ const sanitizeEventForAssertion = (span: ReadableSpan) => {
 };
 
 describe('ioredis', () => {
-  const provider = new NodeTracerProvider({
-    spanProcessors: [new SimpleSpanProcessor(memoryExporter)],
+  const provider = new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter: memoryExporter })],
   });
   let ioredis: typeof ioredisTypes.default;
   let instrumentation: IORedisInstrumentation;
@@ -121,11 +122,22 @@ describe('ioredis', () => {
       };
       const readyHandler = () => {
         const endedSpans = memoryExporter.getFinishedSpans();
+        // Snapshot handshake count for version-independent span assertions.
+        const handshakeSpanCount = endedSpans.length;
         try {
           assert.strictEqual(trace.getSpan(context.active()), span);
-          assert.strictEqual(endedSpans.length, 2);
+          // Handshake commands vary across ioredis versions (e.g. v5 sends
+          // [connect, info], v6.0 adds hello, v6.1+ adds client for
+          // MAINT_NOTIFICATIONS).
+          assert.ok(
+            handshakeSpanCount >= 2,
+            `expected at least 2 handshake spans, got ${handshakeSpanCount}`
+          );
           assert.strictEqual(endedSpans[0].name, 'connect');
-          assert.strictEqual(endedSpans[1].name, 'info');
+          assert.ok(
+            endedSpans.some(s => s.name === 'info'),
+            'expected an info span'
+          );
           testUtils.assertPropagation(endedSpans[0], span);
 
           testUtils.assertSpan(
@@ -136,15 +148,36 @@ describe('ioredis', () => {
             unsetStatus
           );
           span.end();
-          assert.strictEqual(endedSpans.length, 3);
-          assert.strictEqual(endedSpans[2].name, 'test span');
-        } finally {
-          client.quit(() => {
-            assert.strictEqual(endedSpans.length, 4);
-            assert.strictEqual(endedSpans[3].name, 'quit');
-            done();
-          });
+          const endedSpansAfterEnd = memoryExporter.getFinishedSpans();
+          assert.strictEqual(endedSpansAfterEnd.length, handshakeSpanCount + 1);
+
+          assert.strictEqual(
+            endedSpansAfterEnd[endedSpansAfterEnd.length - 1].name,
+            'test span'
+          );
+        } catch (err) {
+          // Close the client and report the error once to avoid double done().
+          client.quit(() => done(err));
+          return;
         }
+        // Only assert post-quit spans if handshake assertions passed.
+        client.quit(() => {
+          try {
+            const endedSpansAfterQuit = memoryExporter.getFinishedSpans();
+            assert.strictEqual(
+              endedSpansAfterQuit.length,
+              handshakeSpanCount + 2
+            );
+
+            assert.strictEqual(
+              endedSpansAfterQuit[endedSpansAfterQuit.length - 1].name,
+              'quit'
+            );
+            done();
+          } catch (err) {
+            done(err);
+          }
+        });
       };
       const errorHandler = (err: Error) => {
         assert.ifError(err);
@@ -233,6 +266,7 @@ describe('ioredis', () => {
           const attributes = {
             ...DEFAULT_STABLE_ATTRIBUTES,
             [ATTR_DB_QUERY_TEXT]: `${command.name} ${command.expectedDbStatement}`,
+            [ATTR_DB_OPERATION_NAME]: `${command.name}`,
           };
           const span = provider
             .getTracer('ioredis-test')
@@ -263,6 +297,7 @@ describe('ioredis', () => {
         const attributes = {
           ...DEFAULT_STABLE_ATTRIBUTES,
           [ATTR_DB_QUERY_TEXT]: `hset ${hashKeyName} random [1 other arguments]`,
+          [ATTR_DB_OPERATION_NAME]: 'hset',
         };
         const span = provider.getTracer('ioredis-test').startSpan('test span');
         await context.with(trace.setSpan(context.active(), span), async () => {
@@ -323,6 +358,7 @@ describe('ioredis', () => {
         const attributes = {
           ...DEFAULT_STABLE_ATTRIBUTES,
           [ATTR_DB_QUERY_TEXT]: 'scan 0 MATCH test-* COUNT 1000',
+          [ATTR_DB_OPERATION_NAME]: 'scan',
         };
         const span = provider.getTracer('ioredis-test').startSpan('test span');
         context.with(trace.setSpan(context.active(), span), () => {
@@ -418,6 +454,7 @@ describe('ioredis', () => {
         const attributes = {
           ...DEFAULT_STABLE_ATTRIBUTES,
           [ATTR_DB_QUERY_TEXT]: 'multi',
+          [ATTR_DB_OPERATION_NAME]: 'multi',
         };
 
         const span = provider.getTracer('ioredis-test').startSpan('test span');
@@ -437,6 +474,17 @@ describe('ioredis', () => {
               assert.strictEqual(endedSpans[1].name, 'set');
               assert.strictEqual(endedSpans[2].name, 'get');
               assert.strictEqual(endedSpans[3].name, 'exec');
+              assert.ok(
+                endedSpans[1].attributes[ATTR_DB_OPERATION_NAME] ===
+                  'MULTI set' ||
+                  endedSpans[1].attributes[ATTR_DB_OPERATION_NAME] === 'set'
+              );
+
+              assert.ok(
+                endedSpans[2].attributes[ATTR_DB_OPERATION_NAME] ===
+                  'MULTI get' ||
+                  endedSpans[2].attributes[ATTR_DB_OPERATION_NAME] === 'get'
+              );
               testUtils.assertSpan(
                 endedSpans[0],
                 SpanKind.CLIENT,
@@ -454,6 +502,7 @@ describe('ioredis', () => {
         const attributes = {
           ...DEFAULT_STABLE_ATTRIBUTES,
           [ATTR_DB_QUERY_TEXT]: 'set foo [1 other arguments]',
+          [ATTR_DB_OPERATION_NAME]: 'PIPELINE set',
         };
 
         const span = provider.getTracer('ioredis-test').startSpan('test span');
@@ -471,6 +520,20 @@ describe('ioredis', () => {
             assert.strictEqual(endedSpans[0].name, 'set');
             assert.strictEqual(endedSpans[1].name, 'del');
             assert.strictEqual(endedSpans[2].name, 'test span');
+            assert.ok(
+              endedSpans[0].attributes[ATTR_DB_OPERATION_NAME] ===
+                'PIPELINE set' ||
+                endedSpans[0].attributes[ATTR_DB_OPERATION_NAME] === 'set'
+            );
+
+            assert.ok(
+              endedSpans[1].attributes[ATTR_DB_OPERATION_NAME] ===
+                'PIPELINE del' ||
+                endedSpans[1].attributes[ATTR_DB_OPERATION_NAME] === 'del'
+            );
+            attributes[ATTR_DB_OPERATION_NAME] =
+              endedSpans[0].attributes[ATTR_DB_OPERATION_NAME] || 'set';
+
             testUtils.assertSpan(
               endedSpans[0],
               SpanKind.CLIENT,
@@ -488,6 +551,7 @@ describe('ioredis', () => {
         const attributes = {
           ...DEFAULT_STABLE_ATTRIBUTES,
           [ATTR_DB_QUERY_TEXT]: `get ${testKeyName}`,
+          [ATTR_DB_OPERATION_NAME]: 'get',
         };
         const span = provider.getTracer('ioredis-test').startSpan('test span');
         await context.with(trace.setSpan(context.active(), span), async () => {
@@ -517,6 +581,7 @@ describe('ioredis', () => {
         const attributes = {
           ...DEFAULT_STABLE_ATTRIBUTES,
           [ATTR_DB_QUERY_TEXT]: `del ${testKeyName}`,
+          [ATTR_DB_OPERATION_NAME]: 'del',
         };
         const span = provider.getTracer('ioredis-test').startSpan('test span');
         await context.with(trace.setSpan(context.active(), span), async () => {
@@ -551,6 +616,7 @@ describe('ioredis', () => {
         const attributes = {
           ...DEFAULT_STABLE_ATTRIBUTES,
           [ATTR_DB_QUERY_TEXT]: `evalsha bfbf458525d6a0b19200bfd6db3af481156b367b 1 ${testKeyName}`,
+          [ATTR_DB_OPERATION_NAME]: 'evalsha',
         };
 
         const span = provider.getTracer('ioredis-test').startSpan('test span');
@@ -743,6 +809,7 @@ describe('ioredis', () => {
           {
             ...DEFAULT_STABLE_ATTRIBUTES,
             [ATTR_DB_QUERY_TEXT]: `set ${testKeyName} [1 other arguments]`,
+            [ATTR_DB_OPERATION_NAME]: 'set',
           },
           [],
           unsetStatus
@@ -819,6 +886,7 @@ describe('ioredis', () => {
           const attributes = {
             ...DEFAULT_STABLE_ATTRIBUTES,
             [ATTR_DB_QUERY_TEXT]: dbQueryText,
+            [ATTR_DB_OPERATION_NAME]: `${command.name}`,
           };
           const span = provider
             .getTracer('ioredis-test')

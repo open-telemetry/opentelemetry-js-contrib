@@ -4,7 +4,7 @@
  */
 
 import { InstrumentationBase } from '@opentelemetry/instrumentation';
-import type { LogRecord } from '@opentelemetry/api-logs';
+import { type LogRecord } from '@opentelemetry/api';
 import { ATTR_URL_FULL } from '@opentelemetry/semantic-conventions';
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
@@ -15,6 +15,7 @@ import {
   SanitizeUrlFunction,
 } from './types';
 import { isHashChange } from './utils';
+import { redactUrl } from './redact-url';
 
 /**
  * This class represents a browser navigation instrumentation plugin
@@ -26,9 +27,22 @@ export const ATTR_BROWSER_NAVIGATION_HASH_CHANGE =
   'browser.navigation.hash_change';
 export const ATTR_BROWSER_NAVIGATION_TYPE = 'browser.navigation.type';
 
+/**
+ * Instrumentation that emits `browser.navigation` log records for hard and
+ * soft navigations.
+ *
+ * @deprecated This instrumentation is deprecated in favor of
+ * `@opentelemetry/browser-instrumentation/experimental/navigation`, which
+ * exports it as `NavigationInstrumentation`. See
+ * https://github.com/open-telemetry/opentelemetry-browser/blob/main/docs/migration-guide.md
+ */
 export class BrowserNavigationInstrumentation extends InstrumentationBase<BrowserNavigationInstrumentationConfig> {
-  applyCustomLogRecordData: ApplyCustomLogRecordDataFunction | undefined =
-    undefined;
+  // Set in setConfig(), which the base constructor calls before the
+  // constructor-time enable() can emit the initial hard navigation. `declare`
+  // so no class field resets them after super() returns.
+  declare applyCustomLogRecordData:
+    | ApplyCustomLogRecordDataFunction
+    | undefined;
   declare sanitizeUrl?: SanitizeUrlFunction; // No default sanitization
   declare private _onLoadHandler?: () => void;
   declare private _onPopStateHandler?: (ev: PopStateEvent) => void;
@@ -36,10 +50,6 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
   private _lastUrl: string = location.href;
   private _hasProcessedInitialLoad: boolean = false;
 
-  // Note: Intentionally *not* using `_enabled` as the field name to avoid
-  // any possible confusion with the `_enabled` field used on the *Node.js*
-  // InstrumentationBase class.
-  declare private _isEnabled: boolean;
   declare private _isHistoryPatched: boolean;
 
   /**
@@ -48,11 +58,24 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
    */
   constructor(config: BrowserNavigationInstrumentationConfig) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
+  }
+
+  override setConfig(config: BrowserNavigationInstrumentationConfig) {
+    super.setConfig(config);
     this.applyCustomLogRecordData = config?.applyCustomLogRecordData;
     this.sanitizeUrl = config?.sanitizeUrl;
   }
 
   init() {}
+
+  /**
+   * Returns the value to record as `url.full`. A configured `sanitizeUrl`
+   * callback fully replaces the default redaction of credentials and
+   * sensitive query string values.
+   */
+  private _getUrlFull(url: string): string {
+    return this.sanitizeUrl ? this.sanitizeUrl(url) : redactUrl(url);
+  }
 
   /**
    * callback to be executed when using hard navigation
@@ -61,9 +84,7 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
     const navLogRecord: LogRecord = {
       eventName: EVENT_NAME,
       attributes: {
-        [ATTR_URL_FULL]: this.sanitizeUrl
-          ? this.sanitizeUrl(document.documentURI)
-          : document.documentURI,
+        [ATTR_URL_FULL]: this._getUrlFull(document.documentURI),
         [ATTR_BROWSER_NAVIGATION_SAME_DOCUMENT]: false,
         [ATTR_BROWSER_NAVIGATION_HASH_CHANGE]: false,
       },
@@ -106,9 +127,7 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
     const navLogRecord: LogRecord = {
       eventName: EVENT_NAME,
       attributes: {
-        [ATTR_URL_FULL]: this.sanitizeUrl
-          ? this.sanitizeUrl(currentUrl)
-          : currentUrl,
+        [ATTR_URL_FULL]: this._getUrlFull(currentUrl),
         [ATTR_BROWSER_NAVIGATION_SAME_DOCUMENT]: sameDocument,
         [ATTR_BROWSER_NAVIGATION_HASH_CHANGE]: hashChange,
         ...(navType ? { [ATTR_BROWSER_NAVIGATION_TYPE]: navType } : {}),
@@ -149,10 +168,10 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
    * implements enable function
    */
   override enable() {
-    if (this._isEnabled) {
+    if (this._enabled) {
       return;
     }
-    this._isEnabled = true;
+    this._enabled = true;
 
     const cfg = this.getConfig() as BrowserNavigationInstrumentationConfig;
     const useNavigationApiIfAvailable = !!cfg.useNavigationApiIfAvailable;
@@ -200,10 +219,10 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
    * implements disable function
    */
   override disable() {
-    if (!this._isEnabled) {
+    if (!this._enabled) {
       return;
     }
-    this._isEnabled = false;
+    this._enabled = false;
 
     if (this._onLoadHandler) {
       document.removeEventListener('DOMContentLoaded', this._onLoadHandler);
@@ -236,7 +255,7 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
     const plugin = this;
     return (original: any) => {
       return function patchHistoryMethod(this: History, ...args: unknown[]) {
-        if (!plugin._isEnabled) {
+        if (!plugin._enabled) {
           return original.apply(this, args);
         }
         const result = original.apply(this, args);

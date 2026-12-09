@@ -1,6 +1,97 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.9.3](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.9.2...resource-detector-container-v0.9.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* force new release PR ([#3958](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3958)) ([5162dd4](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/5162dd49b61417f248effb352ac61b2c216ffee8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.0 to ^0.73.1
+    * @opentelemetry/instrumentation-fs bumped from ^0.45.0 to ^0.45.1
+
+## [0.9.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.9.1...resource-detector-container-v0.9.2) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.72.0 to ^0.73.0
+    * @opentelemetry/instrumentation-fs bumped from ^0.44.0 to ^0.45.0
+
+## [0.9.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.9.0...resource-detector-container-v0.9.1) (2026-11-05)
+
+
+### Bug Fixes
+
+* align peer-api range with package dependency peer-api ranges ([#3883](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3883)) ([7401ffa](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/7401ffacd867de521577b681a8bdd2ac0d45b353))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.71.0 to ^0.72.0
+    * @opentelemetry/instrumentation-fs bumped from ^0.43.0 to ^0.44.0
+
+## [0.9.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.8.14...resource-detector-container-v0.9.0) (2026-10-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* bump versions to SDK 3.0/API 1.10.0 ([#3839](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3839))
+* raise minimum supported Node.js to 22.15.0, dropping 18 and 20 support ([#3847](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3847))
+
+### Miscellaneous Chores
+
+* bump versions to SDK 3.0/API 1.10.0 ([#3839](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3839)) ([cfdbfcc](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/cfdbfcc67f724eee24feedd8d930104cc587deb3))
+* raise minimum supported Node.js to 22.15.0, dropping 18 and 20 support ([#3847](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3847)) ([79dc211](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/79dc2114b5a819d8b541c0744e5f49abde8f9b8c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.70.0 to ^0.71.0
+    * @opentelemetry/instrumentation-fs bumped from ^0.42.0 to ^0.43.0
+
+## [0.8.14](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.8.13...resource-detector-container-v0.8.14) (2026-10-06)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.69.0 to ^0.70.0
+    * @opentelemetry/instrumentation-fs bumped from ^0.41.0 to ^0.42.0
+
+## [0.8.13](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.8.12...resource-detector-container-v0.8.13) (2026-08-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.68.0 to ^0.69.0
+    * @opentelemetry/instrumentation-fs bumped from ^0.40.0 to ^0.41.0
+
+## [0.8.12](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.8.11...resource-detector-container-v0.8.12) (2026-07-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.67.0 to ^0.68.0
+    * @opentelemetry/instrumentation-fs bumped from ^0.39.0 to ^0.40.0
+
 ## [0.8.11](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.8.10...resource-detector-container-v0.8.11) (2026-07-03)
 
 

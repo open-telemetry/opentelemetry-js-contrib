@@ -4,8 +4,8 @@
  */
 import { trace } from '@opentelemetry/api';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
-import * as tracing from '@opentelemetry/sdk-trace-base';
-import { WebTracerProvider } from '@opentelemetry/sdk-trace-web';
+import { SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import * as assert from 'assert';
 import { LongTaskInstrumentation } from '../src';
 import { DummySpanExporter } from './util';
 
@@ -21,15 +21,18 @@ const _globalThis: typeof globalThis =
           : ({} as typeof globalThis);
 
 describe("LongTaskInstrumentation doesn't throw in unsupported environments", () => {
-  let webTracerProvider: WebTracerProvider;
+  let tracerProvider: TracerProvider;
   let dummySpanExporter: DummySpanExporter;
 
   before(() => {
     dummySpanExporter = new DummySpanExporter();
-    webTracerProvider = new WebTracerProvider({
-      spanProcessors: [new tracing.SimpleSpanProcessor(dummySpanExporter)],
+    tracerProvider = new TracerProvider({
+      spanProcessors: [
+        new SimpleSpanProcessor({ exporter: dummySpanExporter }),
+      ],
     });
-    webTracerProvider.register();
+    trace.setGlobalTracerProvider(tracerProvider);
+    // No context-manager or propagator needed for the tests below.
   });
 
   after(() => {
@@ -67,6 +70,7 @@ describe("LongTaskInstrumentation doesn't throw in unsupported environments", ()
     const deregister = registerInstrumentations({
       instrumentations: [longTaskInstrumentation],
     });
+    assert.strictEqual(longTaskInstrumentation.isEnabled(), false);
 
     deregister();
   });
@@ -82,6 +86,7 @@ describe("LongTaskInstrumentation doesn't throw in unsupported environments", ()
     const deregister = registerInstrumentations({
       instrumentations: [longTaskInstrumentation],
     });
+    assert.strictEqual(longTaskInstrumentation.isEnabled(), false);
 
     deregister();
   });
@@ -102,6 +107,7 @@ describe("LongTaskInstrumentation doesn't throw in unsupported environments", ()
     const deregister = registerInstrumentations({
       instrumentations: [longTaskInstrumentation],
     });
+    assert.strictEqual(longTaskInstrumentation.isEnabled(), false);
 
     deregister();
   });

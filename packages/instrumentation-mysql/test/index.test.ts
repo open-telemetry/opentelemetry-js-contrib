@@ -6,18 +6,18 @@
 import { context, Context, trace, SpanStatusCode } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import {
-  BasicTracerProvider,
+  TracerProvider,
   InMemorySpanExporter,
   ReadableSpan,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import * as assert from 'assert';
 import * as sinon from 'sinon';
 
 import { MySQLInstrumentation, MySQLInstrumentationConfig } from '../src';
 import { AttributeNames } from '../src/AttributeNames';
 
-const port = Number(process.env.MYSQL_PORT) || 33306;
+const port = Number(process.env.MYSQL_PORT) || 13306;
 const database = process.env.MYSQL_DATABASE || 'test_db';
 const host = process.env.MYSQL_HOST || '127.0.0.1';
 const user = process.env.MYSQL_USER || 'otel';
@@ -46,8 +46,8 @@ describe('mysql@2.x-Tracing', () => {
   // using `npm run test-services:start` script
   const shouldTest = process.env.RUN_MYSQL_TESTS;
   const memoryExporter = new InMemorySpanExporter();
-  const provider = new BasicTracerProvider({
-    spanProcessors: [new SimpleSpanProcessor(memoryExporter)],
+  const provider = new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter: memoryExporter })],
   });
 
   before(function (done) {

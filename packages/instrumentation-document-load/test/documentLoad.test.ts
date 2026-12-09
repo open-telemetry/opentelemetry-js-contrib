@@ -15,17 +15,15 @@ import {
   TRACE_PARENT_HEADER,
 } from '@opentelemetry/core';
 import {
-  BasicTracerProvider,
+  TracerProvider,
   InMemorySpanExporter,
   ReadableSpan,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
-import {
-  PerformanceTimingNames as PTN,
   StackContextManager,
-} from '@opentelemetry/sdk-trace-web';
+} from '@opentelemetry/sdk-trace';
+import { PerformanceTimingNames as PTN } from '@opentelemetry/web-common';
 
-// @ts-expect-error cjs still works
+// @ts-expect-error TS1479: chai v6 is ESM-only; the CJS build flags it, but browser tests load it as ESM
 import { assert } from 'chai';
 import * as sinon from 'sinon';
 import { DocumentLoadInstrumentation } from '../src';
@@ -36,8 +34,8 @@ import {
 import { EventNames } from '../src/enums/EventNames';
 
 const exporter = new InMemorySpanExporter();
-const spanProcessor = new SimpleSpanProcessor(exporter);
-const provider = new BasicTracerProvider({
+const spanProcessor = new SimpleSpanProcessor({ exporter });
+const provider = new TracerProvider({
   spanProcessors: [spanProcessor],
 });
 trace.setGlobalTracerProvider(provider);
@@ -260,6 +258,23 @@ describe('DocumentLoad Instrumentation', () => {
     });
   });
 
+  describe('isEnabled', () => {
+    it('should follow enable() and disable()', () => {
+      // Not 'complete': enable() then only adds a 'load' listener that
+      // disable() removes, instead of scheduling a collection that outlives
+      // the test.
+      Object.defineProperty(window.document, 'readyState', {
+        writable: true,
+        value: 'loading',
+      });
+      assert.strictEqual(plugin.isEnabled(), false);
+      plugin.enable();
+      assert.strictEqual(plugin.isEnabled(), true);
+      plugin.disable();
+      assert.strictEqual(plugin.isEnabled(), false);
+    });
+  });
+
   describe('when document readyState is complete', () => {
     let spyEntries: any;
     beforeEach(() => {
@@ -457,6 +472,54 @@ describe('DocumentLoad Instrumentation', () => {
       });
     });
   });
+
+  describe('when urls contain sensitive information', () => {
+    let spyEntries: any;
+    let originalUrl: string;
+    beforeEach(() => {
+      originalUrl = location.href;
+      history.replaceState(
+        history.state,
+        '',
+        `${location.pathname}${location.search}&sig=secret`
+      );
+      spyEntries = sandbox.stub(window.performance, 'getEntriesByType');
+      spyEntries.withArgs('navigation').returns([entries]);
+      spyEntries.withArgs('resource').returns([
+        {
+          ...resources[0],
+          name: 'https://user:pass@bucket.s3.amazonaws.com/img.png?X-Amz-Credential=AKIA&X-Amz-Signature=secret&v=1',
+        },
+      ]);
+      spyEntries.withArgs('paint').returns([]);
+    });
+    afterEach(() => {
+      spyEntries.restore();
+      history.replaceState(history.state, '', originalUrl);
+    });
+
+    it('should redact url.full on document and resource spans', done => {
+      plugin.enable();
+      setTimeout(() => {
+        const spans = exporter.getFinishedSpans() as ReadableSpan[];
+        const fetchSpan = spans.find(s => s.name === 'documentFetch');
+        const rootSpan = spans.find(s => s.name === 'documentLoad');
+        const resourceSpan = spans.find(s => s.name === 'resourceFetch');
+        assert.ok(fetchSpan && rootSpan && resourceSpan);
+
+        for (const span of [fetchSpan, rootSpan]) {
+          const url = span.attributes[ATTR_URL_FULL] as string;
+          assert.isOk(url.endsWith('&sig=REDACTED'), url);
+          assert.notInclude(url, 'secret');
+        }
+        assert.strictEqual(
+          resourceSpan.attributes[ATTR_URL_FULL],
+          'https://REDACTED:REDACTED@bucket.s3.amazonaws.com/img.png?X-Amz-Credential=REDACTED&X-Amz-Signature=REDACTED&v=1'
+        );
+        done();
+      });
+    });
+  });
   describe('when resource entries are available AND secureConnectionStart is 0', () => {
     let spyEntries: any;
     beforeEach(() => {
@@ -533,13 +596,13 @@ describe('DocumentLoad Instrumentation', () => {
 
         assert.isOk(
           (fetchSpan.attributes[ATTR_URL_FULL] as string).startsWith(
-            'http://localhost:8000/?wtr-session-id='
+            `${location.origin}/?wtr-session-id=`
           )
         );
 
         assert.isOk(
           (rootSpan.attributes[ATTR_URL_FULL] as string).startsWith(
-            'http://localhost:8000/?wtr-session-id='
+            `${location.origin}/?wtr-session-id=`
           )
         );
         assert.strictEqual(
@@ -828,7 +891,7 @@ describe('DocumentLoad Instrumentation', () => {
         assert.equal(spans[0].attributes['http.url'], undefined);
         assert.isOk(
           (spans[0].attributes['url.full'] as string).startsWith(
-            'http://localhost:8000/?wtr-session-id='
+            `${location.origin}/?wtr-session-id=`
           )
         );
         done();
