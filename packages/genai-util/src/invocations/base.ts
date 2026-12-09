@@ -175,7 +175,7 @@ export abstract class BaseInvocation {
    * captured for this invocation.
    *
    * Delegates to the handler, which enables capture when the content capture mode is
-   * not `'none'`. Subclasses should gate the recording of any sensitive content on this
+   * not `'no_content'`. Subclasses should gate the recording of any sensitive content on this
    * value.
    */
   public shouldCaptureContent(): boolean {

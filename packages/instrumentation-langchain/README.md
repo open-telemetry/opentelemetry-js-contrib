@@ -33,7 +33,7 @@ const sdk = new NodeSDK({
   instrumentations: [
     new LangChainInstrumentation({
       // Configuration options
-      captureMessageContent: 'none', // Use 'span_only' to capture prompt/completion content
+      captureContent: 'no_content', // Use 'span_only' to capture prompt/completion content
     }),
   ],
 });
@@ -137,7 +137,7 @@ from the final ToolMessage on early 1.x releases. Available IDs and the first no
 `metadata.session_id`, `metadata.thread_id` or `metadata.conversation_id` are
 recorded without copying arbitrary metadata.
 
-`captureMessageContent: 'span_only'` also enables `gen_ai.tool.call.arguments`
+`captureContent: 'span_only'` also enables `gen_ai.tool.call.arguments`
 and `gen_ai.tool.call.result`. Argument strings are JSON-decoded when possible,
 preserving scalar and array types inside `{"input": value}`. Plain-text arguments
 retain their text. JSON-object result strings are decoded, while other result
@@ -198,7 +198,7 @@ When `createAgent` is given a description, the span records it as
 `gen_ai.agent.description` even when message capture is off. The system prompt
 is not used as a fallback.
 
-With `captureMessageContent: 'span_only'`, the span records messages explicitly
+With `captureContent: 'span_only'`, the span records messages explicitly
 passed in `state.messages`. It records the final assistant message only when
 the same message was observed in a model completion callback for that run.
 Custom state fields, retained replies, and unverified output are omitted. No message
@@ -287,15 +287,15 @@ telemetry, or native Web Stream reader/pipe interception is added.
 
 | Option                  | Type      | Default | Description                            |
 |-------------------------|-----------|---------|----------------------------------------|
-| `captureMessageContent` | `'span_only' \| 'none'` | `'none'` | Capture workflow messages and tool arguments/results on spans, or disable capture. |
+| `captureContent` | `'span_only' \| 'no_content'` | `'no_content'` | Capture workflow messages and tool arguments/results on spans, or disable capture. |
 
-`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only|none` overrides the
+`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY|NO_CONTENT` overrides the
 constructor option. Environment values are trimmed and case-insensitive; unset,
 empty or whitespace-only values leave the constructor option in effect. The
 environment is read only at construction: later `setConfig` calls take precedence,
-and omitting `captureMessageContent` resets it to `'none'`.
+and omitting `captureContent` resets it to `'no_content'`.
 
-The option accepts only the canonical strings `'span_only'` and `'none'`.
+The option accepts only the canonical strings `'span_only'` and `'no_content'`.
 Booleans and boolean-like strings (`true`/`false`), aliases, and other invalid
 values are not supported. Invalid configuration or non-empty environment
 overrides produce content-free warnings and disable capture, even when the

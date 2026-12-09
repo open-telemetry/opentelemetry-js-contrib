@@ -401,7 +401,7 @@ describe('AgentInvocation', () => {
       );
     });
 
-    it('should respect content capture mode (none vs span_only) for messages and system instructions, while recording opt-in tool definitions independently', () => {
+    it('should respect content capture mode (no_content vs span_only) for messages, system instructions, and tool definitions', () => {
       const inputMessages = [
         {
           role: 'user' as const,
@@ -429,12 +429,12 @@ describe('AgentInvocation', () => {
         },
       ];
 
-      // 1. Mode: none — message/instruction payload content is omitted, while opt-in tool schemas are still recorded when supplied
+      // 1. Mode: no_content — messages, system instructions, and tool definitions are all omitted
       const handlerNone = new TelemetryHandler({
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'none',
+        contentCaptureMode: 'no_content',
       });
       const invNone = handlerNone.startLocalAgent({
         agentName: 'WeatherAgent',
@@ -466,7 +466,7 @@ describe('AgentInvocation', () => {
       );
       assert.strictEqual(
         spanNone.attributes[ATTR_GEN_AI_TOOL_DEFINITIONS],
-        JSON.stringify(toolDefinitions)
+        undefined
       );
       assert.strictEqual(
         spanNoneNoTools.attributes[ATTR_GEN_AI_TOOL_DEFINITIONS],

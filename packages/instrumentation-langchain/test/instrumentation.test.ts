@@ -51,7 +51,7 @@ function runnableModule() {
 
 describe('LangChainInstrumentation', () => {
   let instrumentation: LangChainInstrumentation;
-  const key = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
+  const key = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT';
   let previous: string | undefined;
 
   beforeEach(() => {
@@ -166,7 +166,7 @@ describe('LangChainInstrumentation', () => {
         new TestInstrumentation({ enabled: false }),
         new TestInstrumentation({
           enabled: false,
-          captureMessageContent: 'span_only',
+          captureContent: 'span_only',
         }),
       ];
       const copy = runnableModule();
@@ -591,22 +591,22 @@ describe('LangChainInstrumentation', () => {
   });
 
   describe('setConfig', () => {
-    it('defaults to none, accepts both canonical modes and resets to none', () => {
-      expect(instrumentation.getConfig().captureMessageContent).toBe('none');
-      for (const mode of ['span_only', 'none'] as const) {
-        instrumentation.setConfig({ captureMessageContent: mode });
-        expect(instrumentation.getConfig().captureMessageContent).toBe(mode);
+    it('defaults to no_content, accepts both canonical modes and resets to no_content', () => {
+      expect(instrumentation.getConfig().captureContent).toBe('no_content');
+      for (const mode of ['span_only', 'no_content'] as const) {
+        instrumentation.setConfig({ captureContent: mode });
+        expect(instrumentation.getConfig().captureContent).toBe(mode);
       }
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       instrumentation.setConfig({});
-      expect(instrumentation.getConfig().captureMessageContent).toBe('none');
+      expect(instrumentation.getConfig().captureContent).toBe('no_content');
     });
 
     it('rejects boolean TypeScript configuration and safely handles invalid JavaScript values', () => {
       const booleanConfig: LangChainInstrumentationConfig = {
         enabled: false,
         // @ts-expect-error Boolean content capture is no longer part of the API.
-        captureMessageContent: true,
+        captureContent: true,
       };
       const warn = sinon.spy();
       diag.setLogger(
@@ -620,12 +620,12 @@ describe('LangChainInstrumentation', () => {
         DiagLogLevel.WARN
       );
       for (const value of [
-        booleanConfig.captureMessageContent,
+        booleanConfig.captureContent,
         false,
         'true',
         'false',
         'span',
-        'no_content',
+        'none',
         '',
         null,
         1,
@@ -639,22 +639,22 @@ describe('LangChainInstrumentation', () => {
       ]) {
         const instance: LangChainInstrumentation = Reflect.construct(
           LangChainInstrumentation,
-          [{ enabled: false, captureMessageContent: value }]
+          [{ enabled: false, captureContent: value }]
         );
-        expect(instance.getConfig().captureMessageContent).toBe('none');
+        expect(instance.getConfig().captureContent).toBe('no_content');
         instance.setConfig({
           enabled: false,
-          captureMessageContent: 'span_only',
+          captureContent: 'span_only',
         });
         Reflect.apply(instance.setConfig, instance, [
-          { enabled: false, captureMessageContent: value },
+          { enabled: false, captureContent: value },
         ]);
-        expect(instance.getConfig().captureMessageContent).toBe('none');
+        expect(instance.getConfig().captureContent).toBe('no_content');
       }
       expect(warn.callCount).toBe(24);
       for (const args of warn.args)
         expect(args.at(-1)).toBe(
-          'LangChain: invalid captureMessageContent mode; using none'
+          'LangChain: invalid captureContent mode; using no_content'
         );
     });
 
@@ -662,24 +662,27 @@ describe('LangChainInstrumentation', () => {
       for (const [value, expected] of [
         ['span_only', 'span_only'],
         [' SPAN_ONLY ', 'span_only'],
-        ['none', 'none'],
-        [' NONE ', 'none'],
+        ['Span_Only', 'span_only'],
+        ['no_content', 'no_content'],
+        [' NO_CONTENT ', 'no_content'],
+        ['No_Content', 'no_content'],
       ] as const) {
         it(`honors ${value} over the constructor setting but allows later config updates`, () => {
           process.env[key] = value;
-          const opposite = expected === 'span_only' ? 'none' : 'span_only';
+          const opposite =
+            expected === 'span_only' ? 'no_content' : 'span_only';
           const instance = new LangChainInstrumentation({
             enabled: false,
-            captureMessageContent: opposite,
+            captureContent: opposite,
           });
-          expect(instance.getConfig().captureMessageContent).toBe(expected);
+          expect(instance.getConfig().captureContent).toBe(expected);
           instance.setConfig({
             enabled: false,
-            captureMessageContent: opposite,
+            captureContent: opposite,
           });
-          expect(instance.getConfig().captureMessageContent).toBe(opposite);
+          expect(instance.getConfig().captureContent).toBe(opposite);
           instance.setConfig({ enabled: false });
-          expect(instance.getConfig().captureMessageContent).toBe('none');
+          expect(instance.getConfig().captureContent).toBe('no_content');
         });
       }
 
@@ -689,9 +692,9 @@ describe('LangChainInstrumentation', () => {
           else process.env[key] = value;
           const instance = new LangChainInstrumentation({
             enabled: false,
-            captureMessageContent: 'span_only',
+            captureContent: 'span_only',
           });
-          expect(instance.getConfig().captureMessageContent).toBe('span_only');
+          expect(instance.getConfig().captureContent).toBe('span_only');
         });
       }
 
@@ -700,7 +703,7 @@ describe('LangChainInstrumentation', () => {
         'false',
         ' TRUE ',
         'span',
-        'no_content',
+        'none',
         'private-invalid',
       ]) {
         it(`fails closed for invalid environment ${value} even with enabled constructor capture`, () => {
@@ -718,19 +721,19 @@ describe('LangChainInstrumentation', () => {
           process.env[key] = value;
           const instance = new LangChainInstrumentation({
             enabled: false,
-            captureMessageContent: 'span_only',
+            captureContent: 'span_only',
           });
-          expect(instance.getConfig().captureMessageContent).toBe('none');
+          expect(instance.getConfig().captureContent).toBe('no_content');
           expect(warn.callCount).toBe(1);
           expect(warn.firstCall.args).toEqual([
             '@opentelemetry/instrumentation-langchain',
-            'LangChain: invalid captureMessageContent mode; using none',
+            'LangChain: invalid captureContent mode; using no_content',
           ]);
           instance.setConfig({
             enabled: false,
-            captureMessageContent: 'span_only',
+            captureContent: 'span_only',
           });
-          expect(instance.getConfig().captureMessageContent).toBe('span_only');
+          expect(instance.getConfig().captureContent).toBe('span_only');
         });
       }
     });

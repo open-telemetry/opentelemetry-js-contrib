@@ -133,13 +133,13 @@ describe('ToolInvocation', () => {
     assert.strictEqual(span.status.code, SpanStatusCode.UNSET);
   });
 
-  it('should respect content capture mode (none vs span_only)', () => {
-    // 1. Mode: none
+  it('should respect content capture mode (no_content vs span_only)', () => {
+    // 1. Mode: no_content
     const handlerNone = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'none',
+      contentCaptureMode: 'no_content',
     });
     const invNone = handlerNone.startTool({
       toolName: 'calc',
@@ -285,7 +285,7 @@ describe('ToolInvocation', () => {
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'none',
+        contentCaptureMode: 'no_content',
       });
       const inv = handler.startTool({ toolName: 'calculator' });
 

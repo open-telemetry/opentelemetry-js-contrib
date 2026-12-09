@@ -18,6 +18,7 @@ import {
   type TracerProvider,
 } from '@opentelemetry/api';
 import {
+  ENV_GENAI_CAPTURE_CONTENT,
   getContentCaptureMode,
   parseContentCaptureMode,
 } from './environment-variables';
@@ -161,13 +162,16 @@ export class TelemetryHandler {
 
     this._diag = options.diag ?? diag;
 
-    if (options.contentCaptureMode) {
+    if (options.contentCaptureMode !== undefined) {
       this._contentCaptureMode = parseContentCaptureMode(
-        options.contentCaptureMode
+        options.contentCaptureMode,
+        this._diag
       );
     } else {
       this._contentCaptureMode = getContentCaptureMode(
-        options.config?.captureMessageContent
+        options.config?.captureContent,
+        ENV_GENAI_CAPTURE_CONTENT,
+        this._diag
       );
     }
 
@@ -247,7 +251,7 @@ export class TelemetryHandler {
    * Return whether message content (prompts, completions, tool calls) should be captured.
    */
   public shouldCaptureContent(): boolean {
-    return this._contentCaptureMode !== 'none';
+    return this._contentCaptureMode !== 'no_content';
   }
 
   /**

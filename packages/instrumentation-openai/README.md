@@ -38,11 +38,12 @@ process.once('beforeExit', async () => { await sdk.shutdown(); });
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `captureMessageContent` | `'none' \| 'span_only'` | `'none'` | Use `'span_only'` to record messages and system instructions on spans. Text and tool arguments may contain sensitive data. Image, audio, and file input parts omit URL credentials, query strings, fragments, and binary payloads. |
+| `captureContent` | `'no_content' \| 'span_only'` | `'no_content'` | Use `'span_only'` to record messages and system instructions on spans. Text and tool arguments may contain sensitive data. Image, audio, and file input parts omit URL credentials, query strings, fragments, and binary payloads. |
 
-`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` takes precedence over the
-option. To migrate from boolean configuration, replace `true` with `span_only`
-and `false` with `none`. The old boolean values no longer enable capture.
+`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` takes precedence over the option
+and is parsed case-insensitively (`NO_CONTENT`, `SPAN_ONLY`). To migrate from
+boolean configuration, replace `true` with `span_only` and `false` with
+`no_content`. The old boolean values no longer enable capture.
 
 ## Semantic Conventions
 

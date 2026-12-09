@@ -13,16 +13,19 @@
 import type { Attributes, Context, TimeInput } from '@opentelemetry/api';
 
 /**
- * Mode of capturing message content (prompts, completions, tool calls).
+ * Mode of capturing GenAI content (prompts, completions, system instructions,
+ * tool definitions, tool call arguments and results, etc.).
  *
- * NOTE: OpenTelemetry Semantic Conventions define GenAI events (such as
- * `gen_ai.client.inference.operation.details`) as Log-based Events (LogRecords
- * with an event name). Because the Logs API in OpenTelemetry JavaScript is not yet
- * stable, event-based capture modes (`event_only`, `span_and_event`) are not yet
- * supported in this library. Content capture is currently limited to `span_only`
- * (recording on span attributes) and `none`.
+ * NOTE: OpenTelemetry GenAI Semantic Conventions define four values
+ * (`NO_CONTENT`, `SPAN_ONLY`, `EVENT_ONLY`, `SPAN_AND_EVENT`), where GenAI
+ * events (such as `gen_ai.client.inference.operation.details`) are Log-based
+ * Events (LogRecords with an event name). Because the Logs API in
+ * OpenTelemetry JavaScript is not yet stable, event-based capture modes
+ * (`event_only`, `span_and_event`) are not yet supported in this library.
+ * Content capture is currently limited to `span_only` (recording on span
+ * attributes) and `no_content`.
  */
-export type ContentCaptureMode = 'none' | 'span_only';
+export type ContentCaptureMode = 'no_content' | 'span_only';
 
 /**
  * Reason why the model finished generating output.
@@ -587,9 +590,8 @@ interface CommonAgentInvocationOptions extends CommonInvocationOptions {
   /**
    * Tool definitions available to the agent (`gen_ai.tool.definitions`).
    *
-   * Per GenAI semantic conventions, schema attributes are opt-in and are not
-   * governed by `contentCaptureMode`; supply them only when tool definition
-   * capture is enabled.
+   * Governed by `contentCaptureMode`: recorded on the span only when span
+   * content capture is enabled (e.g. `'span_only'`).
    */
   toolDefinitions?: ToolDefinitions;
 }
@@ -644,11 +646,12 @@ export interface RemoteAgentInvocationOptions
  */
 export interface GenAIInstrumentationConfig {
   /**
-   * Controls capturing of prompt, completion, and tool call contents.
-   * - `'none'`: no content captured (default).
+   * Controls capturing of GenAI content (prompts, completions, system
+   * instructions, tool definitions, tool call arguments and results, etc.).
+   * - `'no_content'`: no content captured (default).
    * - `'span_only'`: content captured on span attributes.
    */
-  captureMessageContent?: ContentCaptureMode;
+  captureContent?: ContentCaptureMode;
 }
 
 /**

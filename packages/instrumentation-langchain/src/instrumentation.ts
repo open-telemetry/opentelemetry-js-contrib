@@ -26,7 +26,10 @@ import {
   isTracingSuppressed,
 } from '@opentelemetry/core';
 import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
-import { TelemetryHandler } from '@opentelemetry/genai-util';
+import {
+  ENV_GENAI_CAPTURE_CONTENT,
+  TelemetryHandler,
+} from '@opentelemetry/genai-util';
 import {
   ATTR_GEN_AI_AGENT_NAME,
   ATTR_GEN_AI_CONVERSATION_ID,
@@ -201,12 +204,11 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
 
   constructor(config: LangChainInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
-    const env =
-      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT?.trim();
+    const env = process.env[ENV_GENAI_CAPTURE_CONTENT]?.trim();
     if (env) {
       this.setConfig({
         ...this.getConfig(),
-        captureMessageContent: this._captureMode(env.toLowerCase()),
+        captureContent: this._captureMode(env.toLowerCase()),
       });
     }
   }
@@ -214,7 +216,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   override setConfig(config: LangChainInstrumentationConfig = {}) {
     super.setConfig({
       ...config,
-      captureMessageContent: this._captureMode(config.captureMessageContent),
+      captureContent: this._captureMode(config.captureContent),
     });
     this._telemetry = undefined;
   }
@@ -247,7 +249,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       tracerProvider: this._telemetryTracerProvider,
       meterProvider: this._telemetryMeterProvider,
       diag: this._diag,
-      contentCaptureMode: this.getConfig().captureMessageContent ?? 'none',
+      contentCaptureMode: this.getConfig().captureContent ?? 'no_content',
     }));
   }
 
@@ -281,14 +283,14 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
    */
   private _captureMode(
     value: unknown
-  ): NonNullable<LangChainInstrumentationConfig['captureMessageContent']> {
-    if (value === undefined) return 'none';
-    if (value === 'span_only' || value === 'none') return value;
+  ): NonNullable<LangChainInstrumentationConfig['captureContent']> {
+    if (value === undefined) return 'no_content';
+    if (value === 'span_only' || value === 'no_content') return value;
     // The base constructor calls setConfig before its component logger exists.
     (this._diag ?? diag).warn(
-      'LangChain: invalid captureMessageContent mode; using none'
+      'LangChain: invalid captureContent mode; using no_content'
     );
-    return 'none';
+    return 'no_content';
   }
 
   protected init() {
@@ -775,8 +777,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                 const configured = manager._configureSync(callbacks ?? []);
                 if (!configured) return;
                 const generatedMessages =
-                  agent &&
-                  owner.getConfig().captureMessageContent === 'span_only'
+                  agent && owner.getConfig().captureContent === 'span_only'
                     ? new WeakSet<object>()
                     : undefined;
                 const graphCallbacks = addGraphCallbacks(
@@ -1220,7 +1221,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     batch: boolean,
     parent: Context
   ): WorkflowState {
-    const capture = this.getConfig().captureMessageContent === 'span_only';
+    const capture = this.getConfig().captureContent === 'span_only';
     const attributes = this._generateWorkflowAttributes(
       target,
       input,

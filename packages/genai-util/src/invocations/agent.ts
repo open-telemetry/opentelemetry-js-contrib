@@ -342,9 +342,8 @@ export abstract class AgentInvocation extends BaseInvocation {
   /**
    * Set tool definitions available to the agent (`gen_ai.tool.definitions`), replacing any previously set value.
    *
-   * Per GenAI semantic conventions, schema attributes are opt-in and are not governed by
-   * `contentCaptureMode`; call this method only when tool definition capture is enabled.
-   * Serialized once when the invocation ends.
+   * Governed by `contentCaptureMode`: recorded on the span only when span content
+   * capture is enabled. Serialized once when the invocation ends.
    */
   public setToolDefinitions(definitions: ToolDefinitions): this {
     this._toolDefinitions = [...definitions];
@@ -352,8 +351,9 @@ export abstract class AgentInvocation extends BaseInvocation {
   }
 
   /**
-   * Finalize finish reasons, token usage, opt-in tool definitions, and serialize
-   * message content onto the span.
+   * Finalize finish reasons, token usage, and serialize content attributes
+   * (tool definitions, system instructions, and messages) onto the span when
+   * span content capture is enabled.
    */
   protected override _onInvocationEnd(
     _endTime: HrTime,
@@ -367,13 +367,13 @@ export abstract class AgentInvocation extends BaseInvocation {
       this._setUsageAttributes(this._usage);
     }
 
+    if (this._contentCaptureMode !== 'span_only') {
+      return;
+    }
+
     const toolDefinitions = formatToolDefinitions(this._toolDefinitions);
     if (toolDefinitions) {
       this._span.setAttribute(ATTR_GEN_AI_TOOL_DEFINITIONS, toolDefinitions);
-    }
-
-    if (this._contentCaptureMode !== 'span_only') {
-      return;
     }
 
     const systemInstructions = formatSystemInstructions(

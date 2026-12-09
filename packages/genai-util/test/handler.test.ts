@@ -114,7 +114,7 @@ describe('TelemetryHandler', () => {
     assert.ok(handler.getTracer());
     assert.ok(handler.getMeter());
     assert.strictEqual(handler.getDiag(), diag);
-    assert.strictEqual(handler.getContentCaptureMode(), 'none');
+    assert.strictEqual(handler.getContentCaptureMode(), 'no_content');
   });
 
   it('should initialize with custom options', () => {
@@ -458,29 +458,66 @@ describe('TelemetryHandler', () => {
   });
 
   it('should resolve content capture mode with correct priority', () => {
-    // 1. Explicit contentCaptureMode in options
-    const handlerExplicit = createHandler({
-      contentCaptureMode: 'span_only',
-      config: { captureMessageContent: 'none' },
-    });
-    assert.strictEqual(handlerExplicit.getContentCaptureMode(), 'span_only');
+    const origEnv = process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
+    try {
+      delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
 
-    // 2. Config captureMessageContent fallback
-    const handlerConfig = createHandler({
-      config: { captureMessageContent: 'span_only' },
-    });
-    assert.strictEqual(handlerConfig.getContentCaptureMode(), 'span_only');
+      // 1. Explicit contentCaptureMode in options
+      const handlerExplicit = createHandler({
+        contentCaptureMode: 'span_only',
+        config: { captureContent: 'no_content' },
+      });
+      assert.strictEqual(handlerExplicit.getContentCaptureMode(), 'span_only');
 
-    // 3. Environment variable fallback
-    process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT =
-      'span_only';
-    const handlerEnv = createHandler();
-    assert.strictEqual(handlerEnv.getContentCaptureMode(), 'span_only');
-    delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT;
+      // 2. Config captureContent fallback
+      const handlerConfig = createHandler({
+        config: { captureContent: 'span_only' },
+      });
+      assert.strictEqual(handlerConfig.getContentCaptureMode(), 'span_only');
+
+      // 3. Environment variable takes precedence over config (case-insensitive)
+      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = 'SPAN_ONLY';
+      const handlerEnv = createHandler({
+        config: { captureContent: 'no_content' },
+      });
+      assert.strictEqual(handlerEnv.getContentCaptureMode(), 'span_only');
+
+      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = 'NO_CONTENT';
+      const handlerEnvDisabled = createHandler({
+        config: { captureContent: 'span_only' },
+      });
+      assert.strictEqual(
+        handlerEnvDisabled.getContentCaptureMode(),
+        'no_content'
+      );
+
+      // 4. Invalid env value logs through the handler diag and defaults to no_content
+      const warnings: string[] = [];
+      const customDiag: DiagLogger = {
+        verbose: () => {},
+        debug: () => {},
+        info: () => {},
+        warn: (msg: string) => warnings.push(msg),
+        error: () => {},
+      };
+      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = 'invalid';
+      const handlerInvalid = createHandler({
+        diag: customDiag,
+        config: { captureContent: 'span_only' },
+      });
+      assert.strictEqual(handlerInvalid.getContentCaptureMode(), 'no_content');
+      assert.strictEqual(warnings.length, 1);
+    } finally {
+      if (origEnv !== undefined) {
+        process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = origEnv;
+      } else {
+        delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
+      }
+    }
   });
 
   it('should determine whether to capture content based on mode', () => {
-    // 1. Defaults to false when mode is none
+    // 1. Defaults to false when mode is no_content
     const handlerDefault = createHandler();
     assert.strictEqual(handlerDefault.shouldCaptureContent(), false);
 

@@ -224,7 +224,7 @@ describe('InferenceInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'none',
+      contentCaptureMode: 'no_content',
     });
 
     const invNone = handlerNone.startInference({
@@ -944,7 +944,7 @@ describe('InferenceInvocation', () => {
   });
 
   describe('token usage finalization', () => {
-    const startInference = (contentCaptureMode?: 'none' | 'span_only') =>
+    const startInference = (contentCaptureMode?: 'no_content' | 'span_only') =>
       new TelemetryHandler({
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
@@ -1300,7 +1300,7 @@ describe('InferenceInvocation', () => {
     });
 
     it('should set usage attributes on failure even when content capture is disabled', async () => {
-      const invocation = startInference('none');
+      const invocation = startInference('no_content');
       invocation.setUsage({
         inputTokenCount: 8,
         outputTokenCount: 4,
