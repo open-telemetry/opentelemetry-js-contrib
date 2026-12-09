@@ -61,7 +61,7 @@
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/contrib-test-utils": "^0.72.0",
+    "@opentelemetry/contrib-test-utils": "^0.73.1",
     "@opentelemetry/sdk-trace": "^3.0.0",
     "@tanstack/ai": "^0.10.0",
     "@types/mocha": "10.0.10",
