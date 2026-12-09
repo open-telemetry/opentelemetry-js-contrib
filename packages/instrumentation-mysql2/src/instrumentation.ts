@@ -17,6 +17,7 @@ import { MySQL2InstrumentationConfig } from './types';
 import {
   getConnectionAttributes,
   getConnectionPrototypeToInstrument,
+  getDbSystemName,
   getQueryText,
   getSpanName,
   once,
@@ -26,7 +27,6 @@ import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
 import {
   ATTR_DB_QUERY_TEXT,
   ATTR_DB_SYSTEM_NAME,
-  DB_SYSTEM_NAME_VALUE_MYSQL,
 } from '@opentelemetry/semantic-conventions';
 
 type formatType = typeof mysqlTypes.format;
@@ -134,7 +134,8 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
           maskStatementHook
         );
 
-        attributes[ATTR_DB_SYSTEM_NAME] = DB_SYSTEM_NAME_VALUE_MYSQL;
+        const initialDbSystemName = getDbSystemName(this);
+        attributes[ATTR_DB_SYSTEM_NAME] = initialDbSystemName;
         attributes[ATTR_DB_QUERY_TEXT] = dbQueryText;
 
         const span = thisPlugin.tracer.startSpan(getSpanName(query), {
@@ -155,6 +156,11 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
         }
 
         const endSpan = once((err?: any, results?: any) => {
+          const resolvedDbSystemName = getDbSystemName(this);
+          if (resolvedDbSystemName !== initialDbSystemName) {
+            span.setAttribute(ATTR_DB_SYSTEM_NAME, resolvedDbSystemName);
+          }
+
           if (err) {
             span.setStatus({
               code: api.SpanStatusCode.ERROR,
