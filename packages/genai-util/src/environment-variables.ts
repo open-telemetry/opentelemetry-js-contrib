@@ -65,10 +65,9 @@ export function parseContentCaptureMode(
  */
 export function getContentCaptureMode(
   configVal?: ContentCaptureMode,
-  envVarName: string = ENV_GENAI_CAPTURE_CONTENT,
   diagLogger: DiagLogger = diag
 ): ContentCaptureMode {
-  const envVal = getStringFromEnv(envVarName);
+  const envVal = getStringFromEnv(ENV_GENAI_CAPTURE_CONTENT);
   if (envVal !== undefined) {
     return parseContentCaptureMode(envVal, diagLogger);
   }

@@ -162,7 +162,6 @@ describe('Environment Variables and Content Capture', () => {
       } else {
         delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT;
       }
-      delete process.env.TEST_CUSTOM_CAPTURE_ENV;
     });
 
     it('should respect config when environment variable is not set', () => {
@@ -208,18 +207,10 @@ describe('Environment Variables and Content Capture', () => {
       const { logger, warnings } = createRecordingDiag();
       process.env[ENV_GENAI_CAPTURE_CONTENT] = 'invalid_value';
       assert.strictEqual(
-        getContentCaptureMode('span_only', ENV_GENAI_CAPTURE_CONTENT, logger),
+        getContentCaptureMode('span_only', logger),
         'no_content'
       );
       assert.strictEqual(warnings.length, 1);
-    });
-
-    it('should support custom envVarName', () => {
-      process.env.TEST_CUSTOM_CAPTURE_ENV = 'SPAN_ONLY';
-      assert.strictEqual(
-        getContentCaptureMode('no_content', 'TEST_CUSTOM_CAPTURE_ENV'),
-        'span_only'
-      );
     });
   });
 });

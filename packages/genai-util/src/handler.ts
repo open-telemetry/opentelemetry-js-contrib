@@ -18,7 +18,6 @@ import {
   type TracerProvider,
 } from '@opentelemetry/api';
 import {
-  ENV_GENAI_CAPTURE_CONTENT,
   getContentCaptureMode,
   parseContentCaptureMode,
 } from './environment-variables';
@@ -170,7 +169,6 @@ export class TelemetryHandler {
     } else {
       this._contentCaptureMode = getContentCaptureMode(
         options.config?.captureContent,
-        ENV_GENAI_CAPTURE_CONTENT,
         this._diag
       );
     }
