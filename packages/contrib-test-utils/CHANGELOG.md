@@ -1,6 +1,50 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.73.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/contrib-test-utils-v0.73.0...contrib-test-utils-v0.73.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* force new release PR ([#3958](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3958)) ([5162dd4](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/5162dd49b61417f248effb352ac61b2c216ffee8))
+
+## [0.73.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/contrib-test-utils-v0.72.0...contrib-test-utils-v0.73.0) (2026-12-02)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#3954](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3954)) ([880fbd1](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/880fbd149b6a50425bb9751fa03647481563605c))
+
+## [0.72.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/contrib-test-utils-v0.71.0...contrib-test-utils-v0.72.0) (2026-11-05)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#3884](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3884)) ([a869573](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/a8695736b5c93aec499c75124b4a2a8e2f349dd0))
+
+
+### Bug Fixes
+
+* align peer-api range with package dependency peer-api ranges ([#3883](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3883)) ([7401ffa](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/7401ffacd867de521577b681a8bdd2ac0d45b353))
+
+## [0.71.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/contrib-test-utils-v0.70.0...contrib-test-utils-v0.71.0) (2026-10-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* bump versions to SDK 3.0/API 1.10.0 ([#3839](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3839))
+* raise minimum supported Node.js to 22.15.0, dropping 18 and 20 support ([#3847](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3847))
+
+### Bug Fixes
+
+* **contrib-test-utils:** order tied sortedSpans so each span follows its ancestors ([#3850](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3850)) ([f2051f6](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/f2051f67fdd9baf10df34a89a89f4a3f7a684d36))
+
+
+### Miscellaneous Chores
+
+* bump versions to SDK 3.0/API 1.10.0 ([#3839](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3839)) ([cfdbfcc](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/cfdbfcc67f724eee24feedd8d930104cc587deb3))
+* raise minimum supported Node.js to 22.15.0, dropping 18 and 20 support ([#3847](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3847)) ([79dc211](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/79dc2114b5a819d8b541c0744e5f49abde8f9b8c))
+
 ## [0.70.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/contrib-test-utils-v0.69.0...contrib-test-utils-v0.70.0) (2026-10-06)
 
 

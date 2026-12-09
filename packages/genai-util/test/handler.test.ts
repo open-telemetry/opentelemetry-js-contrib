@@ -20,11 +20,14 @@ import {
 } from '@opentelemetry/sdk-metrics';
 import {
   ATTR_GEN_AI_TOKEN_MODALITY,
+  ATTR_GEN_AI_REQUEST_STREAM,
   GEN_AI_SCHEMA_URL,
   GEN_AI_TOKEN_MODALITY_VALUE_AUDIO,
   GEN_AI_TOKEN_MODALITY_VALUE_IMAGE,
   GEN_AI_TOKEN_MODALITY_VALUE_TEXT,
-  GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
+  METRIC_GEN_AI_CLIENT_INFERENCE_DURATION,
   METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
@@ -88,7 +91,7 @@ function counterPoints(
 ): Array<[Attributes, number]> {
   assert.ok(metric?.dataPointType === DataPointType.SUM);
   const modalityOf = (attributes: Attributes) =>
-    String(attributes[ATTR_GEN_AI_TOKEN_MODALITY]);
+    String(attributes[ATTR_GEN_AI_TOKEN_MODALITY] ?? '');
   return metric.dataPoints
     .map(({ attributes, value }): [Attributes, number] => [attributes, value])
     .sort(([a], [b]) => modalityOf(a).localeCompare(modalityOf(b)));
@@ -241,7 +244,7 @@ describe('TelemetryHandler', () => {
       );
     });
 
-    it('should split the usage counters by modality', async () => {
+    it('should split the usage counters by modality, omit zero counts, and omit modality on reasoning tokens', async () => {
       const handler = createHandler({ meterProvider: ctx.meterProvider });
       handler.recordInferenceTokenUsage(
         {
@@ -268,14 +271,12 @@ describe('TelemetryHandler', () => {
           [withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 100],
         ]
       );
+      // Zero modality counts (audio: 0) must not be emitted on usage counters.
       assert.deepStrictEqual(
         counterPoints(
           metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS)
         ),
-        [
-          [withModality(GEN_AI_TOKEN_MODALITY_VALUE_AUDIO), 0],
-          [withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 40],
-        ]
+        [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 40]]
       );
       assert.deepStrictEqual(
         counterPoints(
@@ -296,17 +297,18 @@ describe('TelemetryHandler', () => {
           [withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 20],
         ]
       );
+      // Reasoning tokens do not define `gen_ai.token.modality`.
       assert.deepStrictEqual(
         counterPoints(
           metrics.get(
             METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
           )
         ),
-        [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 300]]
+        [[attributes, 300]]
       );
     });
 
-    it('should record 0 with unknown modality for unreported subset tokens when token usage is present', async () => {
+    it('should omit unreported subset token usage counters when token usage is present', async () => {
       const handler = createHandler({ meterProvider: ctx.meterProvider });
       handler.recordInferenceTokenUsage(
         {
@@ -339,21 +341,21 @@ describe('TelemetryHandler', () => {
       );
 
       // cacheReadTokens, cacheWriteTokens, and reasoningTokens were not reported:
-      // should record 0 under unknown modality per semantic conventions
+      // usage counters MUST only record strictly positive contributions.
       for (const name of [
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
       ]) {
-        assert.deepStrictEqual(
-          counterPoints(metrics.get(name)),
-          [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN), 0]],
-          `Expected 0 with unknown modality for unreported counter ${name}`
+        assert.strictEqual(
+          metrics.get(name),
+          undefined,
+          `Expected no measurement for unreported counter ${name}`
         );
       }
     });
 
-    it('should record explicit 0 for subset tokens under reported modality', async () => {
+    it('should omit explicit 0 counts from usage counters', async () => {
       const handler = createHandler({ meterProvider: ctx.meterProvider });
       handler.recordInferenceTokenUsage(
         {
@@ -371,40 +373,24 @@ describe('TelemetryHandler', () => {
       );
 
       const metrics = await collectMetricsByName(ctx.metricReader);
-      assert.deepStrictEqual(
-        counterPoints(
-          metrics.get(
-            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS
-          )
-        ),
-        [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 0]]
-      );
-      assert.deepStrictEqual(
-        counterPoints(
-          metrics.get(
-            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS
-          )
-        ),
-        [
-          [withModality(GEN_AI_TOKEN_MODALITY_VALUE_IMAGE), 0],
-          [withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 0],
-        ]
-      );
-      assert.deepStrictEqual(
-        counterPoints(
-          metrics.get(
-            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
-          )
-        ),
-        [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 0]]
-      );
+      for (const name of [
+        METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
+        METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
+        METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
+      ]) {
+        assert.strictEqual(
+          metrics.get(name),
+          undefined,
+          `Expected no measurement for zero-valued counter ${name}`
+        );
+      }
     });
 
     for (const testCase of [
       { label: 'undefined', usage: undefined },
       { label: 'empty object ({})', usage: {} },
     ]) {
-      it(`should record 0 on histograms and unknown modality on counters when usage is ${testCase.label}`, async () => {
+      it(`should record 0 on histograms and omit usage counters when usage is ${testCase.label}`, async () => {
         const handler = createHandler({ meterProvider: ctx.meterProvider });
         handler.recordInferenceTokenUsage(testCase.usage, attributes);
 
@@ -430,20 +416,45 @@ describe('TelemetryHandler', () => {
           METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
           METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
         ]) {
-          const points = counterPoints(metrics.get(name));
           assert.strictEqual(
-            points.length,
-            1,
-            `Expected exactly 1 data point for ${name}, got ${points.length}`
-          );
-          assert.deepStrictEqual(
-            points,
-            [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN), 0]],
-            `Expected ${name} to record only unknown modality with count 0`
+            metrics.get(name),
+            undefined,
+            `Expected no measurement for ${name} when usage is ${testCase.label}`
           );
         }
       });
     }
+
+    it('should record inference duration, embeddings duration, and embeddings token usage metrics', async () => {
+      const handler = createHandler({ meterProvider: ctx.meterProvider });
+      const embAttrs: Attributes = {
+        'gen_ai.operation.name': 'embeddings',
+        'gen_ai.provider.name': 'openai',
+      };
+
+      handler.recordInferenceDuration(0.25, attributes);
+      handler.recordEmbeddingsDuration(0.15, embAttrs);
+      handler.recordEmbeddingsTokenUsage(42, embAttrs);
+      handler.recordEmbeddingsTokenUsage(undefined, embAttrs);
+      handler.recordEmbeddingsTokenUsage(-5, embAttrs);
+
+      const metrics = await collectMetricsByName(ctx.metricReader);
+      assert.deepStrictEqual(
+        histogramPoints(metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_DURATION)),
+        [{ attributes, count: 1, sum: 0.25 }]
+      );
+      assert.deepStrictEqual(
+        histogramPoints(metrics.get(METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION)),
+        [{ attributes: embAttrs, count: 1, sum: 0.15 }]
+      );
+      // 42 + 0 (from undefined); -5 is skipped.
+      assert.deepStrictEqual(
+        histogramPoints(
+          metrics.get(METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS)
+        ),
+        [{ attributes: embAttrs, count: 2, sum: 42 }]
+      );
+    });
   });
 
   it('should resolve content capture mode with correct priority', () => {
@@ -505,10 +516,21 @@ describe('TelemetryHandler', () => {
     });
     tool.stop();
 
-    const spans = ctx.memoryExporter.getFinishedSpans();
-    assert.strictEqual(spans.length, 3);
+    const localAgent = handler.startLocalAgent({
+      agentName: 'LocalAgent',
+    });
+    localAgent.stop();
 
-    const [infSpan, embSpan, toolSpan] = spans;
+    const remoteAgent = handler.startRemoteAgent({
+      providerName: 'openai',
+      agentName: 'RemoteAgent',
+    });
+    remoteAgent.stop();
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 5);
+
+    const [infSpan, embSpan, toolSpan, localAgentSpan, remoteAgentSpan] = spans;
     assert.strictEqual(infSpan.name, 'chat gpt-4o');
     assert.strictEqual(infSpan.kind, SpanKind.CLIENT);
 
@@ -517,6 +539,12 @@ describe('TelemetryHandler', () => {
 
     assert.strictEqual(toolSpan.name, 'execute_tool calculator');
     assert.strictEqual(toolSpan.kind, SpanKind.INTERNAL);
+
+    assert.strictEqual(localAgentSpan.name, 'invoke_agent LocalAgent');
+    assert.strictEqual(localAgentSpan.kind, SpanKind.INTERNAL);
+
+    assert.strictEqual(remoteAgentSpan.name, 'invoke_agent RemoteAgent');
+    assert.strictEqual(remoteAgentSpan.kind, SpanKind.CLIENT);
   });
 
   it('should nest invocations started inside another invocation context', () => {
@@ -575,5 +603,35 @@ describe('TelemetryHandler', () => {
     } finally {
       context.disable();
     }
+  });
+
+  it('should delegate wrapAsyncStream to the wrapAsyncStream function', async () => {
+    const handler = new TelemetryHandler({
+      instrumentationName: 'test',
+      instrumentationVersion: '1.2.3',
+      tracerProvider: ctx.tracerProvider,
+    });
+    const invocation = handler.startInference({ providerName: 'openai' });
+
+    async function* gen() {
+      yield 'chunk1';
+      yield 'chunk2';
+    }
+
+    const wrapped = handler.wrapAsyncStream(gen(), { invocation });
+    const chunks: string[] = [];
+    for await (const c of wrapped) {
+      chunks.push(c);
+    }
+
+    assert.deepStrictEqual(chunks, ['chunk1', 'chunk2']);
+
+    // The wrapper owns the tail of the invocation: draining the stream stops it,
+    // so the span is ended and exported without the caller calling stop().
+    assert.strictEqual(invocation.isEnded(), true);
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(spans[0].attributes[ATTR_GEN_AI_REQUEST_STREAM], true);
   });
 });

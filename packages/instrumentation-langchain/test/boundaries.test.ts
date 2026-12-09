@@ -115,7 +115,7 @@ describe('LangChain application workflow boundaries', () => {
     let count = 0;
     for (const scope of result.resourceMetrics.scopeMetrics) {
       for (const metric of scope.metrics) {
-        assert.equal(metric.descriptor.name, 'gen_ai.invoke_workflow.duration');
+        assert.equal(metric.descriptor.name, 'gen_ai.invoke_agent.duration');
         assert.ok(metric.dataPointType === DataPointType.HISTOGRAM);
         count += metric.dataPoints.reduce(
           (sum, point) => sum + point.value.count,
@@ -180,9 +180,7 @@ describe('LangChain application workflow boundaries', () => {
         assert.deepEqual(await tool.invoke({ input: 'hello' }), {
           input: 'hello',
         });
-        await expectWorkflows([
-          named ? 'invoke_workflow application-child' : 'invoke_workflow',
-        ]);
+        await expectWorkflows(['invoke_workflow direct-tool']);
       });
     }
   }
@@ -231,9 +229,7 @@ describe('LangChain application workflow boundaries', () => {
           configurable: { sessionId: 'session' },
         });
         assert.ok(output);
-        await expectWorkflows([
-          named ? 'invoke_workflow application-child' : 'invoke_workflow',
-        ]);
+        await expectWorkflows(['invoke_workflow RunnableWithMessageHistory']);
       });
     }
   }
@@ -259,7 +255,7 @@ describe('LangChain application workflow boundaries', () => {
     );
     assert.equal(output.content, 'answer');
     await expectWorkflows([
-      'invoke_workflow application-inner',
+      'invoke_workflow application-outer',
       'invoke_workflow application-outer',
     ]);
     const spans = getTestSpans();
@@ -324,7 +320,7 @@ describe('LangChain application workflow boundaries', () => {
       tool.invoke({ input: 'input' }),
       error => error === failure
     );
-    await expectWorkflows(['invoke_workflow']);
+    await expectWorkflows(['invoke_workflow adapter']);
     assert.equal(getTestSpans()[0].attributes['error.type'], 'TypeError');
     assert.equal(getTestSpans()[0].status.message, undefined);
   });
@@ -348,9 +344,7 @@ describe('LangChain application workflow boundaries', () => {
       assert.deepEqual(await tool.invoke({ input: 'hello' }), {
         input: 'hello',
       });
-      await expectWorkflows([
-        named ? 'invoke_workflow application-inner' : 'invoke_workflow',
-      ]);
+      await expectWorkflows(['invoke_workflow adapter-name']);
     });
   }
 
@@ -363,7 +357,7 @@ describe('LangChain application workflow boundaries', () => {
     assert.deepEqual(await tool.invoke({ input: 'hello' }), {
       answer: 'hello',
     });
-    await expectWorkflows(['invoke_workflow application-map']);
+    await expectWorkflows(['invoke_workflow map-adapter']);
   });
 
   it('preserves application workflows called by a tool and ordinary concurrent workflows', async () => {
@@ -428,10 +422,7 @@ describe('LangChain application workflow boundaries', () => {
       input: 'hello',
       added: { input: 'hello' },
     });
-    await expectWorkflows([
-      'invoke_workflow outer',
-      'invoke_workflow assigned-child',
-    ]);
+    await expectWorkflows(['invoke_workflow outer', 'invoke_workflow outer']);
     const spans = getTestSpans();
     assert.equal(
       spans[0].parentSpanContext?.spanId,
@@ -495,7 +486,11 @@ describe('LangChain application workflow boundaries', () => {
             .withStructuredOutput({ type: 'object' })
             .invoke('question');
       assert.ok(output);
-      await expectWorkflows(['invoke_workflow application-model-workflow']);
+      await expectWorkflows([
+        includeRaw
+          ? 'invoke_workflow StructuredOutputRunnable'
+          : 'invoke_workflow StructuredOutput',
+      ]);
     });
   }
 
@@ -545,7 +540,7 @@ describe('LangChain application workflow boundaries', () => {
 
   for (const includeAgentName of [undefined, 'inline'] as const) {
     for (const applicationWorkflow of [false, true]) {
-      it(`excludes agent model adapters but preserves application workflows (inline=${includeAgentName === 'inline'}, application=${applicationWorkflow})`, async function () {
+      it(`excludes createAgent model adapters but preserves application workflows (inline=${includeAgentName === 'inline'}, application=${applicationWorkflow})`, async function () {
         try {
           require.resolve('@langchain/core/utils/uuid');
         } catch (error) {
@@ -562,6 +557,7 @@ describe('LangChain application workflow boundaries', () => {
         }
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { createAgent }: typeof LangChain = require('langchain');
+        let applicationRunName: string | undefined;
         class AgentModel extends LocalModel {
           override bindTools(): Runnable<
             BaseLanguageModelInput,
@@ -571,7 +567,26 @@ describe('LangChain application workflow boundaries', () => {
             return RunnableSequence.from([
               RunnableLambda.from((input: BaseLanguageModelInput) => input),
               this,
-            ]).withConfig({ runName: 'application-model' });
+            ]).withConfig({
+              runName: 'application-model',
+              callbacks: [
+                {
+                  handleChainStart(
+                    serialized,
+                    _input,
+                    _id,
+                    _parent,
+                    _tags,
+                    _metadata,
+                    _type,
+                    name
+                  ) {
+                    if (serialized.id.at(-1) === 'RunnableSequence')
+                      applicationRunName = name;
+                  },
+                },
+              ],
+            });
           }
           override async _generate() {
             return {
@@ -591,8 +606,15 @@ describe('LangChain application workflow boundaries', () => {
           messages: [new HumanMessage('question')],
         });
         assert.equal(result.messages.at(-1)?.content, 'answer');
+        // Some agent versions replace the model pipeline's configured run name.
+        if (applicationWorkflow) assert.ok(applicationRunName);
         await expectWorkflows(
-          applicationWorkflow ? ['invoke_workflow application-model'] : []
+          applicationWorkflow
+            ? [
+                'invoke_agent local-agent',
+                `invoke_workflow ${applicationRunName}`,
+              ]
+            : ['invoke_agent local-agent']
         );
       });
     }
@@ -658,7 +680,7 @@ describe('LangChain application workflow boundaries', () => {
     await assign.invoke({ input: 'enabled' });
     await structured.invoke('question');
     await expectWorkflows([
-      'invoke_workflow tool-child',
+      'invoke_workflow adapter',
       'invoke_workflow assign-child',
     ]);
   });

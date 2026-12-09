@@ -22,7 +22,7 @@ const {
   TracerProvider,
   SimpleSpanProcessor,
 } = require('@opentelemetry/sdk-trace');
-const { LangChainInstrumentation } = require('../../build/src');
+const { LangChainInstrumentation } = require('../../dist/index.cjs');
 
 const image =
   'otel/opentelemetry-collector-contrib@sha256:fd328de2552466ad78385e1b1289c3f2402b1c45f265b252aab1955b42845ac1';
@@ -295,7 +295,7 @@ async function exercise(provider) {
           async () => assert.deepEqual(await invoke(true), baseline),
           span => {
             assert.equal(span.name, 'invoke_workflow');
-            assert.equal(span.attributes['gen_ai.workflow.name'], undefined);
+            assert.equal(span.attributes['gen_ai.agent.name'], undefined);
             assert.equal(span.attributes['gen_ai.conversation.id'], undefined);
           },
           { baseline, instrumented: baseline }

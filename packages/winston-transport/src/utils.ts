@@ -5,12 +5,11 @@
 
 import {
   AnyValue,
-  AnyValueMap,
-  LogAttributes,
+  Attributes,
   LogRecord,
   Logger,
   SeverityNumber,
-} from '@opentelemetry/api-logs';
+} from '@opentelemetry/api';
 import { ATTR_OTEL_EVENT_NAME } from '@opentelemetry/semantic-conventions';
 
 const npmLevels: Record<string, number> = {
@@ -98,8 +97,8 @@ function isPlainObject(value: object): value is Record<string, unknown> {
   return constructor === Object || constructor === undefined;
 }
 
-function serializeError(error: Error, ancestors: Set<object>): AnyValueMap {
-  const serialized: AnyValueMap = {};
+function serializeError(error: Error, ancestors: Set<object>): Attributes {
+  const serialized: Attributes = {};
   const propertyNames = new Set([
     ...ERROR_PROPERTY_NAMES,
     ...Object.getOwnPropertyNames(error),
@@ -125,7 +124,7 @@ function serializeError(error: Error, ancestors: Set<object>): AnyValueMap {
 
 function normalizeAttributeValue(
   value: unknown,
-  ancestors = new Set<object>(),
+  ancestors?: Set<object>,
   stringifyUnsupported = false
 ): AnyValue {
   if (
@@ -142,7 +141,9 @@ function normalizeAttributeValue(
     return stringifyUnsupported ? String(value) : (value as AnyValue);
   }
 
-  if (ancestors.has(value)) {
+  if (ancestors === undefined) {
+    ancestors = new Set<object>();
+  } else if (ancestors.has(value)) {
     return CIRCULAR_REFERENCE_VALUE;
   }
 
@@ -161,7 +162,7 @@ function normalizeAttributeValue(
 
   if (isPlainObject(value)) {
     ancestors.add(value);
-    const normalized: AnyValueMap = {};
+    const normalized: Attributes = {};
     for (const key in value) {
       if (Object.prototype.hasOwnProperty.call(value, key)) {
         normalized[key] = normalizeAttributeValue(
@@ -209,7 +210,7 @@ function isSdkLogsExceptionCandidate(value: unknown): boolean {
 function extractCauseAttributes(
   key: 'err' | 'error',
   value: unknown
-): LogAttributes {
+): Attributes {
   if (value == null || typeof value !== 'object' || !('cause' in value)) {
     return {};
   }
@@ -219,7 +220,7 @@ function extractCauseAttributes(
     return {};
   }
 
-  const attributes: LogAttributes = {};
+  const attributes: Attributes = {};
   if (typeof cause === 'string' || typeof cause === 'number') {
     attributes[`${key}.cause`] = cause as AnyValue;
     return attributes;
@@ -277,7 +278,7 @@ function extractCauseAttributes(
 function getExceptionPayload(record: Record<string | symbol, any>): {
   exception: unknown;
   excludedAttributes: string[];
-  additionalAttributes?: LogAttributes;
+  additionalAttributes?: Attributes;
 } | null {
   for (const key of ['err', 'error'] as const) {
     const value = record[key];
@@ -346,23 +347,25 @@ export function emitLogRecord(
     return;
   }
 
-  const { message, level, ...splat } = record;
-  const { [ATTR_OTEL_EVENT_NAME]: eventName, ...rest } = splat;
-  const attributes: LogAttributes = {};
+  const message = record.message;
+  const eventName = record[ATTR_OTEL_EVENT_NAME];
+  const attributes: Attributes = {};
   // Ensures the log level is read from a symbol property, avoiding any
   // accidental inclusion of ANSI color codes that may be present in the string
   // property.
   const exceptionPayload = getExceptionPayload(record);
-  const excludedAttributes = new Set(
-    exceptionPayload?.excludedAttributes ?? []
-  );
-  for (const key in rest) {
+  const excludedAttributes = exceptionPayload?.excludedAttributes;
+  const keys = Object.keys(record);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
     if (
-      Object.prototype.hasOwnProperty.call(rest, key) &&
-      !excludedAttributes.has(key) &&
-      !LOG_CORRELATION_FIELDS.has(key)
+      key !== 'message' &&
+      key !== 'level' &&
+      key !== ATTR_OTEL_EVENT_NAME &&
+      !LOG_CORRELATION_FIELDS.has(key) &&
+      !excludedAttributes?.includes(key)
     ) {
-      attributes[key] = normalizeAttributeValue(rest[key]);
+      attributes[key] = normalizeAttributeValue(record[key]);
     }
   }
   if (exceptionPayload?.additionalAttributes) {
@@ -386,11 +389,15 @@ export function emitLogRecord(
     severityText: levelSym,
     body: message,
     attributes: attributes,
-    ...(context ? { context } : {}),
-    ...(exceptionPayload ? { exception: exceptionPayload.exception } : {}),
-    ...(normalizedEventName !== undefined
-      ? { eventName: normalizedEventName }
-      : {}),
   };
+  if (context) {
+    logRecord.context = context;
+  }
+  if (exceptionPayload) {
+    logRecord.exception = exceptionPayload.exception;
+  }
+  if (normalizedEventName !== undefined) {
+    logRecord.eventName = normalizedEventName;
+  }
   logger.emit(logRecord);
 }

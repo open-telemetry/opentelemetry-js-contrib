@@ -5,6 +5,7 @@
 
 import { LangChainInstrumentation } from '../src';
 import type { LangChainInstrumentationConfig } from '../src';
+import { markAgentGraph } from '../src/internal-workflows';
 import { diag, DiagLogLevel } from '@opentelemetry/api';
 import {
   isWrapped,
@@ -74,18 +75,25 @@ describe('LangChainInstrumentation', () => {
     expect(instance.definitions.map(definition => definition.name)).toEqual([
       '@langchain/core',
       'langchain',
+      '@langchain/langgraph',
     ]);
     expect(instance.definitions[0].files.map(file => file.name)).toEqual([
       normalize('@langchain/core/dist/runnables/base.cjs'),
+      normalize('@langchain/core/dist/runnables/config.cjs'),
       normalize('@langchain/core/dist/runnables/history.cjs'),
       normalize('@langchain/core/dist/runnables/passthrough.cjs'),
       normalize('@langchain/core/dist/language_models/chat_models.cjs'),
       normalize('@langchain/core/dist/language_models/structured_output.cjs'),
+      normalize('@langchain/core/dist/tools/index.cjs'),
+      normalize('@langchain/core/dist/callbacks/manager.cjs'),
       normalize('@langchain/core/dist/runnables/base.js'),
+      normalize('@langchain/core/dist/runnables/config.js'),
       normalize('@langchain/core/dist/runnables/history.js'),
       normalize('@langchain/core/dist/runnables/passthrough.js'),
       normalize('@langchain/core/dist/language_models/chat_models.js'),
       normalize('@langchain/core/dist/language_models/structured_output.js'),
+      normalize('@langchain/core/dist/tools/index.js'),
+      normalize('@langchain/core/dist/callbacks/manager.js'),
     ]);
     const file = instance.definitions[0].files.find(file =>
       file.name.endsWith('base.cjs')
@@ -361,7 +369,67 @@ describe('LangChainInstrumentation', () => {
     }
   }
 
+  it('passes agent calls through while disabled and restores exposed wrappers', () => {
+    const original = (_input: unknown, options: object) => options;
+    const agent = { invoke: original };
+    const pregel = {
+      invoke: original,
+      getState: original,
+      _streamIterator() {},
+      withConfig() {},
+    };
+    const receiver = { graph: pregel };
+    markAgentGraph(receiver);
+
+    function check<K extends string>(
+      fileName: string,
+      module: object,
+      target: Record<K, typeof original>,
+      method: K
+    ) {
+      const instance = new TestInstrumentation({ enabled: false });
+      const file = instance.definitions
+        .flatMap(definition => definition.files)
+        .find(file => file.name === normalize(fileName))!;
+      try {
+        instance.enable();
+        file.moduleExports = module;
+        file.patch(module);
+        const wrapped: typeof original = target[method];
+        expect(wrapped).not.toBe(original);
+        const outer = sinon.spy(wrapped);
+        target[method] = outer;
+        instance.disable();
+
+        const options = {};
+        expect(target[method].call(receiver, 'input', options)).toBe(options);
+        expect(target[method]).toBe(outer);
+        target[method] = wrapped;
+        expect(target[method].call(receiver, 'input', options)).toBe(options);
+        expect(target[method]).toBe(original);
+      } finally {
+        instance.disable();
+      }
+    }
+
+    check(
+      'langchain/dist/agents/ReactAgent.cjs',
+      { ReactAgent: { prototype: agent } },
+      agent,
+      'invoke'
+    );
+    for (const method of ['invoke', 'getState'] as const) {
+      check(
+        '@langchain/langgraph/dist/pregel/index.cjs',
+        { Pregel: { prototype: pregel } },
+        pregel,
+        method
+      );
+    }
+  });
+
   const trackingHooks = [
+    ['config', 'mergeConfigs'],
     ['base', 'pipe'],
     ['base', 'asTool'],
     ['base', 'assign'],
@@ -393,6 +461,7 @@ describe('LangChainInstrumentation', () => {
           return args[0];
         });
         const methods = {
+          mergeConfigs: original,
           pipe: original,
           asTool: original,
           assign: original,
@@ -417,6 +486,7 @@ describe('LangChainInstrumentation', () => {
           BaseChatModel: { prototype },
         };
         const target =
+          fileName === 'config' ||
           fileName === 'structured_output' ||
           fileName === 'withAgentName' ||
           fileName === 'utils'

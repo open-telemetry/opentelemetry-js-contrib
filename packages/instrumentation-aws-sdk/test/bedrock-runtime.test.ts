@@ -16,6 +16,7 @@
  * keeping existing recordings, set NOCK_BACK_MODE to 'record'.
  */
 
+import * as assert from 'assert';
 import { getTestSpans } from '@opentelemetry/contrib-test-utils';
 import { meterProvider, metricExporter } from './load-instrumentation';
 
@@ -659,7 +660,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -718,7 +719,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -746,7 +747,7 @@ describe('Bedrock', () => {
         [ATTR_GEN_AI_REQUEST_TOP_P]: 1,
         [ATTR_GEN_AI_REQUEST_STOP_SEQUENCES]: ['|'],
         [ATTR_GEN_AI_USAGE_INPUT_TOKENS]: 22,
-        [ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]: 1,
+        [ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]: 12,
         [ATTR_GEN_AI_RESPONSE_FINISH_REASONS]: ['max_tokens'],
       });
     });
@@ -771,7 +772,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -821,7 +822,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -871,7 +872,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -918,7 +919,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
