@@ -11,6 +11,7 @@ import { isRecord } from './content';
 const internalWorkflows = new WeakSet<object>();
 const trackingWrappers = new WeakSet<object>();
 const agentPrompts = new WeakSet<object>();
+const agentGraphs = new WeakMap<object, object>();
 
 export function isInternalWorkflow(value: object): boolean {
   return internalWorkflows.has(value);
@@ -42,6 +43,20 @@ export function markWorkflow(value: unknown): void {
   if (isRecord(runnable)) internalWorkflows.add(runnable);
 }
 
+export function markAgentGraph(value: unknown): void {
+  markWorkflow(value);
+  // Newer createAgent returns ReactAgent, with a public SDK graph getter.
+  if (isRecord(value)) {
+    const graph = value.graph;
+    markWorkflow(graph);
+    if (isRecord(graph)) agentGraphs.set(value, graph);
+  }
+}
+
+export function getAgentGraph(agent: object): object | undefined {
+  return agentGraphs.get(agent);
+}
+
 export function markAgentPrompt(value: unknown): void {
   if (isRecord(value)) agentPrompts.add(value);
 }
@@ -65,7 +80,7 @@ export function markStructuredOutput(
   if (includeRaw === true) markWorkflow(ownValue(sequence, 'first'));
 }
 
-function trackingProxy<F extends (...args: never[]) => unknown>(
+export function trackingProxy<F extends (...args: never[]) => unknown>(
   original: F,
   apply: (receiver: unknown, args: unknown[]) => unknown
 ): F {
