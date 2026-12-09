@@ -122,11 +122,22 @@ describe('ioredis', () => {
       };
       const readyHandler = () => {
         const endedSpans = memoryExporter.getFinishedSpans();
+        // Snapshot handshake count for version-independent span assertions.
+        const handshakeSpanCount = endedSpans.length;
         try {
           assert.strictEqual(trace.getSpan(context.active()), span);
-          assert.strictEqual(endedSpans.length, 2);
+          // Handshake commands vary across ioredis versions (e.g. v5 sends
+          // [connect, info], v6.0 adds hello, v6.1+ adds client for
+          // MAINT_NOTIFICATIONS).
+          assert.ok(
+            handshakeSpanCount >= 2,
+            `expected at least 2 handshake spans, got ${handshakeSpanCount}`
+          );
           assert.strictEqual(endedSpans[0].name, 'connect');
-          assert.strictEqual(endedSpans[1].name, 'info');
+          assert.ok(
+            endedSpans.some(s => s.name === 'info'),
+            'expected an info span'
+          );
           testUtils.assertPropagation(endedSpans[0], span);
 
           testUtils.assertSpan(
@@ -137,15 +148,36 @@ describe('ioredis', () => {
             unsetStatus
           );
           span.end();
-          assert.strictEqual(endedSpans.length, 3);
-          assert.strictEqual(endedSpans[2].name, 'test span');
-        } finally {
-          client.quit(() => {
-            assert.strictEqual(endedSpans.length, 4);
-            assert.strictEqual(endedSpans[3].name, 'quit');
-            done();
-          });
+          const endedSpansAfterEnd = memoryExporter.getFinishedSpans();
+          assert.strictEqual(endedSpansAfterEnd.length, handshakeSpanCount + 1);
+
+          assert.strictEqual(
+            endedSpansAfterEnd[endedSpansAfterEnd.length - 1].name,
+            'test span'
+          );
+        } catch (err) {
+          // Close the client and report the error once to avoid double done().
+          client.quit(() => done(err));
+          return;
         }
+        // Only assert post-quit spans if handshake assertions passed.
+        client.quit(() => {
+          try {
+            const endedSpansAfterQuit = memoryExporter.getFinishedSpans();
+            assert.strictEqual(
+              endedSpansAfterQuit.length,
+              handshakeSpanCount + 2
+            );
+
+            assert.strictEqual(
+              endedSpansAfterQuit[endedSpansAfterQuit.length - 1].name,
+              'quit'
+            );
+            done();
+          } catch (err) {
+            done(err);
+          }
+        });
       };
       const errorHandler = (err: Error) => {
         assert.ifError(err);

@@ -5,7 +5,7 @@
 
 This module provides automatic instrumentation for the [`router`](https://github.com/pillarjs/router) module. It allows the user to automatically collect trace data and export them to their backend of choice.
 
-If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](`https://www.npmjs.com/package/@opentelemetry/sdk-node`) for the most seamless instrumentation experience.
+If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](https://www.npmjs.com/package/@opentelemetry/sdk-node) for the most seamless instrumentation experience.
 
 Compatible with OpenTelemetry JS API and SDK `1.0+`.
 
@@ -17,7 +17,7 @@ npm install --save @opentelemetry/instrumentation-router
 
 ### Supported Versions
 
-- [`router`](https://www.npmjs.com/package/router) versions `>=1.0.0 <2`
+- [`router`](https://www.npmjs.com/package/router) versions `>=1.0.0 <3`
 
 ## Usage
 
@@ -58,4 +58,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-router
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-router.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-router.svg

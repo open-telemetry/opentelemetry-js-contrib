@@ -1,0 +1,104 @@
+# Copyright The OpenTelemetry Authors
+# SPDX-License-Identifier: Apache-2.0
+
+runner: genai-conformance
+instrumented_library: openai
+instrumentation_library: '@opentelemetry/instrumentation-openai'
+
+weaver:
+  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@f6929856c11c99f2c39fd66456cecc3251ac5f44[model]
+
+server:
+  run: genai-mock-server --port ${PORT}
+
+env:
+  OPENAI_BASE_URL: ${MOCK_SERVER_URL}/v1
+  OPENAI_API_KEY: test
+  OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: none
+
+scenarios:
+  chat:
+    run: node openai.cjs chat
+    spans:
+      - match:
+          type: gen_ai.client.inference
+          kind: CLIENT
+        expect:
+          count: 1
+          attributes:
+            gen_ai.operation.name: chat
+            gen_ai.provider.name: openai
+            gen_ai.input.messages: {present: false}
+            gen_ai.output.messages: {present: false}
+    metrics:
+      - gen_ai.client.inference.duration
+      - gen_ai.client.inference.operation.input_tokens
+      - gen_ai.client.inference.operation.output_tokens
+      - gen_ai.client.inference.usage.input_tokens
+      - gen_ai.client.inference.usage.output_tokens
+    events: []
+
+  responses_content:
+    run: node openai.cjs responses
+    env:
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+    spans:
+      - match:
+          type: gen_ai.client.inference
+          kind: CLIENT
+        expect:
+          count: 1
+          attributes:
+            gen_ai.operation.name: chat
+            gen_ai.provider.name: openai
+            gen_ai.system_instructions: '[{"type":"text","content":"Keep it short."}]'
+            gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"hello"}]}]'
+            gen_ai.output.messages: {present: true}
+    metrics:
+      - gen_ai.client.inference.duration
+      - gen_ai.client.inference.operation.input_tokens
+      - gen_ai.client.inference.operation.output_tokens
+      - gen_ai.client.inference.usage.input_tokens
+      - gen_ai.client.inference.usage.output_tokens
+      - gen_ai.client.inference.usage.cache_read.input_tokens
+      - gen_ai.client.inference.usage.cache_write.input_tokens
+      - gen_ai.client.inference.usage.reasoning.output_tokens
+    events: []
+
+  embeddings:
+    run: node openai.cjs embeddings
+    spans:
+      - match:
+          type: gen_ai.embeddings.client
+          kind: CLIENT
+        expect:
+          count: 1
+          attributes:
+            gen_ai.operation.name: embeddings
+            gen_ai.provider.name: openai
+            gen_ai.request.model: text-embedding-3-small
+            gen_ai.request.encoding_formats: [float]
+    metrics: &embeddings_metrics
+      - gen_ai.client.embeddings.duration
+      - gen_ai.client.embeddings.operation.input_tokens
+    events: []
+
+  embeddings_implicit_encoding:
+    run: node openai.cjs embeddings-default
+    expected_violations:
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.request.encoding_formats
+          operation: embeddings
+        reason: No encoding was supplied at the instrumented SDK boundary. The SDK chooses its wire encoding internally.
+    spans:
+      - match:
+          type: gen_ai.embeddings.client
+          kind: CLIENT
+        expect:
+          count: 1
+          attributes:
+            gen_ai.provider.name: openai
+            gen_ai.request.encoding_formats: {present: false}
+    metrics: *embeddings_metrics
+    events: []
