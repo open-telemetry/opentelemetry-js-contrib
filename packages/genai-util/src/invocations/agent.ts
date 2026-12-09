@@ -41,6 +41,7 @@ import {
   ATTR_GEN_AI_USAGE_TEXT_OUTPUT_TOKENS,
   GEN_AI_FINISH_REASON_VALUE_ERROR,
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT,
+  GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
 } from '../semconv';
 import type {
   ContentCaptureMode,
@@ -78,7 +79,9 @@ import { BaseInvocation } from './base';
  */
 function getAgentSpanName(operationName: string, agentName?: string): string {
   const name = agentName?.trim();
-  return name ? `${operationName} ${name}` : operationName;
+  if (!name) return operationName;
+  // Keep the SDK workflow name verbatim, as it appears in gen_ai.agent.name.
+  return `${operationName} ${operationName === GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW ? agentName : name}`;
 }
 
 /**

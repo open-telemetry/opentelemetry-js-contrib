@@ -1227,7 +1227,11 @@ describe('LangChain non-streaming workflows', () => {
         expect(create.args.map(args => args[0])).toEqual([
           'gen_ai.invoke_agent.duration',
         ]);
-        expect(getMeter.calledOnce).toBe(true);
+        expect(getMeter.args).toContainEqual([
+          instrumentation.instrumentationName,
+          instrumentation.instrumentationVersion,
+          { schemaUrl: getTestSpans().at(-1)!.instrumentationScope.schemaUrl },
+        ]);
         expect(record.callCount).toBe(3);
       } finally {
         await provider.shutdown();

@@ -161,6 +161,11 @@ describe('LangChain donated graph callbacks', () => {
           !JSON.stringify(span.attributes).includes('not message content')
         );
         const collection = await reader.collect();
+        assert.ok(span.instrumentationScope.schemaUrl);
+        assert.deepEqual(
+          collection.resourceMetrics.scopeMetrics.map(s => s.scope),
+          [span.instrumentationScope]
+        );
         const recorded = collection.resourceMetrics.scopeMetrics.flatMap(
           s => s.metrics
         );

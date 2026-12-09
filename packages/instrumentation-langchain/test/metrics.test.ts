@@ -30,8 +30,8 @@ import * as sinon from 'sinon';
 
 const metricName = 'gen_ai.invoke_agent.duration';
 const boundaries = [
-  0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6, 51.2, 102.4, 204.8, 409.6, 900,
-  1800, 3600, 7200, 14400, 43200, 86400,
+  0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600,
+  43200, 86400,
 ];
 const workflow = () =>
   RunnableSequence.from([
@@ -126,7 +126,7 @@ describe('LangChain workflow duration metrics', () => {
       assert.equal(point.value.max, 1.25);
       assert.deepEqual(
         point.value.buckets.counts,
-        [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
       );
       assert.equal(getTestSpans().length, 1);
       assert.equal(
@@ -426,7 +426,7 @@ describe('LangChain workflow duration metrics', () => {
     assert.ok(
       warn.calledWith(
         sinon.match.string,
-        'LangChain: could not record workflow duration'
+        'Could not record GenAI invocation duration'
       )
     );
     assert.equal(
@@ -486,7 +486,7 @@ describe('LangChain workflow duration metrics', () => {
     assert.ok(
       warn.calledWith(
         sinon.match.string,
-        'LangChain: could not create workflow duration metric'
+        'Could not record GenAI invocation duration'
       )
     );
     assert.equal(

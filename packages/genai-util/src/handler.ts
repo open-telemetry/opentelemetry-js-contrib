@@ -123,24 +123,24 @@ export class TelemetryHandler {
   private _meter: Meter;
   private _diag: DiagLogger;
   private _contentCaptureMode: ContentCaptureMode;
-  private readonly _operationDurationHistogram: Histogram;
-  private readonly _inferenceDurationHistogram: Histogram;
-  private readonly _embeddingsDurationHistogram: Histogram;
-  private readonly _embeddingsInputTokenOperationHistogram: Histogram;
-  private readonly _inputTokenOperationHistogram: Histogram;
-  private readonly _outputTokenOperationHistogram: Histogram;
-  private readonly _inputTokenUsageCounter: Counter;
-  private readonly _outputTokenUsageCounter: Counter;
-  private readonly _cacheReadInputTokenUsageCounter: Counter;
-  private readonly _cacheWriteInputTokenUsageCounter: Counter;
-  private readonly _reasoningOutputTokenUsageCounter: Counter;
-  private readonly _timeToFirstChunkHistogram: Histogram;
-  private readonly _timePerOutputChunkHistogram: Histogram;
-  private readonly _executeToolDurationHistogram: Histogram;
-  private readonly _invokeAgentDurationHistogram: Histogram;
-  private readonly _invokeAgentInferenceCallsHistogram: Histogram;
-  private readonly _invokeAgentToolCallsHistogram: Histogram;
-  private readonly _clientInvokeAgentDurationHistogram: Histogram;
+  private _operationDurationHistogram?: Histogram;
+  private _inferenceDurationHistogram?: Histogram;
+  private _embeddingsDurationHistogram?: Histogram;
+  private _embeddingsInputTokenOperationHistogram?: Histogram;
+  private _inputTokenOperationHistogram?: Histogram;
+  private _outputTokenOperationHistogram?: Histogram;
+  private _inputTokenUsageCounter?: Counter;
+  private _outputTokenUsageCounter?: Counter;
+  private _cacheReadInputTokenUsageCounter?: Counter;
+  private _cacheWriteInputTokenUsageCounter?: Counter;
+  private _reasoningOutputTokenUsageCounter?: Counter;
+  private _timeToFirstChunkHistogram?: Histogram;
+  private _timePerOutputChunkHistogram?: Histogram;
+  private _executeToolDurationHistogram?: Histogram;
+  private _invokeAgentDurationHistogram?: Histogram;
+  private _invokeAgentInferenceCallsHistogram?: Histogram;
+  private _invokeAgentToolCallsHistogram?: Histogram;
+  private _clientInvokeAgentDurationHistogram?: Histogram;
 
   constructor(options: TelemetryHandlerOptions) {
     const { instrumentationName, instrumentationVersion } = options;
@@ -170,49 +170,6 @@ export class TelemetryHandler {
         options.config?.captureMessageContent
       );
     }
-
-    this._operationDurationHistogram = createDurationHistogram(this._meter);
-    this._inferenceDurationHistogram = createInferenceDurationHistogram(
-      this._meter
-    );
-    this._embeddingsDurationHistogram = createEmbeddingsDurationHistogram(
-      this._meter
-    );
-    this._embeddingsInputTokenOperationHistogram =
-      createEmbeddingsInputTokenOperationHistogram(this._meter);
-    this._inputTokenOperationHistogram = createInputTokenOperationHistogram(
-      this._meter
-    );
-    this._outputTokenOperationHistogram = createOutputTokenOperationHistogram(
-      this._meter
-    );
-    this._inputTokenUsageCounter = createInputTokenUsageCounter(this._meter);
-    this._outputTokenUsageCounter = createOutputTokenUsageCounter(this._meter);
-    this._cacheReadInputTokenUsageCounter =
-      createCacheReadInputTokenUsageCounter(this._meter);
-    this._cacheWriteInputTokenUsageCounter =
-      createCacheWriteInputTokenUsageCounter(this._meter);
-    this._reasoningOutputTokenUsageCounter =
-      createReasoningOutputTokenUsageCounter(this._meter);
-    this._timeToFirstChunkHistogram = createTimeToFirstChunkHistogram(
-      this._meter
-    );
-    this._timePerOutputChunkHistogram = createTimePerOutputChunkHistogram(
-      this._meter
-    );
-    this._executeToolDurationHistogram = createExecuteToolDurationHistogram(
-      this._meter
-    );
-    this._invokeAgentDurationHistogram = createInvokeAgentDurationHistogram(
-      this._meter
-    );
-    this._invokeAgentInferenceCallsHistogram =
-      createInvokeAgentInferenceCallsHistogram(this._meter);
-    this._invokeAgentToolCallsHistogram = createInvokeAgentToolCallsHistogram(
-      this._meter
-    );
-    this._clientInvokeAgentDurationHistogram =
-      createClientInvokeAgentDurationHistogram(this._meter);
   }
 
   /**
@@ -337,11 +294,9 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._operationDurationHistogram.record(
-      durationSeconds,
-      attributes,
-      context
-    );
+    (this._operationDurationHistogram ??= createDurationHistogram(
+      this._meter
+    )).record(durationSeconds, attributes, context);
   }
 
   /**
@@ -357,11 +312,9 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._inferenceDurationHistogram.record(
-      durationSeconds,
-      attributes,
-      context
-    );
+    (this._inferenceDurationHistogram ??= createInferenceDurationHistogram(
+      this._meter
+    )).record(durationSeconds, attributes, context);
   }
 
   /**
@@ -377,11 +330,9 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._embeddingsDurationHistogram.record(
-      durationSeconds,
-      attributes,
-      context
-    );
+    (this._embeddingsDurationHistogram ??= createEmbeddingsDurationHistogram(
+      this._meter
+    )).record(durationSeconds, attributes, context);
   }
 
   /**
@@ -403,7 +354,8 @@ export class TelemetryHandler {
   ): void {
     const tokens = inputTokens ?? 0;
     if (tokens >= 0) {
-      this._embeddingsInputTokenOperationHistogram.record(
+      (this._embeddingsInputTokenOperationHistogram ??=
+        createEmbeddingsInputTokenOperationHistogram(this._meter)).record(
         tokens,
         attributes,
         context
@@ -442,7 +394,8 @@ export class TelemetryHandler {
     // Record operation-level input tokens on histogram, defaulting missing counts to 0.
     const inputTokens = usage?.inputTokenCount ?? 0;
     if (inputTokens >= 0) {
-      this._inputTokenOperationHistogram.record(
+      (this._inputTokenOperationHistogram ??=
+        createInputTokenOperationHistogram(this._meter)).record(
         inputTokens,
         attributes,
         context
@@ -452,7 +405,8 @@ export class TelemetryHandler {
     // Record operation-level output tokens on histogram, defaulting missing counts to 0.
     const outputTokens = usage?.outputTokenCount ?? 0;
     if (outputTokens >= 0) {
-      this._outputTokenOperationHistogram.record(
+      (this._outputTokenOperationHistogram ??=
+        createOutputTokenOperationHistogram(this._meter)).record(
         outputTokens,
         attributes,
         context
@@ -465,25 +419,31 @@ export class TelemetryHandler {
     const modalityUsage = effectiveUsage?.tokenUsageByModality;
 
     this.recordTokenUsageCounter(
-      this._inputTokenUsageCounter,
+      (this._inputTokenUsageCounter ??= createInputTokenUsageCounter(
+        this._meter
+      )),
       modalityUsage?.inputTokens,
       attributes,
       context
     );
     this.recordTokenUsageCounter(
-      this._outputTokenUsageCounter,
+      (this._outputTokenUsageCounter ??= createOutputTokenUsageCounter(
+        this._meter
+      )),
       modalityUsage?.outputTokens,
       attributes,
       context
     );
     this.recordTokenUsageCounter(
-      this._cacheReadInputTokenUsageCounter,
+      (this._cacheReadInputTokenUsageCounter ??=
+        createCacheReadInputTokenUsageCounter(this._meter)),
       modalityUsage?.cacheReadTokens,
       attributes,
       context
     );
     this.recordTokenUsageCounter(
-      this._cacheWriteInputTokenUsageCounter,
+      (this._cacheWriteInputTokenUsageCounter ??=
+        createCacheWriteInputTokenUsageCounter(this._meter)),
       modalityUsage?.cacheWriteTokens,
       attributes,
       context
@@ -510,11 +470,9 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._timeToFirstChunkHistogram.record(
-      durationSeconds,
-      attributes,
-      context
-    );
+    (this._timeToFirstChunkHistogram ??= createTimeToFirstChunkHistogram(
+      this._meter
+    )).record(durationSeconds, attributes, context);
   }
 
   /**
@@ -534,11 +492,9 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._timePerOutputChunkHistogram.record(
-      durationSeconds,
-      attributes,
-      context
-    );
+    (this._timePerOutputChunkHistogram ??= createTimePerOutputChunkHistogram(
+      this._meter
+    )).record(durationSeconds, attributes, context);
   }
 
   /**
@@ -556,11 +512,9 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._executeToolDurationHistogram.record(
-      durationSeconds,
-      attributes,
-      context
-    );
+    (this._executeToolDurationHistogram ??= createExecuteToolDurationHistogram(
+      this._meter
+    )).record(durationSeconds, attributes, context);
   }
 
   /**
@@ -576,11 +530,16 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._invokeAgentDurationHistogram.record(
-      durationSeconds,
-      attributes,
-      context
-    );
+    try {
+      (this._invokeAgentDurationHistogram ??=
+        createInvokeAgentDurationHistogram(this._meter)).record(
+        durationSeconds,
+        attributes,
+        context
+      );
+    } catch {
+      this._diag.warn('Could not record GenAI invocation duration');
+    }
   }
 
   /**
@@ -596,7 +555,12 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._invokeAgentInferenceCallsHistogram.record(count, attributes, context);
+    (this._invokeAgentInferenceCallsHistogram ??=
+      createInvokeAgentInferenceCallsHistogram(this._meter)).record(
+      count,
+      attributes,
+      context
+    );
   }
 
   /**
@@ -612,7 +576,12 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._invokeAgentToolCallsHistogram.record(count, attributes, context);
+    (this._invokeAgentToolCallsHistogram ??=
+      createInvokeAgentToolCallsHistogram(this._meter)).record(
+      count,
+      attributes,
+      context
+    );
   }
 
   /**
@@ -628,7 +597,8 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    this._clientInvokeAgentDurationHistogram.record(
+    (this._clientInvokeAgentDurationHistogram ??=
+      createClientInvokeAgentDurationHistogram(this._meter)).record(
       durationSeconds,
       attributes,
       context
@@ -679,7 +649,12 @@ export class TelemetryHandler {
     context?: Context
   ): void {
     if (isPositiveTokenCount(count)) {
-      this._reasoningOutputTokenUsageCounter.add(count, attributes, context);
+      (this._reasoningOutputTokenUsageCounter ??=
+        createReasoningOutputTokenUsageCounter(this._meter)).add(
+        count,
+        attributes,
+        context
+      );
     }
   }
 }
