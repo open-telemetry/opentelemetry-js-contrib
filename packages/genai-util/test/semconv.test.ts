@@ -56,6 +56,9 @@ import {
   GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN,
   GEN_AI_SCHEMA_URL,
   METRIC_GEN_AI_CLIENT_OPERATION_DURATION,
+  METRIC_GEN_AI_CLIENT_INFERENCE_DURATION,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INVOKE_AGENT_DURATION,
   METRIC_GEN_AI_INVOKE_AGENT_DURATION,
   METRIC_GEN_AI_INVOKE_AGENT_INFERENCE_CALLS,
@@ -67,8 +70,8 @@ import {
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
-  METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK,
-  METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK,
+  METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK,
+  METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK,
   EVENT_GEN_AI_CLIENT_INFERENCE_OPERATION_DETAILS,
   EVENT_GEN_AI_CLIENT_OPERATION_EXCEPTION,
   EVENT_GEN_AI_INVOKE_AGENT_EXCEPTION,
@@ -79,7 +82,7 @@ describe('GenAI Semantic Conventions', () => {
   it('should define expected schema URL', () => {
     assert.strictEqual(
       GEN_AI_SCHEMA_URL,
-      'https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev'
+      'https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev'
     );
   });
 
@@ -222,6 +225,18 @@ describe('GenAI Semantic Conventions', () => {
       'gen_ai.client.operation.duration'
     );
     assert.strictEqual(
+      METRIC_GEN_AI_CLIENT_INFERENCE_DURATION,
+      'gen_ai.client.inference.duration'
+    );
+    assert.strictEqual(
+      METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+      'gen_ai.client.embeddings.duration'
+    );
+    assert.strictEqual(
+      METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
+      'gen_ai.client.embeddings.operation.input_tokens'
+    );
+    assert.strictEqual(
       METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS,
       'gen_ai.client.inference.operation.input_tokens'
     );
@@ -250,12 +265,12 @@ describe('GenAI Semantic Conventions', () => {
       'gen_ai.client.inference.usage.reasoning.output_tokens'
     );
     assert.strictEqual(
-      METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK,
-      'gen_ai.client.operation.time_to_first_chunk'
+      METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK,
+      'gen_ai.client.inference.time_to_first_chunk'
     );
     assert.strictEqual(
-      METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK,
-      'gen_ai.client.operation.time_per_output_chunk'
+      METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK,
+      'gen_ai.client.inference.time_per_output_chunk'
     );
     assert.strictEqual(
       EVENT_GEN_AI_CLIENT_INFERENCE_OPERATION_DETAILS,

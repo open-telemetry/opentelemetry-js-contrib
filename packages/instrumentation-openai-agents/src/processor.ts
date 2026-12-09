@@ -50,9 +50,11 @@ interface TraceRecord extends SpanRecord {
   trace: OpenAIAgentsTrace;
   /** Set once the OTel span has been ended, so it is never ended twice. */
   ended?: boolean;
+  /** Set for the run's first trace until its Runner.run promise settles. */
+  pendingRun?: boolean;
   /** Set while a streamed run owned by this trace has not settled yet. */
   pendingStream?: boolean;
-  /** Recorded when the SDK ends the trace before its stream settles. */
+  /** Recorded when the SDK ends the trace before its run or stream settles. */
   endRequested?: boolean;
   pendingEndTime?: TimeInput;
 }
@@ -113,6 +115,7 @@ export class OpenAIAgentsTracingProcessor
         errorTarget: span,
         trace,
         runToken,
+        pendingRun: !!runToken && !this._traceRecordsByRun.has(runToken),
       };
       this._traceRecords.set(trace, record);
       this._traceRecordsById.set(trace.traceId, record);
@@ -247,8 +250,24 @@ export class OpenAIAgentsTracingProcessor
         return;
       }
       for (const record of [...stack].reverse()) {
+        record.pendingRun = false;
         this._recordRunError(record, error, 'OpenAI Agents run failed');
         this._endTrace(record);
+      }
+    });
+  }
+
+  onRunEnd(runToken: object): void {
+    this._safely('completing run trace', () => {
+      const stack = this._traceRecordsByRun.get(runToken);
+      if (!stack) {
+        return;
+      }
+      for (const record of [...stack].reverse()) {
+        record.pendingRun = false;
+        if (record.endRequested) {
+          this._endTrace(record, record.pendingEndTime);
+        }
       }
     });
   }
@@ -419,6 +438,13 @@ export class OpenAIAgentsTracingProcessor
 
   private _endTrace(record: TraceRecord, endTime?: TimeInput): void {
     if (record.ended) {
+      return;
+    }
+    if (record.pendingRun) {
+      // SDK 0.23+ can end its trace before Runner.run rejects. Wait for the
+      // owning run's boundary so the rejection can still mark this span.
+      record.endRequested = true;
+      record.pendingEndTime = endTime;
       return;
     }
     this._traceRecords.delete(record.trace);

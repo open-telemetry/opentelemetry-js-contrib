@@ -328,19 +328,20 @@ export class InferenceInvocation extends BaseInvocation {
     durationSec: number,
     errorType?: string
   ): void {
+    const metricAttrs = this._getMetricAttributes(errorType);
+
     // The invocation context is passed explicitly: metrics are recorded while the
     // invocation's context may no longer be active, and exemplars must still point
     // at the invocation span.
-    this._handler.recordOperationDuration(
+    this._handler.recordInferenceDuration(
       durationSec,
-      this._getMetricAttributes(errorType),
+      metricAttrs,
       this._context
     );
 
-    // Token metrics do not define `error.type`, even for failed operations.
     this._handler.recordInferenceTokenUsage(
       this._usage,
-      this._getMetricAttributes(),
+      metricAttrs,
       this._context
     );
   }
