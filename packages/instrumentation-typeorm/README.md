@@ -5,7 +5,7 @@
 
 This module provides automatic instrumentation for the [`typeorm`](https://www.npmjs.com/package/typeorm) package, which may be loaded using the [`@opentelemetry/instrumentation`](https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation) package.
 
-If total installation size is not constrained, it is recommended to use [@opentelemetry/sdk-node](`https://www.npmjs.com/package/@opentelemetry/sdk-node`) for the most seamless instrumentation experience.
+If total installation size is not constrained, it is recommended to use [@opentelemetry/sdk-node](https://www.npmjs.com/package/@opentelemetry/sdk-node) for the most seamless instrumentation experience.
 
 Compatible with OpenTelemetry JS API `^1.3.0` and SDK `2.0+`.
 
@@ -17,7 +17,7 @@ npm install --save @opentelemetry/instrumentation-typeorm
 
 ## Supported versions
 
-- [`typeorm`](https://www.npmjs.com/package/typeorm) versions `>=0.3.0 <1`
+- [`typeorm`](https://www.npmjs.com/package/typeorm) versions `>=0.3.0 <2`
 
 ## Usage
 
@@ -78,4 +78,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-typeorm
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-typeorm.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-typeorm.svg

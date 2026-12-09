@@ -5,7 +5,7 @@
 
 This module provides automatic instrumentation of the [`bunyan`](https://www.npmjs.com/package/bunyan) module to inject trace-context into Bunyan log records (log correlation) and to send Bunyan logging to the OpenTelemetry Logging SDK (log sending).
 
-If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](`https://www.npmjs.com/package/@opentelemetry/sdk-node`) for the most seamless instrumentation experience.
+If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](https://www.npmjs.com/package/@opentelemetry/sdk-node) for the most seamless instrumentation experience.
 
 Compatible with OpenTelemetry JS API and SDK `1.0+`.
 
@@ -30,7 +30,7 @@ const { BunyanInstrumentation } = require('@opentelemetry/instrumentation-bunyan
 
 const sdk = new NodeSDK({
   spanProcessors: [
-    new SimpleSpanProcessor(new ConsoleSpanExporter()),
+    new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() }),
   ],
   logRecordProcessors: [
     new SimpleLogRecordProcessor({ exporter: new ConsoleLogRecordExporter() }),
@@ -117,8 +117,8 @@ const { OpenTelemetryBunyanStream } = require('@opentelemetry/instrumentation-bu
 const bunyan = require('bunyan');
 
 // You must register an OpenTelemetry LoggerProvider, otherwise log records will
-// be sent to a no-op implementation. "examples/telemetry.js" shows one way
-// to configure one.
+// be sent to a no-op implementation. "examples/bunyan/telemetry.js" shows one
+// way to configure one.
 // ...
 
 const logger = bunyan.createLogger({
@@ -151,4 +151,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-bunyan
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-bunyan.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-bunyan.svg
