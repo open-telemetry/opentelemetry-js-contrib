@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { errorMonitor } from 'events';
 import * as api from '@opentelemetry/api';
 import {
   InstrumentationBase,
@@ -214,10 +215,11 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
         // Without a callback, a query emits `result` for each row it returns, and `end` once it
         // has returned them all, which may be none. The response hook gets the first result.
         // The span ends before the app's own handlers run, including those a pool attached
-        // before handing the query to this connection.
+        // before handing the query to this connection. Errors are observed with `errorMonitor`,
+        // so mysql2 handles an error nothing else listens for as it would without tracing.
         let firstResult: unknown;
         streamableQuery
-          .prependOnceListener('error', err => {
+          .once(errorMonitor, err => {
             endSpan(err);
           })
           .once('result', results => {

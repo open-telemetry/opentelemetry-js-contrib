@@ -455,6 +455,34 @@ describe('mysql2', () => {
         });
       });
 
+      it('should leave an error nothing listens for to mysql2, which reports it on the connection', done => {
+        const span = provider.getTracer('default').startSpan('test span');
+        context.with(trace.setSpan(context.active(), span), () => {
+          const sql = 'SELECT ? as solution FROM missing_table';
+          const ownConnection = createConnection({
+            port,
+            user,
+            host,
+            password,
+            database,
+          });
+
+          ownConnection.on('error', err => {
+            try {
+              const spans = memoryExporter.getFinishedSpans();
+              assert.strictEqual(spans.length, 1);
+              assertSpan(spans[0], sql, [1], err.message);
+              done();
+            } catch (e) {
+              done(e);
+            } finally {
+              ownConnection.destroy();
+            }
+          });
+          ownConnection.query(sql, [1]);
+        });
+      });
+
       it('should not add comment by default', done => {
         const span = provider.getTracer('default').startSpan('test span');
         context.with(trace.setSpan(context.active(), span), () => {
