@@ -54,8 +54,11 @@ interface ConnectionWithHandshake {
  *
  * @param connection mysql2 Connection instance
  */
-export function getDbSystemName(connection?: ConnectionWithHandshake): string {
-  const serverVersion = connection?._handshakePacket?.serverVersion;
+export function getDbSystemName(
+  connection?: mysqlTypes.Connection | ConnectionWithHandshake
+): string {
+  const handshakeConnection = connection as ConnectionWithHandshake | undefined;
+  const serverVersion = handshakeConnection?._handshakePacket?.serverVersion;
   if (typeof serverVersion === 'string' && /mariadb/i.test(serverVersion)) {
     return DB_SYSTEM_NAME_VALUE_MARIADB;
   }

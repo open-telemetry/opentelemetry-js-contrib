@@ -1675,6 +1675,7 @@ describe('db.system.name detection', () => {
     spanProcessors: [new SimpleSpanProcessor({ exporter: memoryExporter })],
   });
   let contextManager: AsyncLocalStorageContextManager;
+  let createConnection: typeof mysql2Lib.createConnection;
 
   beforeEach(() => {
     instrumentation.disable();
@@ -1683,6 +1684,8 @@ describe('db.system.name detection', () => {
     context.setGlobalContextManager(contextManager);
     instrumentation.setTracerProvider(provider);
     instrumentation.enable();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    createConnection = require('mysql2').createConnection;
   });
 
   afterEach(() => {
