@@ -4,6 +4,7 @@
  */
 
 import * as semver from 'semver';
+import { Duplex, PassThrough } from 'stream';
 import { context, trace, SpanStatusCode } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import * as testUtils from '@opentelemetry/contrib-test-utils';
@@ -29,6 +30,7 @@ instrumentation.enable();
 instrumentation.disable();
 
 import type { Connection, Pool, PoolCluster, RowDataPacket } from 'mysql2';
+import * as mysql2Lib from 'mysql2';
 import {
   createConnection,
   createPool,
@@ -1578,3 +1580,268 @@ function isPoolClusterEndIgnoreCallback() {
   // https://github.com/sidorares/node-mysql2/commit/1481015626e506754adc4308e5508356a3a03aa0
   return semver.lt(LIB_VERSION, '2.2.0');
 }
+
+function createDuplexPair(): [Duplex, Duplex] {
+  const aToB = new PassThrough();
+  const bToA = new PassThrough();
+
+  const makeSide = (readable: PassThrough, writable: PassThrough): Duplex => {
+    const duplex = new Duplex({
+      write(chunk, encoding, callback) {
+        if (!writable.write(chunk, encoding)) {
+          writable.once('drain', callback);
+        } else {
+          callback();
+        }
+      },
+      final(callback) {
+        writable.end(callback);
+      },
+      read() {},
+    });
+
+    readable.on('data', chunk => {
+      if (!duplex.push(chunk)) {
+        readable.pause();
+      }
+    });
+    readable.on('end', () => {
+      duplex.push(null);
+    });
+    return duplex;
+  };
+
+  return [makeSide(bToA, aToB), makeSide(aToB, bToA)];
+}
+
+interface MockServerConnection {
+  sequenceId: number;
+  serverHandshake: (args: Record<string, unknown>) => void;
+  writeColumns: (columns: Record<string, unknown>[]) => void;
+  writeTextRow: (row: unknown[]) => void;
+  writeEof: () => void;
+  writeOk: (args?: Record<string, unknown>) => void;
+  writeError: (args: Record<string, unknown>) => void;
+  on: (event: string, listener: (...args: unknown[]) => void) => void;
+}
+
+function createMockServerStream(
+  onQuery: (sql: string, serverConnection: MockServerConnection) => void
+): Duplex {
+  const [clientStream, serverStream] = createDuplexPair();
+  const mysql2Internals = mysql2Lib as unknown as {
+    Connection: new (opts: { config: unknown }) => MockServerConnection;
+    ConnectionConfig: new (opts: Record<string, unknown>) => unknown;
+  };
+
+  const serverConfig = new mysql2Internals.ConnectionConfig({
+    stream: serverStream,
+    isServer: true,
+  });
+  const serverConnection = new mysql2Internals.Connection({
+    config: serverConfig,
+  });
+  serverConnection.on('query', packet => {
+    serverConnection.sequenceId = 1;
+    onQuery(String(packet), serverConnection);
+  });
+  serverConnection.on('stmt_prepare', () => {
+    serverConnection.sequenceId = 1;
+    serverConnection.writeError({
+      code: 1105,
+      message: 'Mock prepare',
+    });
+  });
+  serverConnection.serverHandshake({
+    protocolVersion: 10,
+    serverVersion: '8.0.36',
+    connectionId: 1,
+    statusFlags: 2,
+    characterSet: 33,
+    capabilityFlags: 0xffffff,
+  });
+
+  return clientStream;
+}
+
+const mockIdColumn = {
+  catalog: 'def',
+  schema: 'test_db',
+  table: 't',
+  orgTable: 't',
+  name: 'id',
+  orgName: 'id',
+  characterSet: 33,
+  columnLength: 11,
+  columnType: 3,
+  flags: 0,
+  decimals: 0,
+};
+
+describe('event-emitter and streaming queries without callbacks', () => {
+  const memoryExporter = new InMemorySpanExporter();
+  const provider = new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter: memoryExporter })],
+  });
+  let contextManager: AsyncLocalStorageContextManager;
+
+  beforeEach(() => {
+    instrumentation.disable();
+    memoryExporter.reset();
+    contextManager = new AsyncLocalStorageContextManager().enable();
+    context.setGlobalContextManager(contextManager);
+    instrumentation.setTracerProvider(provider);
+    instrumentation.enable();
+  });
+
+  afterEach(() => {
+    instrumentation.disable();
+    contextManager.disable();
+    context.disable();
+  });
+
+  it('ends span on end (not first result) for connection.query(sql, values)', done => {
+    const clientStream = createMockServerStream((_sql, srv) => {
+      srv.writeColumns([mockIdColumn]);
+      srv.writeTextRow(['1']);
+      srv.writeTextRow(['2']);
+      srv.writeEof();
+    });
+    const connection = createConnection({ stream: () => clientStream });
+
+    connection.connect(connectErr => {
+      assert.ifError(connectErr);
+      const seenRows: number[] = [];
+      const query = connection.query('SELECT id FROM t WHERE id >= ?', [1]);
+      query.on('result', (row: { id: number }) => {
+        seenRows.push(row.id);
+        assert.strictEqual(memoryExporter.getFinishedSpans().length, 0);
+      });
+      query.on('error', done);
+      query.on('end', () => {
+        assert.deepStrictEqual(seenRows, [1, 2]);
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 1);
+        assert.strictEqual(
+          spans[0].attributes[ATTR_DB_QUERY_TEXT],
+          'SELECT id FROM t WHERE id >= 1'
+        );
+        connection.end(() => done());
+      });
+    });
+  });
+
+  it('ends span for 1-arg connection.query returning 0 rows', done => {
+    const clientStream = createMockServerStream((_sql, srv) => {
+      srv.writeColumns([mockIdColumn]);
+      srv.writeEof();
+    });
+    const connection = createConnection({ stream: () => clientStream });
+
+    connection.connect(connectErr => {
+      assert.ifError(connectErr);
+      let resultCount = 0;
+      const query = connection.query('SELECT id FROM t WHERE 1 = 0');
+      query.on('result', () => {
+        resultCount++;
+      });
+      query.on('error', done);
+      query.on('end', () => {
+        assert.strictEqual(resultCount, 0);
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 1);
+        assert.strictEqual(
+          spans[0].attributes[ATTR_DB_QUERY_TEXT],
+          'SELECT id FROM t WHERE 1 = 0'
+        );
+        connection.end(() => done());
+      });
+    });
+  });
+
+  it('ends span on end for connection.query(options, values).stream()', done => {
+    const clientStream = createMockServerStream((_sql, srv) => {
+      srv.writeColumns([mockIdColumn]);
+      srv.writeTextRow(['10']);
+      srv.writeTextRow(['20']);
+      srv.writeEof();
+    });
+    const connection = createConnection({ stream: () => clientStream });
+
+    connection.connect(connectErr => {
+      assert.ifError(connectErr);
+      const streamed: number[] = [];
+      const stream = connection
+        .query({ sql: 'SELECT id FROM t WHERE id > ?' }, [5])
+        .stream();
+      stream.on('data', (row: { id: number }) => {
+        streamed.push(row.id);
+      });
+      stream.on('error', done);
+      stream.on('end', () => {
+        assert.deepStrictEqual(streamed, [10, 20]);
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 1);
+        assert.strictEqual(
+          spans[0].attributes[ATTR_DB_QUERY_TEXT],
+          'SELECT id FROM t WHERE id > 5'
+        );
+        connection.end(() => done());
+      });
+    });
+  });
+
+  it('ends span with ERROR status when 2-arg query without callback emits error', done => {
+    const clientStream = createMockServerStream((_sql, srv) => {
+      srv.writeError({ code: 1054, message: "Unknown column 'bad'" });
+    });
+    const connection = createConnection({ stream: () => clientStream });
+
+    connection.connect(connectErr => {
+      assert.ifError(connectErr);
+      let queryErr: Error | undefined;
+      const query = connection.query('SELECT bad FROM t WHERE id = ?', [1]);
+      query.on('error', err => {
+        queryErr = err;
+      });
+      query.on('end', () => {
+        assert.ok(queryErr);
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 1);
+        assert.strictEqual(spans[0].status.code, SpanStatusCode.ERROR);
+        assert.ok(spans[0].status.message?.includes("Unknown column 'bad'"));
+        connection.end(() => done());
+      });
+    });
+  });
+
+  it('ends span for 3-arg query with undefined callback and 2-arg execute without callback', done => {
+    const clientStream = createMockServerStream((_sql, srv) => {
+      srv.writeOk({ affectedRows: 1 });
+    });
+    const connection = createConnection({ stream: () => clientStream });
+
+    connection.connect(connectErr => {
+      assert.ifError(connectErr);
+      const query = connection.query(
+        'DELETE FROM t WHERE id = ?',
+        [1],
+        undefined
+      );
+      query.on('error', done);
+      query.on('end', () => {
+        const execCmd = connection.execute('SELECT ? FROM t', [1]);
+        execCmd.on('error', err => {
+          assert.ok(err.message.includes('Mock prepare'));
+        });
+        execCmd.once('end', () => {
+          const spans = memoryExporter.getFinishedSpans();
+          assert.strictEqual(spans.length, 2);
+          assert.strictEqual(spans[0].status.code, SpanStatusCode.UNSET);
+          assert.strictEqual(spans[1].status.code, SpanStatusCode.ERROR);
+          connection.end(() => done());
+        });
+      });
+    });
+  });
+});

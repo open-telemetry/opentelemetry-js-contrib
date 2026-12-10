@@ -181,39 +181,23 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
           span.end();
         });
 
-        if (arguments.length === 1) {
-          if (typeof (query as any).onResult === 'function') {
-            thisPlugin._wrap(
-              query as any,
-              'onResult',
-              thisPlugin._patchCallbackQuery(endSpan)
-            );
-          }
-
-          const streamableQuery: mysqlTypes.Query = originalQuery.apply(
-            this,
-            arguments
+        let hasCallback = false;
+        if (typeof (query as any)?.onResult === 'function') {
+          hasCallback = true;
+          thisPlugin._wrap(
+            query as any,
+            'onResult',
+            thisPlugin._patchCallbackQuery(endSpan)
           );
-
-          // `end` in mysql behaves similarly to `result` in mysql2.
-          streamableQuery
-            .once('error', err => {
-              endSpan(err);
-            })
-            .once('result', results => {
-              endSpan(undefined, results);
-            });
-
-          return streamableQuery;
-        }
-
-        if (typeof arguments[1] === 'function') {
+        } else if (typeof arguments[1] === 'function') {
+          hasCallback = true;
           thisPlugin._wrap(
             arguments,
             1,
             thisPlugin._patchCallbackQuery(endSpan)
           );
         } else if (typeof arguments[2] === 'function') {
+          hasCallback = true;
           thisPlugin._wrap(
             arguments,
             2,
@@ -221,7 +205,29 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
           );
         }
 
-        return originalQuery.apply(this, arguments);
+        let streamableQuery: mysqlTypes.Query;
+        try {
+          streamableQuery = originalQuery.apply(this, arguments);
+        } catch (err) {
+          endSpan(err);
+          throw err;
+        }
+
+        if (
+          !hasCallback &&
+          streamableQuery &&
+          typeof streamableQuery.once === 'function'
+        ) {
+          streamableQuery
+            .once('error', err => {
+              endSpan(err);
+            })
+            .once('end', () => {
+              endSpan();
+            });
+        }
+
+        return streamableQuery;
       };
     };
   }
