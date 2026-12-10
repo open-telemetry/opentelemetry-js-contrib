@@ -28,8 +28,8 @@ import {
   GEN_AI_FINISH_REASON_VALUE_STOP,
   GEN_AI_OPERATION_NAME_VALUE_CHAT,
   METRIC_GEN_AI_CLIENT_INVOKE_AGENT_DURATION,
-  METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK,
-  METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK,
+  METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK,
+  METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK,
   METRIC_GEN_AI_INVOKE_AGENT_DURATION,
   METRIC_GEN_AI_INVOKE_AGENT_INFERENCE_CALLS,
   METRIC_GEN_AI_INVOKE_AGENT_TOOL_CALLS,
@@ -445,7 +445,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
     const ttftMetric = metrics.find(
       m =>
-        m.descriptor.name === METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK
+        m.descriptor.name === METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK
     );
     assert.ok(ttftMetric, 'time_to_first_chunk metric should be recorded');
     const ttftPoint = ttftMetric.dataPoints[0];
@@ -466,7 +466,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     const tpocMetric = metrics.find(
       m =>
         m.descriptor.name ===
-        METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK
+        METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK
     );
     assert.ok(tpocMetric, 'time_per_output_chunk metric should be recorded');
     const tpocPoint = tpocMetric.dataPoints[0];
@@ -537,7 +537,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
       metrics.find(
         m =>
           m.descriptor.name ===
-          METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK
+          METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK
       ),
       undefined
     );
@@ -545,7 +545,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
       metrics.find(
         m =>
           m.descriptor.name ===
-          METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK
+          METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK
       ),
       undefined
     );
@@ -1047,12 +1047,12 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
     const ttfcMetric = metrics.find(
       m =>
-        m.descriptor.name === METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK
+        m.descriptor.name === METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK
     );
     const tpocMetric = metrics.find(
       m =>
         m.descriptor.name ===
-        METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK
+        METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK
     );
     assert.ok(ttfcMetric);
     assert.strictEqual(
@@ -1254,7 +1254,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
         metrics.find(
           m =>
             m.descriptor.name ===
-            METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK
+            METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK
         ),
         undefined
       );
@@ -1262,7 +1262,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
         metrics.find(
           m =>
             m.descriptor.name ===
-            METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK
+            METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK
         ),
         undefined
       );
@@ -1349,7 +1349,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
       metrics.find(
         m =>
           m.descriptor.name ===
-          METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK
+          METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK
       ),
       undefined
     );
@@ -1357,7 +1357,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
       metrics.find(
         m =>
           m.descriptor.name ===
-          METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK
+          METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK
       ),
       undefined
     );

@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/contrib-test-utils",
-  "version": "0.72.0",
+  "version": "0.73.1",
   "description": "Test utilities for opentelemetry components",
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.cts",
@@ -58,10 +58,10 @@
   "dependencies": {
     "@opentelemetry/context-async-hooks": "^3.0.0",
     "@opentelemetry/core": "^3.0.0",
-    "@opentelemetry/instrumentation": "^0.301.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
     "@opentelemetry/resources": "^3.0.0",
     "@opentelemetry/sdk-metrics": "^3.0.0",
-    "@opentelemetry/sdk-node": "^0.301.0",
+    "@opentelemetry/sdk-node": "^0.302.0",
     "@opentelemetry/sdk-trace": "^3.0.0",
     "@opentelemetry/semantic-conventions": "^1.37.0"
   }

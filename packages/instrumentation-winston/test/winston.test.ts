@@ -905,7 +905,7 @@ describe('WinstonInstrumentation', () => {
       }
     });
 
-    it('custom levels extending npm with fatal/trace does not trigger otel levels shortcut', () => {
+    it('custom levels do not accidentally trigger otel levels shortcut', () => {
       if (!isWinston2) {
         instrumentation.setConfig({
           disableLogSending: false,
