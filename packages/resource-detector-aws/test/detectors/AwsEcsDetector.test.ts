@@ -403,6 +403,8 @@ describe('AwsEcsResourceDetector', () => {
                 'arn:aws-us-gov:ecs:us-gov-west-1:111122223333:task/default/158d1c8083dd49d6b527399fd6414f5c',
               taskFamily: 'curltest',
               taskRevision: '26',
+              dockerId:
+                'ea32192c8553fbff06c9340478a2ff089b2bb5646fb718b4ee206641c9086d66',
               logGroupNames: ['/ecs/metadata'],
               logGroupArns: [
                 'arn:aws-us-gov:logs:us-gov-west-1:111122223333:log-group:/ecs/metadata',
