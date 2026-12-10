@@ -32,8 +32,8 @@ const { LangChainInstrumentation } = require('@opentelemetry/instrumentation-lan
 const sdk = new NodeSDK({
   instrumentations: [
     new LangChainInstrumentation({
-      // Configuration options
-      captureContent: 'no_content', // Use 'span_only' to capture prompt/completion content
+      // Optional: set captureContent to 'span_only' or 'no_content' to override
+      // OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT for this instrumentation.
     }),
   ],
 });
@@ -287,21 +287,20 @@ telemetry, or native Web Stream reader/pipe interception is added.
 
 | Option                  | Type      | Default | Description                            |
 |-------------------------|-----------|---------|----------------------------------------|
-| `captureContent` | `'span_only' \| 'no_content'` | `'no_content'` | Capture workflow messages and tool arguments/results on spans, or disable capture. |
+| `captureContent` | `'span_only' \| 'no_content'` | `'no_content'` | Override content capture for this instrumentation (`'span_only'` or `'no_content'`). Omit to inherit `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`. |
 
-`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY|NO_CONTENT` overrides the
-constructor option. Environment values are trimmed and case-insensitive; unset,
-empty or whitespace-only values leave the constructor option in effect. The
-environment is read only at construction: later `setConfig` calls take precedence,
-and omitting `captureContent` resets it to `'no_content'`.
+When `captureContent` is omitted (or cleared via `setConfig({})`),
+`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY|NO_CONTENT` is evaluated
+dynamically for new invocations via `@opentelemetry/genai-util` (trimmed and
+case-insensitive, defaulting to `'no_content'` when unset or blank). Explicitly
+setting `captureContent` in the constructor or `setConfig` overrides the
+environment variable for this instrumentation.
 
-The option accepts only the canonical strings `'span_only'` and `'no_content'`.
-Booleans and boolean-like strings (`true`/`false`), aliases, and other invalid
-values are not supported. Invalid configuration or non-empty environment
-overrides produce content-free warnings and disable capture, even when the
-previous or constructor setting enabled it. This replaces the earlier
-experimental boolean option. Content can contain sensitive data; enable capture
-deliberately.
+Only `'span_only'` and `'no_content'` are supported. Booleans, boolean-like
+strings (`true`/`false`), legacy aliases (`none`/`span`), and other invalid
+values produce content-free warnings and disable capture, even when the
+environment variable is set to `'SPAN_ONLY'`. Content can contain sensitive
+data; enable capture deliberately.
 
 Workflow spans use the standard OpenTelemetry tracer, span and context APIs
 directly, with the instrumentation-owned tracer (including `setTracerProvider`).

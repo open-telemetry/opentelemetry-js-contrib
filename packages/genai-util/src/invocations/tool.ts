@@ -16,11 +16,7 @@ import {
   ATTR_GEN_AI_TOOL_TYPE,
   GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL,
 } from '../semconv';
-import type {
-  ContentCaptureMode,
-  ToolInvocationOptions,
-  ToolType,
-} from '../types';
+import type { ToolInvocationOptions, ToolType } from '../types';
 import { serializeContent } from '../utils';
 import type { TelemetryHandler } from '../handler';
 import { BaseInvocation } from './base';
@@ -39,8 +35,7 @@ import { BaseInvocation } from './base';
  */
 function buildInitialAttributes(
   options: ToolInvocationOptions,
-  operationName: string,
-  contentCaptureMode: ContentCaptureMode
+  operationName: string
 ): Attributes {
   const attrs: Attributes = {
     ...options.attributes,
@@ -63,15 +58,6 @@ function buildInitialAttributes(
   if (options.toolType) {
     attrs[ATTR_GEN_AI_TOOL_TYPE] = options.toolType;
   }
-  if (
-    options.toolArguments !== undefined &&
-    contentCaptureMode === 'span_only'
-  ) {
-    const formatted = serializeContent(options.toolArguments);
-    if (formatted) {
-      attrs[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS] = formatted;
-    }
-  }
 
   return attrs;
 }
@@ -82,7 +68,6 @@ function buildInitialAttributes(
  * @experimental This class is experimental and subject to change.
  */
 export class ToolInvocation extends BaseInvocation {
-  private readonly _contentCaptureMode: ContentCaptureMode;
   private readonly _toolName: string;
   private readonly _toolType?: ToolType;
   private readonly _agentName?: string;
@@ -97,7 +82,6 @@ export class ToolInvocation extends BaseInvocation {
    * @param options Tool details, parent context, and initial attributes.
    */
   constructor(handler: TelemetryHandler, options: ToolInvocationOptions) {
-    const contentCaptureMode = handler.getContentCaptureMode();
     const operationName =
       options.operationName ?? GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL;
 
@@ -106,20 +90,25 @@ export class ToolInvocation extends BaseInvocation {
     // operation name must not leave the span name disagreeing with the attribute.
     super(`${operationName} ${options.toolName}`, handler, {
       kind: SpanKind.INTERNAL,
-      attributes: buildInitialAttributes(
-        options,
-        operationName,
-        contentCaptureMode
-      ),
+      attributes: buildInitialAttributes(options, operationName),
       metricAttributes: options.metricAttributes,
       context: options.parentContext,
       startTime: options.startTime,
     });
 
-    this._contentCaptureMode = contentCaptureMode;
     this._toolName = options.toolName;
     this._toolType = options.toolType;
     this._agentName = options.agentName;
+
+    if (
+      options.toolArguments !== undefined &&
+      this._contentCaptureMode === 'span_only'
+    ) {
+      const formatted = serializeContent(options.toolArguments);
+      if (formatted) {
+        this._span.setAttribute(ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, formatted);
+      }
+    }
   }
 
   /**

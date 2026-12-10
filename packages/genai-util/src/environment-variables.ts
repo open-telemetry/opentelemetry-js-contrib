@@ -55,21 +55,42 @@ export function parseContentCaptureMode(
 }
 
 /**
- * Resolve effective ContentCaptureMode based on explicit config and environment variable.
+ * Resolve the effective {@link ContentCaptureMode} from explicit configuration
+ * and the `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` environment variable.
  *
- * The environment variable takes precedence over the explicit configuration value if set.
- * If the environment variable is unset, empty, or contains only whitespace, `configVal` is used.
- * Defaults to `'no_content'` if neither provides a valid capture mode.
+ * Instrumentations that already use `TelemetryHandler` should prefer
+ * `handler.getContentCaptureMode()` / `handler.shouldCaptureContent()` (or
+ * `invocation.shouldCaptureContent()` inside an active invocation), which
+ * caches parsed environment lookups and deduplicates invalid-value warnings.
  *
+ * Use this standalone helper for instrumentations or code paths that need the
+ * standard content-capture resolution without instantiating a
+ * `TelemetryHandler` (for example, unmigrated span paths that manage their own
+ * tracer and meter, or checks performed before a handler is created).
+ *
+ * Precedence:
+ * 1. Explicit programmatic configuration (`configVal !== undefined`), enabling
+ *    per-instrumentation overrides (for example, opting a single
+ *    instrumentation out with `'no_content'` while the env var is
+ *    `'SPAN_ONLY'`).
+ * 2. `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`, evaluated dynamically and
+ *    parsed case-insensitively.
+ * 3. Default `'no_content'`.
+ *
+ * @param configVal Optional explicit `captureContent` value from instrumentation config.
+ * @param diagLogger Diagnostic logger for invalid-value warnings (defaults to global `diag`).
  * @experimental This function is experimental and subject to change.
  */
 export function getContentCaptureMode(
   configVal?: ContentCaptureMode,
   diagLogger: DiagLogger = diag
 ): ContentCaptureMode {
+  if (configVal !== undefined) {
+    return parseContentCaptureMode(configVal, diagLogger);
+  }
   const envVal = getStringFromEnv(ENV_GENAI_CAPTURE_CONTENT);
   if (envVal !== undefined) {
     return parseContentCaptureMode(envVal, diagLogger);
   }
-  return parseContentCaptureMode(configVal, diagLogger);
+  return 'no_content';
 }

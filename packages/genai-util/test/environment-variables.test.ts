@@ -172,19 +172,33 @@ describe('Environment Variables and Content Capture', () => {
       assert.strictEqual(getContentCaptureMode(), 'no_content');
     });
 
-    it('should prioritize environment variable over config and parse case-insensitively', () => {
+    it('should prioritize explicit config over environment variable', () => {
       process.env[ENV_GENAI_CAPTURE_CONTENT] = 'SPAN_ONLY';
-      assert.strictEqual(getContentCaptureMode('no_content'), 'span_only');
+      assert.strictEqual(getContentCaptureMode('no_content'), 'no_content');
       assert.strictEqual(getContentCaptureMode(undefined), 'span_only');
+      assert.strictEqual(getContentCaptureMode(), 'span_only');
 
       process.env[ENV_GENAI_CAPTURE_CONTENT] = 'span_only';
-      assert.strictEqual(getContentCaptureMode('no_content'), 'span_only');
+      assert.strictEqual(getContentCaptureMode('no_content'), 'no_content');
+      assert.strictEqual(getContentCaptureMode(undefined), 'span_only');
 
       process.env[ENV_GENAI_CAPTURE_CONTENT] = 'NO_CONTENT';
-      assert.strictEqual(getContentCaptureMode('span_only'), 'no_content');
+      assert.strictEqual(getContentCaptureMode('span_only'), 'span_only');
+      assert.strictEqual(getContentCaptureMode(undefined), 'no_content');
 
       process.env[ENV_GENAI_CAPTURE_CONTENT] = 'no_content';
-      assert.strictEqual(getContentCaptureMode('span_only'), 'no_content');
+      assert.strictEqual(getContentCaptureMode('span_only'), 'span_only');
+      assert.strictEqual(getContentCaptureMode(undefined), 'no_content');
+    });
+
+    it('should fail closed when explicit config is invalid even if env var is SPAN_ONLY', () => {
+      const { logger, warnings } = createRecordingDiag();
+      process.env[ENV_GENAI_CAPTURE_CONTENT] = 'SPAN_ONLY';
+      assert.strictEqual(
+        getContentCaptureMode('invalid' as unknown as 'no_content', logger),
+        'no_content'
+      );
+      assert.strictEqual(warnings.length, 1);
     });
 
     it('should ignore the removed legacy OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT env var', () => {
@@ -195,19 +209,21 @@ describe('Environment Variables and Content Capture', () => {
       assert.strictEqual(getContentCaptureMode('no_content'), 'no_content');
     });
 
-    it('should fall back to config when environment variable is empty or whitespace', () => {
+    it('should default to no_content when environment variable is empty or whitespace and config is unset', () => {
       process.env[ENV_GENAI_CAPTURE_CONTENT] = '';
+      assert.strictEqual(getContentCaptureMode(), 'no_content');
       assert.strictEqual(getContentCaptureMode('span_only'), 'span_only');
 
       process.env[ENV_GENAI_CAPTURE_CONTENT] = '   ';
+      assert.strictEqual(getContentCaptureMode(), 'no_content');
       assert.strictEqual(getContentCaptureMode('span_only'), 'span_only');
     });
 
-    it('should fail closed with a warning when environment variable is invalid', () => {
+    it('should fail closed with a warning when environment variable is invalid and config is unset', () => {
       const { logger, warnings } = createRecordingDiag();
       process.env[ENV_GENAI_CAPTURE_CONTENT] = 'invalid_value';
       assert.strictEqual(
-        getContentCaptureMode('span_only', logger),
+        getContentCaptureMode(undefined, logger),
         'no_content'
       );
       assert.strictEqual(warnings.length, 1);

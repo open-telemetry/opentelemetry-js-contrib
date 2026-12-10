@@ -27,7 +27,7 @@
  * export * from './semconv';
  * ```
  */
-export { ENV_GENAI_CAPTURE_CONTENT } from './environment-variables';
+export { getContentCaptureMode } from './environment-variables';
 export { TelemetryHandler } from './handler';
 export type { LocalAgentInvocation } from './invocations/agent';
 export type { EmbeddingInvocation } from './invocations/embedding';

@@ -43,7 +43,6 @@ import {
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT,
 } from '../semconv';
 import type {
-  ContentCaptureMode,
   FinishReason,
   InputMessages,
   LocalAgentInvocationOptions,
@@ -179,7 +178,6 @@ export abstract class AgentInvocation extends BaseInvocation {
   protected readonly _supportsModelAttributes: boolean;
   protected _agentName?: string;
   protected _requestModel?: string;
-  private readonly _contentCaptureMode: ContentCaptureMode;
   private _finishReasons?: FinishReason[];
   private _usage?: TokenUsageDetails;
   private _inputMessages?: InputMessages;
@@ -209,7 +207,6 @@ export abstract class AgentInvocation extends BaseInvocation {
     this._requestModel = supportsModelAttributes
       ? options.requestModel
       : undefined;
-    this._contentCaptureMode = handler.getContentCaptureMode();
     this._inputMessages = options.inputMessages
       ? [...options.inputMessages]
       : undefined;
@@ -342,8 +339,8 @@ export abstract class AgentInvocation extends BaseInvocation {
   /**
    * Set tool definitions available to the agent (`gen_ai.tool.definitions`), replacing any previously set value.
    *
-   * Governed by `contentCaptureMode`: recorded on the span only when span content
-   * capture is enabled. Serialized once when the invocation ends.
+   * Governed by the active content capture mode: recorded on the span only when
+   * span content capture is enabled. Serialized once when the invocation ends.
    */
   public setToolDefinitions(definitions: ToolDefinitions): this {
     this._toolDefinitions = [...definitions];

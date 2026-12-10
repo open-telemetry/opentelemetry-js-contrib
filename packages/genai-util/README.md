@@ -72,7 +72,7 @@ import { TelemetryHandler } from '@opentelemetry/genai-util';
 const handler = new TelemetryHandler({
   instrumentationName: '@opentelemetry/instrumentation-example',
   instrumentationVersion: '1.0.0',
-  contentCaptureMode: 'no_content',
+  // Omit config.captureContent to inherit OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT (defaults to 'no_content').
 });
 
 const agent = handler.startLocalAgent({

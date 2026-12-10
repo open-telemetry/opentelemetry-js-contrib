@@ -377,19 +377,21 @@ describe('LangChain non-streaming workflows', () => {
       });
     }
 
-    for (const [env, config, capture] of [
-      [undefined, 'span_only', true],
-      ['', 'span_only', true],
-      [' \t ', 'span_only', true],
-      [' NO_CONTENT ', 'span_only', false],
-      [' SPAN_ONLY ', 'no_content', true],
-      ['true', 'span_only', false],
-      ['false', 'span_only', false],
-      ['span', 'span_only', false],
-      ['none', 'span_only', false],
-      ['private-invalid-mode', 'span_only', false],
+    for (const [env, config, capture, resetCapture] of [
+      [undefined, 'span_only', true, false],
+      ['', 'span_only', true, false],
+      [' \t ', 'span_only', true, false],
+      [' NO_CONTENT ', undefined, false, false],
+      [' SPAN_ONLY ', undefined, true, true],
+      [' NO_CONTENT ', 'span_only', true, false],
+      [' SPAN_ONLY ', 'no_content', false, true],
+      ['true', undefined, false, false],
+      ['false', undefined, false, false],
+      ['span', undefined, false, false],
+      ['none', undefined, false, false],
+      ['private-invalid-mode', undefined, false, false],
     ] as const) {
-      it(`applies initial environment ${JSON.stringify(env)} but honors later config and reset`, async () => {
+      it(`resolves explicit config ${JSON.stringify(config)} over environment ${JSON.stringify(env)} and falls back to env on reset`, async () => {
         if (env !== undefined) process.env[key] = env;
         await withCaptureConfig(config, async instance => {
           await workflow().invoke('private-input');
@@ -401,7 +403,7 @@ describe('LangChain non-streaming workflows', () => {
           assertCapture(1, !capture);
           instance.setConfig({});
           await workflow().invoke('private-input');
-          assertCapture(2, false);
+          assertCapture(2, resetCapture);
           expect(getTestSpans()).toHaveLength(3);
         });
       });

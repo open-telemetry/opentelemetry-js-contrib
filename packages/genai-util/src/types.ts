@@ -590,8 +590,8 @@ interface CommonAgentInvocationOptions extends CommonInvocationOptions {
   /**
    * Tool definitions available to the agent (`gen_ai.tool.definitions`).
    *
-   * Governed by `contentCaptureMode`: recorded on the span only when span
-   * content capture is enabled (e.g. `'span_only'`).
+   * Governed by the active content capture mode: recorded on the span only
+   * when span content capture is enabled (e.g. `'span_only'`).
    */
   toolDefinitions?: ToolDefinitions;
 }
@@ -648,6 +648,10 @@ export interface GenAIInstrumentationConfig {
   /**
    * Controls capturing of GenAI content (prompts, completions, system
    * instructions, tool definitions, tool call arguments and results, etc.).
+   *
+   * When specified, overrides `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` for
+   * this instrumentation. Omit (`undefined`) to inherit the environment
+   * variable, which defaults to `'no_content'`.
    * - `'no_content'`: no content captured (default).
    * - `'span_only'`: content captured on span attributes.
    */

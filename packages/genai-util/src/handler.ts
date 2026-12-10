@@ -17,8 +17,9 @@ import {
   type Tracer,
   type TracerProvider,
 } from '@opentelemetry/api';
+import { getStringFromEnv } from '@opentelemetry/core';
 import {
-  getContentCaptureMode,
+  ENV_GENAI_CAPTURE_CONTENT,
   parseContentCaptureMode,
 } from './environment-variables';
 import {
@@ -102,8 +103,6 @@ export interface TelemetryHandlerOptions {
   diag?: DiagLogger;
   /** Instrumentation configuration. */
   config?: GenAIInstrumentationConfig;
-  /** Explicit content capture mode override. */
-  contentCaptureMode?: ContentCaptureMode;
 }
 
 const ALL_TOKEN_MODALITIES: readonly TokenModality[] = [
@@ -122,7 +121,10 @@ export class TelemetryHandler {
   private _tracer: Tracer;
   private _meter: Meter;
   private _diag: DiagLogger;
-  private _contentCaptureMode: ContentCaptureMode;
+  private readonly _configContentCaptureMode: ContentCaptureMode | undefined;
+  private _hasEvaluatedEnv = false;
+  private _lastEnvVal: string | undefined;
+  private _cachedEnvMode: ContentCaptureMode | undefined;
   private readonly _operationDurationHistogram: Histogram;
   private readonly _inferenceDurationHistogram: Histogram;
   private readonly _embeddingsDurationHistogram: Histogram;
@@ -160,18 +162,10 @@ export class TelemetryHandler {
     );
 
     this._diag = options.diag ?? diag;
-
-    if (options.contentCaptureMode !== undefined) {
-      this._contentCaptureMode = parseContentCaptureMode(
-        options.contentCaptureMode,
-        this._diag
-      );
-    } else {
-      this._contentCaptureMode = getContentCaptureMode(
-        options.config?.captureContent,
-        this._diag
-      );
-    }
+    this._configContentCaptureMode =
+      options.config?.captureContent !== undefined
+        ? parseContentCaptureMode(options.config.captureContent, this._diag)
+        : undefined;
 
     this._operationDurationHistogram = createDurationHistogram(this._meter);
     this._inferenceDurationHistogram = createInferenceDurationHistogram(
@@ -240,16 +234,37 @@ export class TelemetryHandler {
 
   /**
    * Return the active ContentCaptureMode.
+   *
+   * Precedence:
+   * 1. Explicit `config.captureContent` when provided (allows per-instrumentation
+   *    overrides, including opting out with `'no_content'` while the env var is
+   *    `'SPAN_ONLY'`).
+   * 2. `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` evaluated dynamically so
+   *    environment changes take effect without recreating the handler.
+   * 3. Default `'no_content'`.
    */
   public getContentCaptureMode(): ContentCaptureMode {
-    return this._contentCaptureMode;
+    if (this._configContentCaptureMode !== undefined) {
+      return this._configContentCaptureMode;
+    }
+    const envVal = getStringFromEnv(ENV_GENAI_CAPTURE_CONTENT);
+    if (!this._hasEvaluatedEnv || envVal !== this._lastEnvVal) {
+      this._hasEvaluatedEnv = true;
+      this._lastEnvVal = envVal;
+      this._cachedEnvMode =
+        envVal !== undefined
+          ? parseContentCaptureMode(envVal, this._diag)
+          : undefined;
+    }
+    return this._cachedEnvMode ?? 'no_content';
   }
 
   /**
-   * Return whether message content (prompts, completions, tool calls) should be captured.
+   * Return whether content (prompts, completions, system instructions, tool
+   * definitions, tool calls, etc.) should be captured.
    */
   public shouldCaptureContent(): boolean {
-    return this._contentCaptureMode !== 'no_content';
+    return this.getContentCaptureMode() !== 'no_content';
   }
 
   /**

@@ -38,12 +38,15 @@ process.once('beforeExit', async () => { await sdk.shutdown(); });
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `captureContent` | `'no_content' \| 'span_only'` | `'no_content'` | Use `'span_only'` to record messages and system instructions on spans. Text and tool arguments may contain sensitive data. Image, audio, and file input parts omit URL credentials, query strings, fragments, and binary payloads. |
+| `captureContent` | `'no_content' \| 'span_only'` | `'no_content'` | Override content capture for this instrumentation. Use `'span_only'` to record messages and system instructions on spans, or `'no_content'` to disable capture. Omit to inherit `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`. Text and tool arguments may contain sensitive data. Image, audio, and file input parts omit URL credentials, query strings, fragments, and binary payloads. |
 
-`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` takes precedence over the option
-and is parsed case-insensitively (`NO_CONTENT`, `SPAN_ONLY`). To migrate from
-boolean configuration, replace `true` with `span_only` and `false` with
-`no_content`. The old boolean values no longer enable capture.
+When `captureContent` is omitted, `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`
+is evaluated dynamically and parsed case-insensitively (`NO_CONTENT`,
+`SPAN_ONLY`), defaulting to `'no_content'`. Explicitly setting `captureContent`
+(in the constructor or `setConfig`) overrides the environment variable for this
+instrumentation. To migrate from boolean configuration, replace `true` with
+`span_only` and `false` with `no_content`. The old boolean values no longer
+enable capture.
 
 ## Semantic Conventions
 

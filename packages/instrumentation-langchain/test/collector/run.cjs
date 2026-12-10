@@ -116,15 +116,31 @@ async function exercise(provider) {
     },
     {
       name: 'mode-env-no-content',
-      config: 'span_only',
       env: ' NO_CONTENT ',
       expected: 'no_content',
     },
     {
       name: 'mode-env-span-only',
-      config: 'no_content',
       env: ' SPAN_ONLY ',
       expected: 'span_only',
+    },
+    {
+      name: 'mode-config-overrides-env-off',
+      config: 'no_content',
+      env: ' SPAN_ONLY ',
+      expected: 'no_content',
+    },
+    {
+      name: 'mode-config-overrides-env-on',
+      config: 'span_only',
+      env: ' NO_CONTENT ',
+      expected: 'span_only',
+    },
+    {
+      name: 'mode-invalid-config-overrides-env',
+      config: 'private-invalid-mode',
+      env: ' SPAN_ONLY ',
+      expected: 'no_content',
     },
     {
       name: 'mode-env-empty',
@@ -140,61 +156,79 @@ async function exercise(provider) {
     },
     {
       name: 'mode-invalid-env-true',
-      config: 'span_only',
       env: 'true',
       expected: 'no_content',
     },
     {
       name: 'mode-invalid-env-false',
-      config: 'span_only',
       env: 'false',
       expected: 'no_content',
     },
     {
       name: 'mode-invalid-env-alias',
-      config: 'span_only',
       env: 'span',
       expected: 'no_content',
     },
     {
       name: 'mode-invalid-env-none',
-      config: 'span_only',
       env: 'none',
       expected: 'no_content',
     },
     {
       name: 'mode-invalid-env-unknown',
-      config: 'span_only',
       env: 'private-invalid-mode',
       expected: 'no_content',
     },
     {
-      name: 'mode-update-on',
+      name: 'mode-update-overrides-env-on',
       env: 'no_content',
       update: { captureContent: 'span_only' },
       expected: 'span_only',
     },
     {
-      name: 'mode-update-off',
+      name: 'mode-update-overrides-env-off',
       env: 'span_only',
       update: { captureContent: 'no_content' },
       expected: 'no_content',
     },
     {
-      name: 'mode-update-invalid',
+      name: 'mode-update-overrides-env-invalid',
       env: 'span_only',
       update: { captureContent: true },
       expected: 'no_content',
     },
     {
-      name: 'mode-update-reset',
+      name: 'mode-update-reset-falls-back-to-env',
+      config: 'no_content',
       env: 'span_only',
+      update: {},
+      expected: 'span_only',
+    },
+    {
+      name: 'mode-update-on',
+      config: 'no_content',
+      update: { captureContent: 'span_only' },
+      expected: 'span_only',
+    },
+    {
+      name: 'mode-update-off',
+      config: 'span_only',
+      update: { captureContent: 'no_content' },
+      expected: 'no_content',
+    },
+    {
+      name: 'mode-update-invalid',
+      config: 'span_only',
+      update: { captureContent: true },
+      expected: 'no_content',
+    },
+    {
+      name: 'mode-update-reset',
+      config: 'span_only',
       update: {},
       expected: 'no_content',
     },
   ].map(spec => {
-    if (spec.env === undefined) delete process.env[captureEnv];
-    else process.env[captureEnv] = spec.env;
     const instance = new LangChainInstrumentation({
       captureContent: spec.config,
     });
@@ -243,7 +277,6 @@ async function exercise(provider) {
           try {
             if (spec.update !== undefined) instance.setConfig(spec.update);
             instance.enable();
-            assert.equal(instance.getConfig().captureContent, spec.expected);
             assert.equal(
               await identity().invoke('mode-private-input'),
               'mode-private-input'

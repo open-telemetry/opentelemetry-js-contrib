@@ -402,25 +402,26 @@ describe('OpenAI capture and context', function () {
     });
   }
 
-  it('honors environment precedence case-insensitively without enabling capture for legacy booleans or env var', async () => {
+  it('honors dynamic environment capture and per-instrumentation config overrides without enabling legacy booleans or env var', async () => {
+    // Invalid legacy boolean env value fails closed when config is unset.
     process.env[envName] = 'true';
-    instrumentation.setConfig({ captureContent: 'span_only' });
+    instrumentation.setConfig({});
     await chat();
     expect(
       getTestSpans()[0].attributes['gen_ai.input.messages']
     ).toBeUndefined();
 
+    // Removed legacy env var is ignored.
     delete process.env[envName];
     process.env[legacyEnvName] = 'SPAN_ONLY';
-    instrumentation.setConfig({ captureContent: 'no_content' });
     await chat();
     expect(
       getTestSpans()[1].attributes['gen_ai.input.messages']
     ).toBeUndefined();
     delete process.env[legacyEnvName];
 
+    // Setting the env var takes effect dynamically on the cached TelemetryHandler.
     process.env[envName] = 'SPAN_ONLY';
-    instrumentation.setConfig({ captureContent: 'no_content' });
     await chat();
     const attrs = getTestSpans()[2].attributes;
     expect(attrs['gen_ai.provider.name']).toBe('openai');
@@ -437,6 +438,30 @@ describe('OpenAI capture and context', function () {
         ],
       },
     ]);
+
+    // Explicit per-instrumentation config overrides the env var (e.g. opt-out).
+    instrumentation.setConfig({ captureContent: 'no_content' });
+    await chat();
+    expect(
+      getTestSpans()[3].attributes['gen_ai.input.messages']
+    ).toBeUndefined();
+
+    // Clearing the explicit override falls back to the dynamic env var.
+    instrumentation.setConfig({});
+    await chat();
+    expect(getTestSpans()[4].attributes['gen_ai.input.messages']).toBeDefined();
+
+    // Updating the env var dynamically disables capture without setConfig().
+    process.env[envName] = 'NO_CONTENT';
+    await chat();
+    expect(
+      getTestSpans()[5].attributes['gen_ai.input.messages']
+    ).toBeUndefined();
+
+    // Explicit per-instrumentation opt-in overrides NO_CONTENT env var.
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    await chat();
+    expect(getTestSpans()[6].attributes['gen_ai.input.messages']).toBeDefined();
   });
 
   it('preserves the active parent and skips suppressed requests', async () => {

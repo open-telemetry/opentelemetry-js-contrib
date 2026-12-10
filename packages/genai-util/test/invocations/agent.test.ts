@@ -434,7 +434,7 @@ describe('AgentInvocation', () => {
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'no_content',
+        config: { captureContent: 'no_content' },
       });
       const invNone = handlerNone.startLocalAgent({
         agentName: 'WeatherAgent',
@@ -480,7 +480,7 @@ describe('AgentInvocation', () => {
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'span_only',
+        config: { captureContent: 'span_only' },
       });
       const invSpan = handlerSpan.startLocalAgent({
         agentName: 'WeatherAgent',

@@ -27,7 +27,7 @@ import {
 } from '@opentelemetry/core';
 import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
 import {
-  ENV_GENAI_CAPTURE_CONTENT,
+  getContentCaptureMode,
   TelemetryHandler,
 } from '@opentelemetry/genai-util';
 import {
@@ -204,20 +204,10 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
 
   constructor(config: LangChainInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
-    const env = process.env[ENV_GENAI_CAPTURE_CONTENT]?.trim();
-    if (env) {
-      this.setConfig({
-        ...this.getConfig(),
-        captureContent: this._captureMode(env.toLowerCase()),
-      });
-    }
   }
 
   override setConfig(config: LangChainInstrumentationConfig = {}) {
-    super.setConfig({
-      ...config,
-      captureContent: this._captureMode(config.captureContent),
-    });
+    super.setConfig(config);
     this._telemetry = undefined;
   }
 
@@ -249,7 +239,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       tracerProvider: this._telemetryTracerProvider,
       meterProvider: this._telemetryMeterProvider,
       diag: this._diag,
-      contentCaptureMode: this.getConfig().captureContent ?? 'no_content',
+      config: this.getConfig(),
     }));
   }
 
@@ -275,22 +265,6 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       this._workflowDuration = undefined;
       this._diag.warn('LangChain: could not create workflow duration metric');
     }
-  }
-
-  /**
-   * Validates the content-capture mode, defaulting to no capture and warning
-   * when an unsupported value is supplied.
-   */
-  private _captureMode(
-    value: unknown
-  ): NonNullable<LangChainInstrumentationConfig['captureContent']> {
-    if (value === undefined) return 'no_content';
-    if (value === 'span_only' || value === 'no_content') return value;
-    // The base constructor calls setConfig before its component logger exists.
-    (this._diag ?? diag).warn(
-      'LangChain: invalid captureContent mode; using no_content'
-    );
-    return 'no_content';
   }
 
   protected init() {
@@ -777,7 +751,11 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                 const configured = manager._configureSync(callbacks ?? []);
                 if (!configured) return;
                 const generatedMessages =
-                  agent && owner.getConfig().captureContent === 'span_only'
+                  agent &&
+                  getContentCaptureMode(
+                    owner.getConfig().captureContent,
+                    owner._diag
+                  ) === 'span_only'
                     ? new WeakSet<object>()
                     : undefined;
                 const graphCallbacks = addGraphCallbacks(
@@ -1221,7 +1199,9 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     batch: boolean,
     parent: Context
   ): WorkflowState {
-    const capture = this.getConfig().captureContent === 'span_only';
+    const capture =
+      getContentCaptureMode(this.getConfig().captureContent, this._diag) ===
+      'span_only';
     const attributes = this._generateWorkflowAttributes(
       target,
       input,

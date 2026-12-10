@@ -46,7 +46,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const invocation = handler.startTool({
@@ -100,7 +100,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const circularArgs: any = { a: 1 };
@@ -139,7 +139,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'no_content',
+      config: { captureContent: 'no_content' },
     });
     const invNone = handlerNone.startTool({
       toolName: 'calc',
@@ -167,7 +167,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
     const invSpan = handlerSpan.startTool({
       toolName: 'calc',
@@ -194,7 +194,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const toolInv = handler.startTool({
@@ -239,7 +239,7 @@ describe('ToolInvocation', () => {
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'span_only',
+        config: { captureContent: 'span_only' },
       });
     }
 
@@ -285,7 +285,7 @@ describe('ToolInvocation', () => {
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'no_content',
+        config: { captureContent: 'no_content' },
       });
       const inv = handler.startTool({ toolName: 'calculator' });
 
