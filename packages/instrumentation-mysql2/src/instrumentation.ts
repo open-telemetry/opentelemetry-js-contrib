@@ -181,47 +181,53 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
           span.end();
         });
 
-        if (arguments.length === 1) {
-          if (typeof (query as any).onResult === 'function') {
-            thisPlugin._wrap(
-              query as any,
-              'onResult',
-              thisPlugin._patchCallbackQuery(endSpan)
-            );
-          }
-
-          const streamableQuery: mysqlTypes.Query = originalQuery.apply(
-            this,
-            arguments
-          );
-
-          // `end` in mysql behaves similarly to `result` in mysql2.
-          streamableQuery
-            .once('error', err => {
-              endSpan(err);
-            })
-            .once('result', results => {
-              endSpan(undefined, results);
-            });
-
-          return streamableQuery;
-        }
-
         if (typeof arguments[1] === 'function') {
           thisPlugin._wrap(
             arguments,
             1,
             thisPlugin._patchCallbackQuery(endSpan)
           );
-        } else if (typeof arguments[2] === 'function') {
+          return originalQuery.apply(this, arguments);
+        }
+        if (typeof arguments[2] === 'function') {
           thisPlugin._wrap(
             arguments,
             2,
             thisPlugin._patchCallbackQuery(endSpan)
           );
+          return originalQuery.apply(this, arguments);
         }
 
-        return originalQuery.apply(this, arguments);
+        if (typeof (query as any).onResult === 'function') {
+          thisPlugin._wrap(
+            query as any,
+            'onResult',
+            thisPlugin._patchCallbackQuery(endSpan)
+          );
+        }
+
+        const streamableQuery: mysqlTypes.Query = originalQuery.apply(
+          this,
+          arguments
+        );
+
+        // Without a callback, a query emits `result` for each row it returns, and `end` once it
+        // has returned them all, which may be none. The response hook gets the first result.
+        // The span ends before the app's own handlers run, including those a pool attached
+        // before handing the query to this connection.
+        let firstResult: unknown;
+        streamableQuery
+          .prependOnceListener('error', err => {
+            endSpan(err);
+          })
+          .once('result', results => {
+            firstResult = results;
+          })
+          .prependOnceListener('end', () => {
+            endSpan(undefined, firstResult);
+          });
+
+        return streamableQuery;
       };
     };
   }
