@@ -1,0 +1,75 @@
+# Publish any unpublished packages to npm.
+#
+# This is primarily called by "release-please.yml".
+# The `workflow_dispatch` trigger exists to test the experimental "local-script"
+# option when possible.
+#
+# This supports two methods for npm publishing:
+# 1. "lerna" - The default.
+# 2. "local-script" - An experimental local "scripts/npm-publish.mjs" that
+#    is being considered to replace `lerna` for publishing.
+#
+
+name: npm publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish-command:
+        description: 'Command to use for publishing, "local-script" is in consideration to replace "lerna".'
+        type: choice
+        default: 'lerna'
+        options:
+          - 'lerna'
+          - 'local-script'
+  workflow_call:
+    inputs:
+      publish-command:
+        description: 'Command to use for publishing, "local-script" is in consideration to replace "lerna".'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  npm-publish:
+    permissions:
+      contents: read
+      id-token: write # needed for OIDC and provenance
+    runs-on: ubuntu-latest
+    environment: npm-publish-environment
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # Require npm 11.5.1 or later for https://docs.npmjs.com/trusted-publishers.
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          # Disable caching in release workflows (https://docs.zizmor.sh/audits/#cache-poisoning).
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+
+      # Note: If we added `version:update` and used `compile:with-dependencies`
+      # in the 'prepublishOnly' script in all packages, then we could avoid
+      # the requirement to `compile` here. That will save some processing for
+      # cases when a subset of packages are being published.
+      - run: npm run compile
+
+      # See: https://github.com/lerna/lerna/tree/main/libs/commands/publish#bump-from-package
+      - name: Publish to npm (lerna)
+        if: ${{ inputs.publish-command == 'lerna' }}
+        env:
+          NPM_CONFIG_PROVENANCE: true
+        run: npx lerna publish from-package --no-push --no-private --no-git-tag-version --yes
+
+      - name: Publish to npm (./scripts/npm-publish.mjs)
+        if: ${{ inputs.publish-command == 'local-script' }}
+        env:
+          NPM_CONFIG_PROVENANCE: true
+        run: node ./scripts/npm-publish.mjs --dry-run
+

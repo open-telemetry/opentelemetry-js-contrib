@@ -67,28 +67,6 @@ jobs:
   npm-publish:
     needs: release-please
     if: ${{ needs.release-please.outputs.releases_created == 'true' }}
-    permissions:
-      contents: read
-      id-token: write # needed for OIDC and provenance
-    runs-on: ubuntu-latest
-    environment: npm-publish-environment
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          # Require npm 11.5.1 or later for https://docs.npmjs.com/trusted-publishers.
-          node-version: 24
-          registry-url: 'https://registry.npmjs.org'
-          # Disable caching in release workflows (https://docs.zizmor.sh/audits/#cache-poisoning).
-          package-manager-cache: false
-      - run: npm ci --ignore-scripts
-      - run: npm run compile
-      # Release Please has already incremented versions and published tags, so we just
-      # need to publish all unpublished versions to npm here
-      # See: https://github.com/lerna/lerna/tree/main/libs/commands/publish#bump-from-package
-      - name: Publish to npm
-        env:
-          NPM_CONFIG_PROVENANCE: true
-        run: npx lerna publish from-package --no-push --no-private --no-git-tag-version --yes
+    uses: $/.github/workflows/npm-publish.yml
+    with:
+      publish-command: 'lerna'
