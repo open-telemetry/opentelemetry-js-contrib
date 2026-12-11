@@ -56,11 +56,12 @@ async function histogram(reader: TestMetricReader) {
 
 function diagnostics() {
   const warn = sinon.spy();
+  const error = sinon.spy();
   diag.setLogger(
-    { warn, error() {}, debug() {}, info() {}, verbose() {} },
+    { warn, error, debug() {}, info() {}, verbose() {} },
     DiagLogLevel.WARN
   );
-  return warn;
+  return { warn, error };
 }
 
 describe('LangChain workflow duration metrics', () => {
@@ -216,7 +217,7 @@ describe('LangChain workflow duration metrics', () => {
   }
 
   it('uses name-only error classification without reading sensitive error fields', async () => {
-    const warn = diagnostics();
+    const { warn } = diagnostics();
     const error = new Error();
     const sensitive = sinon.spy(() => {
       throw new Error('sensitive getter');
@@ -408,8 +409,9 @@ describe('LangChain workflow duration metrics', () => {
   });
 
   it('passes invocation context to the histogram and contains record failures', async () => {
-    const warn = diagnostics();
-    const record = sinon.stub().throws(new Error('private metric failure'));
+    const { error } = diagnostics();
+    const metricFailure = new Error('metric recording failed');
+    const record = sinon.stub().throws(metricFailure);
     const meter = provider.getMeter('throwing-meter');
     sinon.stub(meter, 'createHistogram').returns({ record });
     instrumentation.setMeterProvider({ getMeter: () => meter });
@@ -424,14 +426,11 @@ describe('LangChain workflow duration metrics', () => {
     );
     assert.equal(getTestSpans().length, 1);
     assert.ok(
-      warn.calledWith(
+      error.calledOnceWithExactly(
         sinon.match.string,
-        'Could not record GenAI invocation duration'
+        'Error while ending GenAI invocation telemetry',
+        metricFailure
       )
-    );
-    assert.equal(
-      JSON.stringify(warn.args).includes('private metric failure'),
-      false
     );
     const failure = new TypeError('private SDK failure');
     const broken = RunnableSequence.from([
@@ -472,7 +471,7 @@ describe('LangChain workflow duration metrics', () => {
   });
 
   it('contains histogram creation failure and does not reuse the old meter for new calls', async () => {
-    const warn = diagnostics();
+    const { warn } = diagnostics();
     const meter = provider.getMeter('bad-meter');
     sinon
       .stub(meter, 'createHistogram')

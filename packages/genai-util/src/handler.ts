@@ -576,15 +576,11 @@ export class TelemetryHandler {
     attributes?: Attributes,
     context?: Context
   ): void {
-    try {
-      this._invokeAgentDurationHistogram.record(
-        durationSeconds,
-        attributes,
-        context
-      );
-    } catch {
-      this._diag.warn('Could not record GenAI invocation duration');
-    }
+    this._invokeAgentDurationHistogram.record(
+      durationSeconds,
+      attributes,
+      context
+    );
   }
 
   /**
