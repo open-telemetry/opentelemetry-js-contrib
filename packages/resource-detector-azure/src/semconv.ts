@@ -10,6 +10,16 @@
  */
 
 /**
+ * The cloud account ID the resource is assigned to.
+ *
+ * @example 111111111111
+ * @example opentelemetry
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+export const ATTR_CLOUD_ACCOUNT_ID = 'cloud.account.id' as const;
+
+/**
  * The cloud platform in use.
  *
  * @note The prefix of the service **SHOULD** match the one specified in `cloud.provider`.
@@ -73,6 +83,24 @@ export const ATTR_DEPLOYMENT_ENVIRONMENT_NAME =
  * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
  */
 export const ATTR_K8S_CLUSTER_NAME = 'k8s.cluster.name' as const;
+
+/**
+ * The name of the Pod.
+ *
+ * @example opentelemetry-pod-autoconf
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+export const ATTR_K8S_POD_NAME = 'k8s.pod.name' as const;
+
+/**
+ * The UID of the Pod.
+ *
+ * @example 275ecb36-5aa8-4c2a-9c47-d8bb681b9aff
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+export const ATTR_K8S_POD_UID = 'k8s.pod.uid' as const;
 
 /**
  * The execution environment ID as a string, that will be potentially reused for other invocations to the same function/function version.

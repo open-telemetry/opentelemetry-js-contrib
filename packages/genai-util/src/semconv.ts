@@ -9,7 +9,7 @@
  *
  * These conventions were referenced from the repository
  * https://github.com/open-telemetry/semantic-conventions-genai at commit ID
- * fee465db333bdd6a7d2faa320edab5cf3101a4f4
+ * f6929856c11c99f2c39fd66456cecc3251ac5f44
  *
  * Rationale:
  * Per OpenTelemetry JavaScript Contrib repository guidelines (GUIDELINES.md),
@@ -17,10 +17,29 @@
  * because incubating semantic conventions are experimental/unstable and subject
  * to breaking changes across minor releases.
  *
+ * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-inference.md
+ * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-embeddings.md
  * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md
+ * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-invoke-agent.md
  * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-events.md
  * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-metrics.md
+ * @see https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-token-metrics.md
  */
+
+// ============================================================================
+// Schema URL
+// ============================================================================
+
+/**
+ * The OpenTelemetry schema URL for GenAI semantic conventions.
+ *
+ * Uses the latest published `semantic-conventions-genai` release schema URL
+ * (`v0.1.0`) while tracking post-`v0.1.0` metric updates from commit `f6929856`
+ * (`error.type` on inference usage counters and updated duration bucket
+ * boundaries). Update to `0.2.0-dev` once `v0.2.0` is released.
+ */
+export const GEN_AI_SCHEMA_URL =
+  'https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev' as const;
 
 // ============================================================================
 // Span Attributes
@@ -43,7 +62,7 @@ export const ATTR_GEN_AI_OPERATION_NAME = 'gen_ai.operation.name' as const;
  * @example openai
  * @example anthropic
  * @example aws.bedrock
- * @example google_genai
+ * @example gcp.gemini
  */
 export const ATTR_GEN_AI_PROVIDER_NAME = 'gen_ai.provider.name' as const;
 
@@ -134,6 +153,15 @@ export const ATTR_GEN_AI_REQUEST_ENCODING_FORMATS =
   'gen_ai.request.encoding_formats' as const;
 
 /**
+ * The number of dimensions the resulting output embeddings should have.
+ *
+ * @example 512
+ * @example 1536
+ */
+export const ATTR_GEN_AI_EMBEDDINGS_DIMENSION_COUNT =
+  'gen_ai.embeddings.dimension.count' as const;
+
+/**
  * The unique identifier for a GenAI response.
  *
  * @example chatcmpl-123
@@ -198,12 +226,67 @@ export const ATTR_GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS =
   'gen_ai.usage.cache_write.input_tokens' as const;
 
 /**
- * The type of token being counted in metric instruments.
- *
- * @example input
- * @example output
+ * The number of text input tokens used in the operation.
  */
-export const ATTR_GEN_AI_TOKEN_TYPE = 'gen_ai.token.type' as const;
+export const ATTR_GEN_AI_USAGE_TEXT_INPUT_TOKENS =
+  'gen_ai.usage.text.input_tokens' as const;
+
+/**
+ * The number of text output tokens generated in the operation.
+ */
+export const ATTR_GEN_AI_USAGE_TEXT_OUTPUT_TOKENS =
+  'gen_ai.usage.text.output_tokens' as const;
+
+/**
+ * The number of cached text input tokens read from the prompt cache.
+ */
+export const ATTR_GEN_AI_USAGE_TEXT_CACHE_READ_INPUT_TOKENS =
+  'gen_ai.usage.text.cache_read.input_tokens' as const;
+
+/**
+ * The number of image input tokens used in the operation.
+ */
+export const ATTR_GEN_AI_USAGE_IMAGE_INPUT_TOKENS =
+  'gen_ai.usage.image.input_tokens' as const;
+
+/**
+ * The number of image output tokens generated in the operation.
+ */
+export const ATTR_GEN_AI_USAGE_IMAGE_OUTPUT_TOKENS =
+  'gen_ai.usage.image.output_tokens' as const;
+
+/**
+ * The number of cached image input tokens read from the prompt cache.
+ */
+export const ATTR_GEN_AI_USAGE_IMAGE_CACHE_READ_INPUT_TOKENS =
+  'gen_ai.usage.image.cache_read.input_tokens' as const;
+
+/**
+ * The number of audio input tokens used in the operation.
+ */
+export const ATTR_GEN_AI_USAGE_AUDIO_INPUT_TOKENS =
+  'gen_ai.usage.audio.input_tokens' as const;
+
+/**
+ * The number of audio output tokens generated in the operation.
+ */
+export const ATTR_GEN_AI_USAGE_AUDIO_OUTPUT_TOKENS =
+  'gen_ai.usage.audio.output_tokens' as const;
+
+/**
+ * The number of cached audio input tokens read from the prompt cache.
+ */
+export const ATTR_GEN_AI_USAGE_AUDIO_CACHE_READ_INPUT_TOKENS =
+  'gen_ai.usage.audio.cache_read.input_tokens' as const;
+
+/**
+ * The modality of the tokens being counted.
+ * When the provider does not break usage down by modality and the modality cannot be reliably determined, instrumentations SHOULD report the tokens under the unknown modality.
+ *
+ * @example audio
+ * @example unknown
+ */
+export const ATTR_GEN_AI_TOKEN_MODALITY = 'gen_ai.token.modality' as const;
 
 /**
  * The chat history provided to the model as an input.
@@ -220,6 +303,41 @@ export const ATTR_GEN_AI_OUTPUT_MESSAGES = 'gen_ai.output.messages' as const;
  */
 export const ATTR_GEN_AI_SYSTEM_INSTRUCTIONS =
   'gen_ai.system_instructions' as const;
+
+/**
+ * The tool definitions available to the model or agent.
+ */
+export const ATTR_GEN_AI_TOOL_DEFINITIONS = 'gen_ai.tool.definitions' as const;
+
+/**
+ * Reference URI to the chat history provided to the model or agent as input.
+ */
+export const ATTR_GEN_AI_INPUT_MESSAGES_REF =
+  'gen_ai.input.messages_ref' as const;
+
+/**
+ * Reference URI to the messages returned by the model or agent.
+ */
+export const ATTR_GEN_AI_OUTPUT_MESSAGES_REF =
+  'gen_ai.output.messages_ref' as const;
+
+/**
+ * Reference URI to the system instructions provided to the model or agent.
+ */
+export const ATTR_GEN_AI_SYSTEM_INSTRUCTIONS_REF =
+  'gen_ai.system_instructions_ref' as const;
+
+/**
+ * Reference URI to the tool definitions available to the model or agent.
+ */
+export const ATTR_GEN_AI_TOOL_DEFINITIONS_REF =
+  'gen_ai.tool.definitions_ref' as const;
+
+/**
+ * Unique identifier of the previous response when chaining stateful interactions.
+ */
+export const ATTR_GEN_AI_REQUEST_PREVIOUS_RESPONSE_ID =
+  'gen_ai.request.previous_response.id' as const;
 
 /**
  * Represents the content type requested by the client.
@@ -357,6 +475,7 @@ export const ATTR_GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK =
  * Human-readable name of the GenAI workflow.
  *
  * @example customer_support_pipeline
+ * @deprecated Use {@link ATTR_GEN_AI_AGENT_NAME} with `gen_ai.operation.name = 'invoke_workflow'` instead.
  */
 export const ATTR_GEN_AI_WORKFLOW_NAME = 'gen_ai.workflow.name' as const;
 
@@ -395,6 +514,8 @@ export const GEN_AI_OPERATION_NAME_VALUE_FETCH_RESPONSE =
   'fetch_response' as const;
 export const GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW =
   'invoke_workflow' as const;
+export const GEN_AI_OPERATION_NAME_VALUE_INVOKE_RUNNER =
+  'invoke_runner' as const;
 
 // Providers
 export const GEN_AI_PROVIDER_NAME_VALUE_OPENAI = 'openai' as const;
@@ -411,16 +532,23 @@ export const GEN_AI_PROVIDER_NAME_VALUE_AZURE_AI_INFERENCE =
 export const GEN_AI_PROVIDER_NAME_VALUE_COHERE = 'cohere' as const;
 export const GEN_AI_PROVIDER_NAME_VALUE_DEEPSEEK = 'deepseek' as const;
 export const GEN_AI_PROVIDER_NAME_VALUE_GROQ = 'groq' as const;
+export const GEN_AI_PROVIDER_NAME_VALUE_MISTRAL = 'mistral' as const;
+/**
+ * @deprecated Use {@link GEN_AI_PROVIDER_NAME_VALUE_MISTRAL} instead.
+ */
 export const GEN_AI_PROVIDER_NAME_VALUE_MISTRAL_AI = 'mistral_ai' as const;
 export const GEN_AI_PROVIDER_NAME_VALUE_MOONSHOT_AI = 'moonshot_ai' as const;
+export const GEN_AI_PROVIDER_NAME_VALUE_OLLAMA = 'ollama' as const;
 export const GEN_AI_PROVIDER_NAME_VALUE_IBM_WATSONX_AI =
   'ibm.watsonx.ai' as const;
 export const GEN_AI_PROVIDER_NAME_VALUE_PERPLEXITY = 'perplexity' as const;
 export const GEN_AI_PROVIDER_NAME_VALUE_X_AI = 'x_ai' as const;
 
-// Token Types
-export const GEN_AI_TOKEN_TYPE_VALUE_INPUT = 'input' as const;
-export const GEN_AI_TOKEN_TYPE_VALUE_OUTPUT = 'output' as const;
+// Token Modalities
+export const GEN_AI_TOKEN_MODALITY_VALUE_AUDIO = 'audio' as const;
+export const GEN_AI_TOKEN_MODALITY_VALUE_IMAGE = 'image' as const;
+export const GEN_AI_TOKEN_MODALITY_VALUE_TEXT = 'text' as const;
+export const GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN = 'unknown' as const;
 
 // Finish Reasons
 export const GEN_AI_FINISH_REASON_VALUE_STOP = 'stop' as const;
@@ -429,6 +557,7 @@ export const GEN_AI_FINISH_REASON_VALUE_CONTENT_FILTER =
   'content_filter' as const;
 export const GEN_AI_FINISH_REASON_VALUE_TOOL_CALL = 'tool_call' as const;
 export const GEN_AI_FINISH_REASON_VALUE_COMPACTION = 'compaction' as const;
+export const GEN_AI_FINISH_REASON_VALUE_INTERRUPTED = 'interrupted' as const;
 export const GEN_AI_FINISH_REASON_VALUE_ERROR = 'error' as const;
 
 // Response Status
@@ -454,14 +583,42 @@ export const GEN_AI_TOOL_TYPE_VALUE_DATASTORE = 'datastore' as const;
 // Metrics
 // ============================================================================
 
+/**
+ * GenAI operation duration for generic client operations.
+ *
+ * Per semantic conventions, this metric SHOULD NOT be reported for inference,
+ * embeddings, execute tool, invoke agent, or retrieval operations; use the
+ * operation-specific duration metric instead.
+ */
 export const METRIC_GEN_AI_CLIENT_OPERATION_DURATION =
   'gen_ai.client.operation.duration' as const;
-export const METRIC_GEN_AI_CLIENT_TOKEN_USAGE =
-  'gen_ai.client.token.usage' as const;
-export const METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK =
-  'gen_ai.client.operation.time_to_first_chunk' as const;
-export const METRIC_GEN_AI_CLIENT_OPERATION_TIME_PER_OUTPUT_CHUNK =
-  'gen_ai.client.operation.time_per_output_chunk' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_DURATION =
+  'gen_ai.client.inference.duration' as const;
+export const METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION =
+  'gen_ai.client.embeddings.duration' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS =
+  'gen_ai.client.inference.operation.output_tokens' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS =
+  'gen_ai.client.inference.operation.input_tokens' as const;
+export const METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS =
+  'gen_ai.client.embeddings.operation.input_tokens' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS =
+  'gen_ai.client.inference.usage.input_tokens' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS =
+  'gen_ai.client.inference.usage.output_tokens' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS =
+  'gen_ai.client.inference.usage.cache_read.input_tokens' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS =
+  'gen_ai.client.inference.usage.cache_write.input_tokens' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS =
+  'gen_ai.client.inference.usage.reasoning.output_tokens' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK =
+  'gen_ai.client.inference.time_to_first_chunk' as const;
+export const METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK =
+  'gen_ai.client.inference.time_per_output_chunk' as const;
+/**
+ * @deprecated Use {@link METRIC_GEN_AI_INVOKE_AGENT_DURATION} with `gen_ai.operation.name = 'invoke_workflow'` instead.
+ */
 export const METRIC_GEN_AI_INVOKE_WORKFLOW_DURATION =
   'gen_ai.invoke_workflow.duration' as const;
 export const METRIC_GEN_AI_INVOKE_AGENT_DURATION =
@@ -470,6 +627,8 @@ export const METRIC_GEN_AI_INVOKE_AGENT_INFERENCE_CALLS =
   'gen_ai.invoke_agent.inference_calls' as const;
 export const METRIC_GEN_AI_INVOKE_AGENT_TOOL_CALLS =
   'gen_ai.invoke_agent.tool_calls' as const;
+export const METRIC_GEN_AI_CLIENT_INVOKE_AGENT_DURATION =
+  'gen_ai.client.invoke_agent.duration' as const;
 export const METRIC_GEN_AI_EXECUTE_TOOL_DURATION =
   'gen_ai.execute_tool.duration' as const;
 
@@ -481,3 +640,7 @@ export const EVENT_GEN_AI_CLIENT_INFERENCE_OPERATION_DETAILS =
   'gen_ai.client.inference.operation.details' as const;
 export const EVENT_GEN_AI_CLIENT_OPERATION_EXCEPTION =
   'gen_ai.client.operation.exception' as const;
+export const EVENT_GEN_AI_INVOKE_AGENT_EXCEPTION =
+  'gen_ai.invoke_agent.exception' as const;
+export const EVENT_GEN_AI_CLIENT_INVOKE_AGENT_EXCEPTION =
+  'gen_ai.client.invoke_agent.exception' as const;

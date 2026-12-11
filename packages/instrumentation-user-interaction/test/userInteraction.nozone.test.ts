@@ -4,11 +4,10 @@
  */
 const originalSetTimeout = window.setTimeout;
 
-import { trace } from '@opentelemetry/api';
+import { context, trace } from '@opentelemetry/api';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
 import { XMLHttpRequestInstrumentation } from '@opentelemetry/instrumentation-xml-http-request';
 import * as tracing from '@opentelemetry/sdk-trace';
-import { WebTracerProvider } from '@opentelemetry/sdk-trace-web';
 import * as assert from 'assert';
 import * as sinon from 'sinon';
 import { UserInteractionInstrumentation } from '../src';
@@ -30,7 +29,7 @@ describe('UserInteractionInstrumentation', () => {
   describe('when zone.js is NOT available', () => {
     let userInteractionInstrumentation: UserInteractionInstrumentation;
     let sandbox: sinon.SinonSandbox;
-    let webTracerProvider: WebTracerProvider;
+    let tracerProvider: tracing.TracerProvider;
     let dummySpanExporter: DummySpanExporter;
     let exportSpy: sinon.SinonSpy;
     let requests: sinon.SinonFakeXMLHttpRequest[] = [];
@@ -53,7 +52,7 @@ describe('UserInteractionInstrumentation', () => {
         });
 
       registerInstrumentations({
-        tracerProvider: webTracerProvider,
+        tracerProvider,
         instrumentations: [
           userInteractionInstrumentation,
           new XMLHttpRequestInstrumentation(),
@@ -79,12 +78,16 @@ describe('UserInteractionInstrumentation', () => {
 
       dummySpanExporter = new DummySpanExporter();
       exportSpy = sandbox.stub(dummySpanExporter, 'export');
-      webTracerProvider = new WebTracerProvider({
+      tracerProvider = new tracing.TracerProvider({
         spanProcessors: [
           new tracing.SimpleSpanProcessor({ exporter: dummySpanExporter }),
         ],
       });
-      webTracerProvider.register();
+      trace.setGlobalTracerProvider(tracerProvider);
+      context.setGlobalContextManager(
+        new tracing.StackContextManager().enable()
+      );
+      // A global propagator is not necessary for tests in this file.
 
       registerTestInstrumentations();
 
@@ -99,6 +102,27 @@ describe('UserInteractionInstrumentation', () => {
       exportSpy.restore();
       trace.disable();
       userInteractionInstrumentation.disable();
+    });
+
+    it('should report isEnabled() following enable() and disable()', () => {
+      assert.strictEqual(userInteractionInstrumentation.isEnabled(), true);
+      userInteractionInstrumentation.disable();
+      assert.strictEqual(userInteractionInstrumentation.isEnabled(), false);
+      userInteractionInstrumentation.enable();
+      assert.strictEqual(userInteractionInstrumentation.isEnabled(), true);
+    });
+
+    it('should not rename the active span on history changes after disable()', () => {
+      userInteractionInstrumentation.disable();
+      const span = tracerProvider.getTracer('test').startSpan('original');
+      context.with(trace.setSpan(context.active(), span), () => {
+        history.pushState({}, '', `${location.pathname}#disabled`);
+      });
+      span.end();
+
+      assert.strictEqual(exportSpy.args.length, 1, 'should export one span');
+      const exported: tracing.ReadableSpan = exportSpy.args[0][0][0];
+      assert.strictEqual(exported.name, 'original');
     });
 
     it('should not break removeEventListener', () => {

@@ -16,6 +16,7 @@ import {
   InstrumentationNodeModuleDefinition,
   isWrapped,
 } from '@opentelemetry/instrumentation';
+import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
 import {
   IbmMqModuleExports,
   MQGMOLike,
@@ -37,7 +38,9 @@ import {
   destinationFromOD,
   destinationFromObject,
   ensureQueueManagerId,
+  errorType,
   invalidateOnReconnect,
+  isBrowse,
   isRoutineNoMessage,
   messageParentContext,
   recordResolvedName,
@@ -153,11 +156,7 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
     }
 
     if (!isWrapped(anyExports.Get)) {
-      this._wrap(
-        anyExports,
-        'Get',
-        this.getGetPatch.bind(this, moduleExports)
-      );
+      this._wrap(anyExports, 'Get', this.getGetPatch.bind(this, moduleExports));
     }
     if (!isWrapped(anyExports.Ctl)) {
       this._wrap(anyExports, 'Ctl', this.getCtlPatch.bind(this));
@@ -231,7 +230,9 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
       }
 
       // Sync variant, no callback: throws on error, else returns hConn.
-      const hConn = original.apply(this, args) as MQQueueManagerLike | undefined;
+      const hConn = original.apply(this, args) as
+        | MQQueueManagerLike
+        | undefined;
       onConnected(hConn);
       return hConn;
     };
@@ -311,7 +312,10 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
           destination,
           operationType,
           operationName,
-          qmid
+          qmid,
+          // `GetSync(hObj, md, gmo, buf, cb)`: the GMO options say if it browses.
+          operationName === 'receive' &&
+            isBrowse(moduleExports, args[2] as MQGMOLike | undefined)
         ),
       });
 
@@ -391,13 +395,13 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
    * timeout exactly as it does on `GetSync`; `endSpan`/`markError` is the
    * shared choke point that leaves that one UNSET instead of ERROR.
    *
-   * IBM's own trace-propagation hook (`mqiotel.js`'s `getTraceAfter`) runs
-   * inside `mqigeta.js`'s `preJsAppCB`, immediately before this callback -
-   * before this instrumentation's `process` span exists to add a link to.
-   * `moduleExports` is passed through here (not just at construction time)
-   * so `messageParentContext` can extract the inbound
-   * `traceparent`/`tracestate` itself, to use as this span's parent instead
-   * of a discarded link. `preJsAppCB` calls back as
+   * IBM's own trace-propagation hook (`mqiotel.js`'s `getOtelTraceAfter`)
+   * runs inside `mqigeta.js`'s `preJsAppCB`, immediately before this
+   * callback - before this instrumentation's `process` span exists - so it
+   * can only link whichever span happens to be active then.
+   * `messageParentContext` therefore extracts the inbound
+   * `traceparent`/`tracestate` itself, and the span is both parented on that
+   * context and linked to it. `preJsAppCB` calls back as
    * `appCB(err, hObj, jsgmo, jsmd, buf, hConn)`, so the MD and the message
    * buffer are both passed through alongside the GMO: whichever of the two
    * carriers IBM actually populated for this delivery - the GMO's message
@@ -418,8 +422,10 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
         context.active(),
         (err: unknown, hObj: MQObjectLike, ...rest: unknown[]) => {
           const config = self.getConfig();
-          const destination = destinationFromObject(hObj ?? jsObject);
-          const hConn = (hObj ?? jsObject)?._mqQueueManager;
+          // ibmmq calls back with `hObj = 0` when it cannot register the listener.
+          const object = hObj || jsObject;
+          const destination = destinationFromObject(object);
+          const hConn = object?._mqQueueManager;
           const qmid = ensureQueueManagerId(
             moduleExports,
             hConn,
@@ -433,7 +439,7 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
           const [gmo, md, buf] = rest as [
             MQGMOLike | undefined,
             MQMDLike | undefined,
-            Buffer | undefined
+            Buffer | undefined,
           ];
           const parentCtx = messageParentContext(
             moduleExports,
@@ -442,6 +448,8 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
             md,
             buf
           );
+
+          const producerContext = trace.getSpanContext(parentCtx);
 
           const span = self.tracer.startSpan(
             `process ${destination}`,
@@ -453,6 +461,7 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
                 'process',
                 qmid
               ),
+              links: producerContext ? [{ context: producerContext }] : [],
             },
             parentCtx
           );
@@ -509,10 +518,11 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
   }
 
   /**
-   * Sets error status and, on a reconnect-shaped error, drops the QMID
-   * cache entry. Does not end the span. Skips the status (and records no
-   * exception) for MQRC_NO_MSG_AVAILABLE - a timed-out get against an idle
-   * queue is routine, not a failure; every other error still ends up ERROR.
+   * Sets error status and `error.type` and, on a reconnect-shaped error,
+   * drops the QMID cache entry. Does not end the span. Skips both (and
+   * records no exception) for MQRC_NO_MSG_AVAILABLE - a timed-out get
+   * against an idle queue is routine, not a failure; every other error still
+   * ends up ERROR.
    */
   private markError(
     span: Span,
@@ -522,6 +532,7 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
     invalidateOnReconnect(hConn, err);
     if (err && !isRoutineNoMessage(err)) {
       const message = err instanceof Error ? err.message : String(err);
+      span.setAttribute(ATTR_ERROR_TYPE, errorType(err));
       span.setStatus({ code: SpanStatusCode.ERROR, message });
     }
   }
@@ -539,8 +550,8 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
    * Shared tail for `Put`/`PutSync`/`Put1`/`Put1Sync`/`GetSync`: they all take
    * a variable-length argument list ending *optionally* (Sync variants) in an
    * `(err, ...) => void` callback. If one was supplied, bind it (a native
-   * addon calling back into JS may lose the active context, see the session
-   * handoff section 7) and end the span from inside it. If none was
+   * addon calling back into JS may lose the active context) and end the span
+   * from inside it. If none was
    * supplied, the verb is being used in its throw-or-return-directly form,
    * so end the span synchronously around the call instead.
    *

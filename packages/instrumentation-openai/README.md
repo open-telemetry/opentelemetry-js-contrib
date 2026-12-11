@@ -34,9 +34,50 @@ sdk.start();
 process.once('beforeExit', async () => { await sdk.shutdown(); });
 ```
 
+## Configuration
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `captureMessageContent` | `'none' \| 'span_only'` | `'none'` | Use `'span_only'` to record messages and system instructions on spans. Text and tool arguments may contain sensitive data. Image, audio, and file input parts omit URL credentials, query strings, fragments, and binary payloads. |
+
+`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` takes precedence over the
+option. To migrate from boolean configuration, replace `true` with `span_only`
+and `false` with `none`. The old boolean values no longer enable capture.
+
 ## Semantic Conventions
 
-This package implements Semantic Convention [Version 1.36.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.36.0/docs/README.md) for Chat Completions, and Semantic Convention [Version 1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/README.md) for Responses API.
+Chat Completions, Embeddings, and Responses use `@opentelemetry/genai-util` for
+[GenAI spans and metrics](https://opentelemetry.io/docs/specs/semconv/gen-ai/).
+For SDK exceptions, `error.type` uses the error code when available, otherwise
+the error name or class (for example, `APIConnectionError`).
+The provider is `openai` even when the client uses a custom base URL. Legacy
+per-message logs and the old token histogram are no longer emitted. Streaming
+spans end when iteration completes, fails, or exits early, including when a
+reader cancels before its first read. A stream that is neither read nor closed
+can leave its span open.
+
+If a Responses stream ends without a terminal response event, the finish reason
+is `error` even if individual output items completed. Breaking out of the stream
+does not by itself mark the span as failed.
+
+Token usage counters are recorded only for strictly positive token counts (zero
+and omitted counts are skipped), and the reasoning output token counter is not
+split by `gen_ai.token.modality`.
+
+The instrumentation does not read or clone the SDK's response body. Awaiting
+the SDK promise after headers arrive still records parsed response and usage
+fields. If you only call `.asResponse()`, the span ends without those fields,
+even for streaming requests. You can inspect the headers and immediately await
+the same promise to capture the parsed response. A successful request that you
+never consume does not emit a finished span.
+
+With `span_only`, audio output is represented by its modality and available
+transcript, not the original audio bytes.
+
+To check the three operations against the GenAI semantic conventions, install
+the [conformance runner](https://github.com/open-telemetry/semantic-conventions-conformance/tree/main/tools/gen-ai/runner),
+its mock server, and its pinned Weaver version. Build the package, then run
+`npm run test:conformance -w @opentelemetry/instrumentation-openai`.
 
 ## Useful links
 
@@ -52,4 +93,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-openai
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-openai.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-openai.svg

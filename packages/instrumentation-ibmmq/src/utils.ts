@@ -3,7 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Attributes, Context, ROOT_CONTEXT, propagation } from '@opentelemetry/api';
+import {
+  Attributes,
+  Context,
+  ROOT_CONTEXT,
+  defaultTextMapGetter,
+} from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { ERROR_TYPE_VALUE_OTHER } from '@opentelemetry/semantic-conventions';
 import {
   ConnectionMeta,
   IbmMqModuleExports,
@@ -15,12 +22,13 @@ import {
   isMQErrorLike,
 } from './internal-types';
 import {
+  ATTR_IBM_MQ_BROWSE,
+  ATTR_IBM_MQ_QUEUE_MANAGER_ID,
   ATTR_MESSAGING_DESTINATION_NAME,
-  ATTR_MESSAGING_IBMMQ_QUEUE_MANAGER_ID,
   ATTR_MESSAGING_OPERATION_NAME,
   ATTR_MESSAGING_OPERATION_TYPE,
   ATTR_MESSAGING_SYSTEM,
-  MESSAGING_SYSTEM_VALUE_IBMMQ,
+  MESSAGING_SYSTEM_VALUE_IBM_MQ,
 } from './semconv';
 
 /**
@@ -54,11 +62,9 @@ export function isRoutineNoMessage(err: unknown): boolean {
 }
 
 /**
- * ponytail: invalidating the cache on 2545/2009 is unverified against a real
- * multi-instance queue manager (none in the lab this was built against) - it
- * only proves out on the next `ensureQueueManagerId` re-inquiry. Upgrade path
- * if it's ever wrong: a broker-side reproduction of an automatic client
- * reconnect landing on a different queue manager.
+ * Drops the cached queue manager entry on a reconnect-shaped error. This is
+ * not verified against a real multi-instance queue manager; it only proves
+ * out on the next `ensureQueueManagerId` re-inquiry.
  */
 export function invalidateOnReconnect(
   hConn: MQQueueManagerLike | undefined,
@@ -71,10 +77,9 @@ export function invalidateOnReconnect(
 
 /**
  * One MQINQ round trip (OpenSync MQOT_Q_MGR -> Inq MQCA_Q_MGR_IDENTIFIER ->
- * CloseSync), proven at 1.5-2.2ms against a live broker. Never call this per
- * message - see the session handoff, section 21.6. Errors (including
+ * CloseSync). Never call this per message. Errors (including
  * MQRC_NOT_AUTHORIZED) are swallowed: the caller gets `undefined` and the
- * attribute is simply omitted, matching the "graceful degradation" contract.
+ * attribute is simply omitted.
  */
 export function inquireQueueManagerId(
   mq: IbmMqModuleExports,
@@ -100,10 +105,19 @@ export function inquireQueueManagerId(
       }
       let qmid: string | undefined;
       try {
-        mq.Inq(hObj, [new mq.MQAttr(mq.MQC.MQCA_Q_MGR_IDENTIFIER)], (inqErr, sel) => {
-          const value = sel?.[0]?.value;
-          qmid = !inqErr && typeof value === 'string' ? value.trim() : undefined;
-        });
+        mq.Inq(
+          hObj,
+          [new mq.MQAttr(mq.MQC.MQCA_Q_MGR_IDENTIFIER)],
+          (inqErr, sel) => {
+            const value = sel?.[0]?.value;
+            // The QMID is an opaque, fixed width field. ibmmq already drops its
+            // padding; only trailing whitespace is removed here, never parsed.
+            qmid =
+              !inqErr && typeof value === 'string'
+                ? value.trimEnd()
+                : undefined;
+          }
+        );
       } catch {
         // Leave qmid undefined; the span simply omits the attribute.
       }
@@ -223,31 +237,77 @@ export function destinationFromObject(obj: MQObjectLike): string {
   return resolvedNameMap.get(obj) || obj?._name || '<<unknown>>';
 }
 
+/**
+ * `error.type` for a failed operation: the MQ reason code name (`MQRC_Q_FULL`)
+ * of an `MQError`, else the error's class name, else `_OTHER`. `mqrcstr` is
+ * "Unknown" for a reason code ibmmq has no name for.
+ */
+export function errorType(err: unknown): string {
+  if (isMQErrorLike(err) && err.mqrcstr && err.mqrcstr !== 'Unknown') {
+    return err.mqrcstr;
+  }
+  if (typeof err === 'object' && err !== null && err.constructor?.name) {
+    return err.constructor.name;
+  }
+  return ERROR_TYPE_VALUE_OTHER;
+}
+
+/**
+ * A get that uses `MQGMO_BROWSE_FIRST`, `MQGMO_BROWSE_NEXT` or
+ * `MQGMO_BROWSE_MSG_UNDER_CURSOR` reads the message and leaves it on the
+ * queue. The handle and co-operative browse options contain the
+ * `MQGMO_BROWSE_FIRST` bit.
+ */
+export function isBrowse(
+  mq: IbmMqModuleExports,
+  gmo: MQGMOLike | undefined
+): boolean {
+  const options = gmo?.Options;
+  if (typeof options !== 'number') return false;
+  const {
+    MQGMO_BROWSE_FIRST,
+    MQGMO_BROWSE_NEXT,
+    MQGMO_BROWSE_MSG_UNDER_CURSOR,
+  } = mq.MQC;
+  return (
+    (options &
+      (MQGMO_BROWSE_FIRST |
+        MQGMO_BROWSE_NEXT |
+        MQGMO_BROWSE_MSG_UNDER_CURSOR)) !==
+    0
+  );
+}
+
 export function buildMessagingAttributes(
   destination: string,
   operationType: string,
   operationName: string,
-  qmid: string | undefined
+  qmid: string | undefined,
+  browse = false
 ): Attributes {
   const attributes: Attributes = {
-    [ATTR_MESSAGING_SYSTEM]: MESSAGING_SYSTEM_VALUE_IBMMQ,
+    [ATTR_MESSAGING_SYSTEM]: MESSAGING_SYSTEM_VALUE_IBM_MQ,
     [ATTR_MESSAGING_DESTINATION_NAME]: destination,
     [ATTR_MESSAGING_OPERATION_TYPE]: operationType,
     [ATTR_MESSAGING_OPERATION_NAME]: operationName,
   };
   if (qmid !== undefined) {
-    attributes[ATTR_MESSAGING_IBMMQ_QUEUE_MANAGER_ID] = qmid;
+    attributes[ATTR_IBM_MQ_QUEUE_MANAGER_ID] = qmid;
+  }
+  if (browse) {
+    attributes[ATTR_IBM_MQ_BROWSE] = true;
   }
   return attributes;
 }
 
 /**
- * IBM's own `mqiotel.js` hook (`getTraceAfter`) runs inside `mqigeta.js`'s
- * `preJsAppCB`, one statement before our wrapped `Get` callback is invoked -
- * so by the time our `process` span exists, whatever link that hook tried to
- * add has already been discarded; there was no span yet to add it to. The
- * functions below read the same two message properties ourselves and turn
- * them into a parent context for the `process` span instead of a link.
+ * IBM's own `mqiotel.js` hook (`getOtelTraceAfter`) runs inside `mqigeta.js`'s
+ * `preJsAppCB`, one statement before our wrapped `Get` callback is invoked.
+ * It can only link whichever span is active at that point, and our `process`
+ * span does not exist yet, so that span never learns about the message's
+ * producer. The functions below read the same two message properties
+ * ourselves, so the `process` span can be parented on, and linked to, the
+ * producer's context.
  *
  * IBM's hook carries `traceparent`/`tracestate` in one of two places, and
  * which one is used is decided entirely by how the application asked for
@@ -363,6 +423,12 @@ function extractRfh2PropertyValue(
  * `getHeader`/`getAllProperties` - returns `undefined` rather than
  * surfacing to the application; a delivery callback is not the place for a
  * parse error to escape from.
+ *
+ * Known gap: if the application sets `OtelOpts.RemoveRFH2` on the GMO it
+ * passes to `Get`, `getOtelTraceAfter` strips the RFH2 header from the
+ * buffer (and rewrites `MQMD.Format`) before invoking the callback, so there
+ * is nothing left to read here and the `process` span has no parent or link.
+ * The message handle carrier is not affected by that option.
  */
 function rfh2Property(
   mq: IbmMqModuleExports,
@@ -411,11 +477,22 @@ function resolveMessageProperty(
 }
 
 /**
- * Builds the parent context for an async `Get` delivery's `process` span,
- * from whichever of the two carriers described above `TRACEPARENT_PROPERTY`
- * actually holds this message's properties. Returns `ROOT_CONTEXT` whenever
- * there is nothing to extract: no connection, no usable carrier, or no
- * `traceparent` in whichever carrier was present.
+ * `ibmmq` always writes `traceparent`/`tracestate` in the W3C Trace Context
+ * format, whatever propagator the application has registered, so they are
+ * read with the W3C propagator directly. The global propagator is not used:
+ * it may be a no-op, or configured for another format, and either would make
+ * the message context silently disappear.
+ */
+const w3cPropagator = new W3CTraceContextPropagator();
+
+/**
+ * Builds the context carried by an async `Get` delivery's message, from
+ * whichever of the two carriers described above `TRACEPARENT_PROPERTY`
+ * actually holds this message's properties. The producer's span context is
+ * reachable from it with `trace.getSpanContext`, to use as the `process`
+ * span's parent and as its link. Returns `ROOT_CONTEXT` whenever there is
+ * nothing to extract: no connection, no usable carrier, or no `traceparent`
+ * in whichever carrier was present.
  *
  * `ROOT_CONTEXT` here is deliberate, not `context.active()`. Inheriting
  * whatever context happens to be ambient when the listener fires is exactly
@@ -451,5 +528,5 @@ export function messageParentContext(
   );
   if (tracestateValue) carrier.tracestate = tracestateValue;
 
-  return propagation.extract(ROOT_CONTEXT, carrier);
+  return w3cPropagator.extract(ROOT_CONTEXT, carrier, defaultTextMapGetter);
 }

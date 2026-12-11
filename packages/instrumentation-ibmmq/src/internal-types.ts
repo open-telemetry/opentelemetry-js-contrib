@@ -77,8 +77,7 @@ export interface MQMDLike {
  * unchanged to `MQRFH2.getAllProperties`, which needs it to know where the
  * property folders end in the buffer.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface MQRFH2HeaderLike {}
+export type MQRFH2HeaderLike = object;
 
 /** Mirrors `MQIMPO` (lib/mqmpo.js): the query-mode flags `InqMp` needs. */
 export interface MQIMPOLike {
@@ -87,17 +86,20 @@ export interface MQIMPOLike {
 
 /**
  * Mirrors `MQPD` (lib/mqmpo.js), the property descriptor `InqMp` requires as
- * an argument. We never read or set any of its fields ourselves, so this
- * interface is intentionally empty - it exists only so `InqMp`'s signature
- * has something to require.
+ * an argument. We never read or set any of its fields ourselves, so it is
+ * left opaque - it exists only so `InqMp`'s signature has something to
+ * require.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface MQPDLike {}
+export type MQPDLike = object;
 
-/** Mirrors `MQError` (lib/mqitypes.js): a subclass of Error with mqcc/mqrc. */
+/**
+ * Mirrors `MQError` (lib/mqitypes.js): a subclass of Error with mqcc/mqrc.
+ * `mqrcstr` is the reason code name (`MQRC_NO_MSG_AVAILABLE`), or "Unknown".
+ */
 export interface MQErrorLike extends Error {
   mqcc: number;
   mqrc: number;
+  mqrcstr?: string;
 }
 
 export function isMQErrorLike(err: unknown): err is MQErrorLike {

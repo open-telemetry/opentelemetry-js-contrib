@@ -56,6 +56,9 @@ components:
     - hectorhdzg
   packages/instrumentation-amqplib:
     - blumamir
+  packages/instrumentation-anthropic:
+    - eternalcuriouslearner
+    - jacksonweber
   packages/instrumentation-cucumber:
     - Ugzuzg
   packages/instrumentation-dataloader:
@@ -63,7 +66,7 @@ components:
   packages/instrumentation-fs: []
     # Unmaintained
   packages/instrumentation-ibmmq:
-    - Aryan16138
+    - shashank-reddy-nr
   packages/instrumentation-kafkajs:
     - seemk
   packages/instrumentation-lru-memoizer:
@@ -146,6 +149,9 @@ components:
     - hectorhdzg
     - trentm
     - seemk
+  packages/instrumentation-openai-agents:
+    - eternalcuriouslearner
+    - jacksonweber
   packages/instrumentation-pg:
     - maryliag
     - raphael-theriault-swi
@@ -153,8 +159,8 @@ components:
     - seemk
   packages/instrumentation-redis:
     - blumamir
-  packages/instrumentation-restify: []
-    # Unmaintained
+  packages/instrumentation-restify:
+    - aryamohanan
   packages/instrumentation-router: []
     # Unmaintained
   packages/instrumentation-undici:
@@ -174,8 +180,6 @@ components:
     - martinkuba
     - pkanal
     - wolfgangcodes
-  packages/plugin-react-load:
-    - martinkuba
   packages/instrumentation-browser-navigation:
     - Abinet18
     - martinkuba

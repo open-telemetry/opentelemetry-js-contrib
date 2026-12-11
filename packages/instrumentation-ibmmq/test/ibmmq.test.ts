@@ -4,19 +4,44 @@
  */
 
 import * as assert from 'assert';
-import { SpanKind, SpanStatusCode, context, trace } from '@opentelemetry/api';
+import {
+  Context,
+  SpanKind,
+  SpanStatusCode,
+  TextMapGetter,
+  TextMapPropagator,
+  TextMapSetter,
+  context,
+  propagation,
+  trace,
+} from '@opentelemetry/api';
+import {
+  CompositePropagator,
+  W3CBaggagePropagator,
+  W3CTraceContextPropagator,
+} from '@opentelemetry/core';
 import {
   getTestSpans,
   registerInstrumentationTesting,
 } from '@opentelemetry/contrib-test-utils';
 import { IbmMqInstrumentation } from '../src';
-import { connectionMetaMap, invalidateOnReconnect } from '../src/utils';
+import {
+  ATTR_ERROR_TYPE,
+  ERROR_TYPE_VALUE_OTHER,
+} from '@opentelemetry/semantic-conventions';
+import {
+  connectionMetaMap,
+  errorType,
+  invalidateOnReconnect,
+} from '../src/utils';
 import {
   ATTR_MESSAGING_DESTINATION_NAME,
-  ATTR_MESSAGING_IBMMQ_QUEUE_MANAGER_ID,
+  ATTR_IBM_MQ_BROWSE,
+  ATTR_IBM_MQ_QUEUE_MANAGER_ID,
   ATTR_MESSAGING_OPERATION_NAME,
+  ATTR_MESSAGING_OPERATION_TYPE,
   ATTR_MESSAGING_SYSTEM,
-  MESSAGING_SYSTEM_VALUE_IBMMQ,
+  MESSAGING_SYSTEM_VALUE_IBM_MQ,
 } from '../src/semconv';
 import { MQErrorLike } from '../src/internal-types';
 
@@ -25,9 +50,36 @@ const instrumentation = registerInstrumentationTesting(
 );
 
 // The 48-byte space-padded field a real `MQINQ` returns; `inquireQueueManagerId`
-// must trim it (session handoff section 21).
+// must trim it.
 const FAKE_QMID = 'TESTQM_2026-08-31_09.07.16';
 const FAKE_QMID_PADDED = FAKE_QMID.padEnd(48, ' ');
+
+type TestSpan = ReturnType<typeof getTestSpans>[number];
+
+/** An `MQError` as ibmmq builds it: `mqrcstr` is the reason code name. */
+function mqError(mqrcstr: string, mqrc: number, verb: string): MQErrorLike {
+  return Object.assign(new Error(`${verb}: MQRC = ${mqrcstr} [${mqrc}]`), {
+    mqcc: 2,
+    mqrc,
+    mqrcstr,
+    verb,
+  });
+}
+
+/** The span is a child of, and links to, the producer's span context. */
+function assertParentedAndLinked(
+  span: TestSpan,
+  traceId: string,
+  spanId: string
+) {
+  assert.strictEqual(span.parentSpanContext?.traceId, traceId);
+  assert.strictEqual(span.parentSpanContext?.spanId, spanId);
+  assert.strictEqual(span.spanContext().traceId, traceId);
+  assert.strictEqual(span.links.length, 1);
+  assert.strictEqual(span.links[0].context.traceId, traceId);
+  assert.strictEqual(span.links[0].context.spanId, spanId);
+  assert.strictEqual(span.links[0].context.isRemote, true);
+}
 
 /**
  * Builds an RFH2 message body out of one or more "namevalue" folder
@@ -60,6 +112,7 @@ function createFakeMq() {
   let nextPutError: MQErrorLike | null = null;
   let nextGetError: MQErrorLike | null = null;
   let capturedGetCb: ((...args: unknown[]) => void) | null = null;
+  let qmidFromInq = FAKE_QMID_PADDED;
 
   class MQOD {
     ObjectName: string | null = '';
@@ -69,7 +122,10 @@ function createFakeMq() {
   }
 
   class MQAttr {
-    constructor(public selector: number, public value?: unknown) {}
+    constructor(
+      public selector: number,
+      public value?: unknown
+    ) {}
   }
 
   class MQIMPO {
@@ -99,6 +155,14 @@ function createFakeMq() {
       MQCA_Q_MGR_IDENTIFIER: 2032,
       MQHM_NONE: 0,
       MQHM_UNUSABLE_HMSG: -1,
+      // The real values (lib/mqidefs_darwin.js and friends).
+      MQGMO_WAIT: 1,
+      MQGMO_MSG_UNDER_CURSOR: 256,
+      MQGMO_BROWSE_FIRST: 16,
+      MQGMO_BROWSE_NEXT: 32,
+      MQGMO_BROWSE_MSG_UNDER_CURSOR: 2048,
+      MQGMO_BROWSE_HANDLE: 17825808,
+      MQGMO_BROWSE_CO_OP: 18874384,
       MQIMPO_CONVERT_VALUE: 32,
       MQIMPO_INQ_FIRST: 0,
       MQRC_PROPERTY_NOT_AVAILABLE: 2471,
@@ -136,6 +200,10 @@ function createFakeMq() {
     // the reconnect-invalidation path without a real broken connection.
     __setNextPutError(err: MQErrorLike | null) {
       nextPutError = err;
+    },
+    // Test-only seam: the raw value the queue manager inquiry returns.
+    __setQmidFromInq(value: string) {
+      qmidFromInq = value;
     },
     // Test-only seam: makes the *next* GetSync call fail, e.g. with the
     // MQRC_NO_MSG_AVAILABLE timeout every polling consumer sees routinely.
@@ -222,9 +290,9 @@ function createFakeMq() {
       return hConn;
     },
 
-    // Mirrors the live-lab fixture: alias TEST.ALIAS.Q resolves to
-    // DEV.QUEUE.1 on AryanMacOSQM1, same as a real `mq.Open` mutates `jsod`
-    // in place for an alias/clustered/dynamic-reply queue.
+    // Alias TEST.ALIAS.Q resolves to DEV.QUEUE.1 on TESTQM, same as a real
+    // `mq.Open` mutates `jsod` in place for an alias/clustered/dynamic-reply
+    // queue.
     Open(
       hConn: unknown,
       jsod: InstanceType<typeof MQOD>,
@@ -233,7 +301,7 @@ function createFakeMq() {
     ) {
       if (jsod.ObjectName === 'TEST.ALIAS.Q') {
         jsod.ResolvedQName = 'DEV.QUEUE.1';
-        jsod.ResolvedQMgrName = 'AryanMacOSQM1';
+        jsod.ResolvedQMgrName = 'TESTQM';
       }
       cb(null, {
         _hObj: ++nextId,
@@ -249,7 +317,7 @@ function createFakeMq() {
     ) {
       if (jsod.ObjectName === 'TEST.ALIAS.Q') {
         jsod.ResolvedQName = 'DEV.QUEUE.1';
-        jsod.ResolvedQMgrName = 'AryanMacOSQM1';
+        jsod.ResolvedQMgrName = 'TESTQM';
       }
       const hObj = {
         _hObj: ++nextId,
@@ -281,9 +349,7 @@ function createFakeMq() {
       cb(
         null,
         selectors.map(sel =>
-          sel.selector === 2032
-            ? new MQAttr(sel.selector, FAKE_QMID_PADDED)
-            : sel
+          sel.selector === 2032 ? new MQAttr(sel.selector, qmidFromInq) : sel
         )
       );
     },
@@ -328,7 +394,7 @@ function createFakeMq() {
     ) {
       if (jsod.ObjectName === 'TEST.ALIAS.Q') {
         jsod.ResolvedQName = 'DEV.QUEUE.1';
-        jsod.ResolvedQMgrName = 'AryanMacOSQM1';
+        jsod.ResolvedQMgrName = 'TESTQM';
       }
       const err = nextPutError;
       nextPutError = null;
@@ -344,7 +410,7 @@ function createFakeMq() {
     ) {
       if (jsod.ObjectName === 'TEST.ALIAS.Q') {
         jsod.ResolvedQName = 'DEV.QUEUE.1';
-        jsod.ResolvedQMgrName = 'AryanMacOSQM1';
+        jsod.ResolvedQMgrName = 'TESTQM';
       }
       const err = nextPutError;
       nextPutError = null;
@@ -391,7 +457,6 @@ function createFakeMq() {
 }
 
 describe('ibmmq instrumentation', () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let mq: any;
 
   beforeEach(() => {
@@ -399,7 +464,6 @@ describe('ibmmq instrumentation', () => {
     // Bypasses `require-in-the-middle` entirely - this package deliberately
     // never depends on the real `ibmmq` native addon (see README), so tests
     // drive the patched module exports directly instead of requiring it.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (instrumentation as any).patch(mq);
   });
 
@@ -416,7 +480,7 @@ describe('ibmmq instrumentation', () => {
     assert.strictEqual(span.kind, SpanKind.PRODUCER);
     assert.strictEqual(
       span.attributes[ATTR_MESSAGING_SYSTEM],
-      MESSAGING_SYSTEM_VALUE_IBMMQ
+      MESSAGING_SYSTEM_VALUE_IBM_MQ
     );
     assert.strictEqual(
       span.attributes[ATTR_MESSAGING_DESTINATION_NAME],
@@ -424,7 +488,7 @@ describe('ibmmq instrumentation', () => {
     );
     assert.strictEqual(span.attributes[ATTR_MESSAGING_OPERATION_NAME], 'send');
     assert.strictEqual(
-      span.attributes[ATTR_MESSAGING_IBMMQ_QUEUE_MANAGER_ID],
+      span.attributes[ATTR_IBM_MQ_QUEUE_MANAGER_ID],
       undefined
     );
   });
@@ -432,8 +496,8 @@ describe('ibmmq instrumentation', () => {
   it('prefers the queue name MQ resolved at Open over the requested name', () => {
     const hConn = mq.ConnSync('TESTQM');
 
-    // Mirrors the live-lab fixture: alias TEST.ALIAS.Q resolves to
-    // DEV.QUEUE.1. `Open` mutates `od` in place, same as a real `mq.Open`.
+    // Alias TEST.ALIAS.Q resolves to DEV.QUEUE.1. `Open` mutates `od` in
+    // place, same as a real `mq.Open`.
     const od = new mq.MQOD();
     od.ObjectName = 'TEST.ALIAS.Q';
     const aliasObj = mq.OpenSync(hConn, od, 0);
@@ -488,8 +552,8 @@ describe('ibmmq instrumentation', () => {
 
     const hConn = mq.ConnSync('TESTQM');
     // This fake resolves the inquiry synchronously; a real broker never
-    // does (session handoff section 21.6 - MQINQ is a network round trip),
-    // but the cache contract is the same either way.
+    // does (MQINQ is a network round trip), but the cache contract is the
+    // same either way.
     assert.strictEqual(connectionMetaMap.get(hConn)?.qmid, FAKE_QMID);
 
     const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
@@ -497,7 +561,7 @@ describe('ibmmq instrumentation', () => {
 
     const [span] = getTestSpans();
     assert.strictEqual(
-      span.attributes[ATTR_MESSAGING_IBMMQ_QUEUE_MANAGER_ID],
+      span.attributes[ATTR_IBM_MQ_QUEUE_MANAGER_ID],
       FAKE_QMID
     );
   });
@@ -519,7 +583,7 @@ describe('ibmmq instrumentation', () => {
 
         const [span] = getTestSpans();
         assert.strictEqual(
-          span.attributes[ATTR_MESSAGING_IBMMQ_QUEUE_MANAGER_ID],
+          span.attributes[ATTR_IBM_MQ_QUEUE_MANAGER_ID],
           FAKE_QMID
         );
         done();
@@ -546,7 +610,7 @@ describe('ibmmq instrumentation', () => {
           assert.strictEqual(span.name, 'send TEST.QUEUE');
           assert.strictEqual(span.kind, SpanKind.PRODUCER);
           assert.strictEqual(
-            span.attributes[ATTR_MESSAGING_IBMMQ_QUEUE_MANAGER_ID],
+            span.attributes[ATTR_IBM_MQ_QUEUE_MANAGER_ID],
             FAKE_QMID
           );
         }
@@ -583,14 +647,14 @@ describe('ibmmq instrumentation', () => {
     mq.PutSync(hObj, {}, {}, Buffer.from('y'));
     const [, retrySpan] = getTestSpans();
     assert.strictEqual(
-      retrySpan.attributes[ATTR_MESSAGING_IBMMQ_QUEUE_MANAGER_ID],
+      retrySpan.attributes[ATTR_IBM_MQ_QUEUE_MANAGER_ID],
       undefined
     );
 
     mq.PutSync(hObj, {}, {}, Buffer.from('z'));
     const [, , recachedSpan] = getTestSpans();
     assert.strictEqual(
-      recachedSpan.attributes[ATTR_MESSAGING_IBMMQ_QUEUE_MANAGER_ID],
+      recachedSpan.attributes[ATTR_IBM_MQ_QUEUE_MANAGER_ID],
       FAKE_QMID
     );
   });
@@ -672,7 +736,7 @@ describe('ibmmq instrumentation', () => {
     assert.strictEqual(connectionMetaMap.has(hConn), false);
   });
 
-  it('parents the async process span on the traceparent carried by the message handle', () => {
+  it('parents and links the async process span on the traceparent carried by the message handle', () => {
     const hConn = mq.ConnSync('TESTQM');
     const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
 
@@ -681,9 +745,9 @@ describe('ibmmq instrumentation', () => {
     });
 
     // IBM's own mqiotel.js hook runs one line before our wrapped callback,
-    // so by the time this instrumentation could add a link, there is no
-    // span to add it to - `messageParentContext` reads the same property
-    // off the same MsgHandle instead, and uses it as the span's parent.
+    // so it can only link whichever span is active then, never the process
+    // span - `messageParentContext` reads the same property off the same
+    // MsgHandle instead, and it becomes both the parent and a link.
     const traceId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     const spanId = 'bbbbbbbbbbbbbbbb';
     const gmo = mq.__createMessageHandle({
@@ -694,12 +758,10 @@ describe('ibmmq instrumentation', () => {
 
     const [span] = getTestSpans();
     assert.strictEqual(span.name, 'process TEST.QUEUE');
-    assert.strictEqual(span.parentSpanContext?.traceId, traceId);
-    assert.strictEqual(span.parentSpanContext?.spanId, spanId);
-    assert.strictEqual(span.spanContext().traceId, traceId);
+    assertParentedAndLinked(span, traceId, spanId);
   });
 
-  it('parents the async process span on a traceparent carried inline in an RFH2 body when no message handle was created', () => {
+  it('parents and links the async process span on a traceparent carried inline in an RFH2 body when no message handle was created', () => {
     const hConn = mq.ConnSync('TESTQM');
     const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
 
@@ -724,9 +786,7 @@ describe('ibmmq instrumentation', () => {
 
     const [span] = getTestSpans();
     assert.strictEqual(span.name, 'process TEST.QUEUE');
-    assert.strictEqual(span.parentSpanContext?.traceId, traceId);
-    assert.strictEqual(span.parentSpanContext?.spanId, spanId);
-    assert.strictEqual(span.spanContext().traceId, traceId);
+    assertParentedAndLinked(span, traceId, spanId);
   });
 
   it('leaves the async process span rootless on a non-RFH2 format with no message handle, without throwing', () => {
@@ -748,6 +808,7 @@ describe('ibmmq instrumentation', () => {
     const [span] = getTestSpans();
     assert.strictEqual(span.name, 'process TEST.QUEUE');
     assert.strictEqual(span.parentSpanContext, undefined);
+    assert.deepStrictEqual(span.links, []);
   });
 
   it('leaves the async process span rootless on a malformed RFH2 buffer, without throwing', () => {
@@ -773,6 +834,7 @@ describe('ibmmq instrumentation', () => {
     const [span] = getTestSpans();
     assert.strictEqual(span.name, 'process TEST.QUEUE');
     assert.strictEqual(span.parentSpanContext, undefined);
+    assert.deepStrictEqual(span.links, []);
   });
 
   it('leaves the async process span rootless when the message carries no traceparent, ignoring any ambient span', () => {
@@ -801,10 +863,120 @@ describe('ibmmq instrumentation', () => {
     );
     assert.ok(processSpan);
     assert.strictEqual(processSpan!.parentSpanContext, undefined);
+    assert.deepStrictEqual(processSpan!.links, []);
     assert.notStrictEqual(
       processSpan!.spanContext().traceId,
       ambientSpan.spanContext().traceId
     );
+  });
+
+  it('carries the tracestate of the message into the parent and the link of the async process span', () => {
+    const hConn = mq.ConnSync('TESTQM');
+    const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+
+    mq.Get(hObj, {}, {}, () => {
+      /* app's async delivery callback; not asserted on here */
+    });
+
+    const traceId = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    const spanId = 'ffffffffffffffff';
+    const gmo = mq.__createMessageHandle({
+      traceparent: `00-${traceId}-${spanId}-01`,
+      tracestate: 'vendor=value',
+    });
+
+    mq.__triggerGet(null, hObj, gmo, {}, Buffer.alloc(0), hConn);
+
+    const [span] = getTestSpans();
+    assertParentedAndLinked(span, traceId, spanId);
+    assert.strictEqual(
+      span.parentSpanContext?.traceState?.serialize(),
+      'vendor=value'
+    );
+    assert.strictEqual(
+      span.links[0].context.traceState?.serialize(),
+      'vendor=value'
+    );
+  });
+
+  describe('when the global propagator is not the W3C one', () => {
+    // `ibmmq` always writes W3C trace context, so the message must be read as
+    // W3C whatever the application registered globally.
+    class RecordingPropagator implements TextMapPropagator {
+      extractCalls = 0;
+      inject(_ctx: Context, _carrier: unknown, _setter: TextMapSetter) {}
+      extract(ctx: Context, _carrier: unknown, _getter: TextMapGetter) {
+        this.extractCalls++;
+        return ctx;
+      }
+      fields() {
+        return [];
+      }
+    }
+
+    const recording = new RecordingPropagator();
+
+    beforeEach(() => {
+      recording.extractCalls = 0;
+      propagation.disable();
+      propagation.setGlobalPropagator(recording);
+    });
+
+    afterEach(() => {
+      propagation.disable();
+      propagation.setGlobalPropagator(
+        new CompositePropagator({
+          propagators: [
+            new W3CTraceContextPropagator(),
+            new W3CBaggagePropagator(),
+          ],
+        })
+      );
+    });
+
+    it('still parents and links the async process span, without consulting it', () => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+
+      mq.Get(hObj, {}, {}, () => {
+        /* app's async delivery callback; not asserted on here */
+      });
+
+      const traceId = '11111111111111111111111111111111';
+      const spanId = '2222222222222222';
+      const gmo = mq.__createMessageHandle({
+        traceparent: `00-${traceId}-${spanId}-01`,
+      });
+
+      mq.__triggerGet(null, hObj, gmo, {}, Buffer.alloc(0), hConn);
+
+      const [span] = getTestSpans();
+      assertParentedAndLinked(span, traceId, spanId);
+      assert.strictEqual(recording.extractCalls, 0);
+    });
+  });
+
+  it('cannot parent or link the async process span once ibmmq has stripped the RFH2 header (OtelOpts.RemoveRFH2)', () => {
+    const hConn = mq.ConnSync('TESTQM');
+    const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+
+    mq.Get(hObj, {}, {}, () => {
+      /* app's async delivery callback; not asserted on here */
+    });
+
+    // With OtelOpts.RemoveRFH2, ibmmq reads the traceparent out of the RFH2
+    // header itself, then hands the callback the bare payload and the MQMD
+    // `Format` of the payload (not MQFMT_RF_HEADER_2): nothing is left to read.
+    const gmo = { MsgHandle: BigInt(mq.MQC.MQHM_NONE), Options: 0 };
+    const md = { Format: 'MQSTR' };
+    const buf = Buffer.from('payload after the RFH2 header was removed');
+
+    mq.__triggerGet(null, hObj, gmo, md, buf, hConn);
+
+    const [span] = getTestSpans();
+    assert.strictEqual(span.name, 'process TEST.QUEUE');
+    assert.strictEqual(span.parentSpanContext, undefined);
+    assert.deepStrictEqual(span.links, []);
   });
 
   it("runs the GetSync application callback in the caller's context, not the receive span's", () => {
@@ -827,5 +999,184 @@ describe('ibmmq instrumentation', () => {
     // span into anything the app schedules from its callback, e.g. a
     // `setImmediate` poll loop, chaining the next span onto this one.
     assert.strictEqual(spanSeenByCallback, callerSpan);
+  });
+
+  it('removes only the trailing padding of the QMID and keeps the rest as returned', () => {
+    instrumentation.setConfig({ emitQueueManagerId: true });
+    // Opaque: no leading or inner characters are touched, whatever the format.
+    mq.__setQmidFromInq(' QM 1/opaque-id'.padEnd(48, ' '));
+
+    const hConn = mq.ConnSync('TESTQM');
+    assert.strictEqual(connectionMetaMap.get(hConn)?.qmid, ' QM 1/opaque-id');
+  });
+
+  it('emits the messaging attributes of the semantic conventions on send, receive and process spans', () => {
+    const hConn = mq.ConnSync('TESTQM');
+    const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+
+    mq.PutSync(hObj, {}, {}, Buffer.from('hi'));
+    mq.GetSync(hObj, {}, {}, Buffer.alloc(0));
+    mq.Get(hObj, {}, {}, () => {});
+    mq.__triggerGet(null, hObj, { Options: 0 }, {}, Buffer.alloc(0), hConn);
+
+    const [send, receive, process] = getTestSpans();
+    for (const [span, name, kind, operation] of [
+      [send, 'send TEST.QUEUE', SpanKind.PRODUCER, 'send'],
+      [receive, 'receive TEST.QUEUE', SpanKind.CLIENT, 'receive'],
+      [process, 'process TEST.QUEUE', SpanKind.CONSUMER, 'process'],
+    ] as const) {
+      assert.strictEqual(span.name, name);
+      assert.strictEqual(span.kind, kind);
+      assert.strictEqual(span.attributes[ATTR_MESSAGING_SYSTEM], 'ibm.mq');
+      assert.strictEqual(
+        span.attributes[ATTR_MESSAGING_DESTINATION_NAME],
+        'TEST.QUEUE'
+      );
+      assert.strictEqual(
+        span.attributes[ATTR_MESSAGING_OPERATION_NAME],
+        operation
+      );
+      assert.strictEqual(
+        span.attributes[ATTR_MESSAGING_OPERATION_TYPE],
+        operation
+      );
+      assert.strictEqual(span.attributes[ATTR_ERROR_TYPE], undefined);
+      assert.strictEqual(span.attributes[ATTR_IBM_MQ_BROWSE], undefined);
+    }
+  });
+
+  describe('ibm.mq.browse', () => {
+    const getSyncAttributes = (options: number) => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+      mq.GetSync(hObj, {}, { Options: options }, Buffer.alloc(0));
+      return getTestSpans().at(-1)!.attributes;
+    };
+
+    it('is true on a receive that uses a browse option', () => {
+      for (const option of [
+        mq.MQC.MQGMO_BROWSE_FIRST,
+        mq.MQC.MQGMO_BROWSE_NEXT,
+        mq.MQC.MQGMO_BROWSE_MSG_UNDER_CURSOR,
+        // Handle and co-operative browse include the BROWSE_FIRST bit.
+        mq.MQC.MQGMO_BROWSE_HANDLE,
+        mq.MQC.MQGMO_BROWSE_CO_OP,
+        mq.MQC.MQGMO_WAIT | mq.MQC.MQGMO_BROWSE_NEXT,
+      ]) {
+        assert.strictEqual(getSyncAttributes(option)[ATTR_IBM_MQ_BROWSE], true);
+      }
+    });
+
+    it('is not set on a destructive receive, even one using MQGMO_MSG_UNDER_CURSOR', () => {
+      assert.strictEqual(
+        getSyncAttributes(mq.MQC.MQGMO_WAIT | mq.MQC.MQGMO_MSG_UNDER_CURSOR)[
+          ATTR_IBM_MQ_BROWSE
+        ],
+        undefined
+      );
+    });
+
+    it('is not set on a receive without a GMO', () => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+      mq.GetSync(hObj, {}, undefined, Buffer.alloc(0));
+      assert.strictEqual(
+        getTestSpans()[0].attributes[ATTR_IBM_MQ_BROWSE],
+        undefined
+      );
+    });
+  });
+
+  describe('error.type', () => {
+    it('is the reason code name on a failed send, with the error status', () => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+      mq.__setNextPutError(mqError('MQRC_Q_FULL', 2053, 'PUT'));
+
+      assert.throws(() => mq.PutSync(hObj, {}, {}, Buffer.from('x')));
+
+      const [span] = getTestSpans();
+      assert.strictEqual(span.attributes[ATTR_ERROR_TYPE], 'MQRC_Q_FULL');
+      assert.strictEqual(span.status.code, SpanStatusCode.ERROR);
+    });
+
+    it('is the reason code name on a failed receive and a failed async delivery', () => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+
+      mq.__setNextGetError(mqError('MQRC_NOT_AUTHORIZED', 2035, 'GET'));
+      assert.throws(() => mq.GetSync(hObj, {}, {}, Buffer.alloc(0)));
+
+      mq.Get(hObj, {}, {}, () => {});
+      mq.__triggerGet(mqError('MQRC_CONNECTION_BROKEN', 2009, 'GET'), hObj);
+
+      const [receive, process] = getTestSpans();
+      assert.strictEqual(
+        receive.attributes[ATTR_ERROR_TYPE],
+        'MQRC_NOT_AUTHORIZED'
+      );
+      assert.strictEqual(process.name, 'process TEST.QUEUE');
+      assert.strictEqual(
+        process.attributes[ATTR_ERROR_TYPE],
+        'MQRC_CONNECTION_BROKEN'
+      );
+    });
+
+    it('is not set for MQRC_NO_MSG_AVAILABLE, which is not a failure', () => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+      mq.__setNextGetError(mqError('MQRC_NO_MSG_AVAILABLE', 2033, 'GET'));
+
+      assert.throws(() => mq.GetSync(hObj, {}, {}, Buffer.alloc(0)));
+
+      const [span] = getTestSpans();
+      assert.strictEqual(span.attributes[ATTR_ERROR_TYPE], undefined);
+      assert.strictEqual(span.status.code, SpanStatusCode.UNSET);
+    });
+
+    it('is the error class name when the application callback of a process span throws', () => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+      mq.Get(hObj, {}, {}, () => {
+        throw new TypeError('boom');
+      });
+
+      assert.throws(
+        () =>
+          mq.__triggerGet(
+            null,
+            hObj,
+            { Options: 0 },
+            {},
+            Buffer.alloc(0),
+            hConn
+          ),
+        TypeError
+      );
+
+      const [span] = getTestSpans();
+      assert.strictEqual(span.attributes[ATTR_ERROR_TYPE], 'TypeError');
+      assert.strictEqual(span.status.code, SpanStatusCode.ERROR);
+    });
+
+    it('keeps the queue name when ibmmq fails to register the Get listener (hObj is 0)', () => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+      mq.Get(hObj, {}, {}, () => {});
+
+      mq.__triggerGet(mqError('MQRC_HCONN_ERROR', 2018, 'GET[async]'), 0);
+
+      const [span] = getTestSpans();
+      assert.strictEqual(span.name, 'process TEST.QUEUE');
+      assert.strictEqual(span.attributes[ATTR_ERROR_TYPE], 'MQRC_HCONN_ERROR');
+    });
+
+    it('falls back to the class name, then to _OTHER', () => {
+      // A reason code ibmmq has no name for.
+      assert.strictEqual(errorType(mqError('Unknown', 9999, 'PUT')), 'Error');
+      assert.strictEqual(errorType(new RangeError('x')), 'RangeError');
+      assert.strictEqual(errorType('a string'), ERROR_TYPE_VALUE_OTHER);
+      assert.strictEqual(errorType(undefined), ERROR_TYPE_VALUE_OTHER);
+    });
   });
 });
