@@ -340,7 +340,7 @@ into role/part arrays for the input and output message attributes. It preserves 
 roles, tuple and string-array inputs, tool/function-call envelopes, server-tool
 result IDs, reasoning, multimodal content, and unknown provider-specific parts.
 Inline image data URLs and SDK multimedia `base64` fields are validated locally
-and decoded into raw `Uint8Array` blob content. A local JSON serializer encodes those
+and decoded into raw `Uint8Array` blob content. `genai-util` encodes those
 bytes as base64 for input and output message attributes. Valid padded and
 unpadded inputs preserve the same bytes, not their original encoded spelling.
 Invalid encoding (including malformed padding or nonzero unused pad bits) is
@@ -351,10 +351,10 @@ through that fallback.
 Base64 validation is a linear, constant-space scan without a regexp stack or an
 instrumentation-imposed payload-size cap.
 
-`parseInputMessages` and `parseOutputMessages` return structured models for
-instrumentation code. The internal `messages` wrapper serializes those arrays
-and diagnoses normalization or serialization failures without logging their
-contents.
+Workflows pass structured input messages to `startLocalAgent` and add structured
+output messages when the operation succeeds. Batch results are parsed individually
+in SDK result order. `genai-util` writes captured messages to the finished span,
+not to the attributes used for sampling.
 
 These adapters are not a public LangChain instrumentation API. The workflow
 lifecycle uses them only when content capture is enabled.

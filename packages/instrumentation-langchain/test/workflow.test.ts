@@ -1020,6 +1020,78 @@ describe('LangChain non-streaming workflows', () => {
     }
   });
 
+  it('snapshots nested workflow input before the SDK changes it', async () => {
+    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    const args = { text: 'before' };
+    const bytes = Buffer.from([255, 1, 255]).subarray(1, 2);
+    class ProviderData {
+      privateValue = 'not exported';
+      toJSON() {
+        return { text: args.text };
+      }
+    }
+    const input = [
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool_call', args },
+          { type: 'blob', modality: 'image', content: bytes },
+          { type: 'custom', data: new ProviderData() },
+        ],
+      },
+    ];
+    const flow = RunnableSequence.from([
+      RunnableLambda.from(() => {
+        args.text = 'after';
+        bytes[0] = 2;
+        return input;
+      }),
+      RunnableLambda.from(value => value),
+    ]);
+    expect(await flow.invoke(input)).toBe(input);
+    const { attributes } = getTestSpans()[0];
+    for (const [direction, text, binary] of [
+      ['input', 'before', 'AQ=='],
+      ['output', 'after', 'Ag=='],
+    ]) {
+      expect(
+        JSON.parse(String(attributes[`gen_ai.${direction}.messages`]))
+      ).toEqual([
+        {
+          role: 'assistant',
+          parts: [
+            { type: 'tool_call', arguments: { text } },
+            { type: 'blob', modality: 'image', content: binary },
+            { type: 'custom', data: { text } },
+          ],
+        },
+      ]);
+    }
+  });
+
+  it('omits unserializable messages without losing the span or SDK result', async () => {
+    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    for (const value of [
+      circular,
+      BigInt(42),
+      {
+        toJSON() {
+          throw new Error('invalid JSON');
+        },
+      },
+    ]) {
+      resetMemoryExporter();
+      const input = [{ role: 'user', content: [{ type: 'custom', value }] }];
+      expect(await identity().invoke(input)).toBe(input);
+      const [span] = getTestSpans();
+      expect(span.status.code).toBe(SpanStatusCode.UNSET);
+      expect(span.attributes['gen_ai.input.messages']).toBeUndefined();
+      expect(span.attributes['gen_ai.output.messages']).toBeUndefined();
+    }
+  });
+
   for (const capture of [false, true]) {
     it(`captures public prompt values and string message arrays (capture=${capture})`, async () => {
       instrumentation.setConfig({
@@ -1266,10 +1338,8 @@ describe('LangChain non-streaming workflows', () => {
         'gen_ai.operation.name': 'invoke_workflow',
         'gen_ai.agent.name': 'greeting',
         'gen_ai.conversation.id': 'thread',
-        'gen_ai.input.messages': JSON.stringify([
-          { role: 'user', parts: [{ type: 'text', content: 'hello' }] },
-        ]),
       });
+      expect(attributes['gen_ai.input.messages']).toBeUndefined();
       expect(exporter.getFinishedSpans()).toHaveLength(1);
     } finally {
       parent.end();

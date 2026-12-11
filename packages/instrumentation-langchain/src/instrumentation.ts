@@ -16,8 +16,6 @@ import {
 } from '@opentelemetry/api';
 import { hrTime, isTracingSuppressed } from '@opentelemetry/core';
 import {
-  ATTR_GEN_AI_INPUT_MESSAGES,
-  ATTR_GEN_AI_OUTPUT_MESSAGES,
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
   type LocalAgentInvocation,
   TelemetryHandler,
@@ -39,11 +37,11 @@ import type * as PregelModule from '@langchain/langgraph/pregel';
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
 import { LangChainInstrumentationConfig } from './types';
 import {
-  batchOutputMessages,
   isRecord,
-  messages,
+  parseBatchOutputMessages,
   parseInputMessages,
   parseOutputMessages,
+  snapshotInputMessages,
 } from './content';
 import { addToolCallbacks, getToolContext } from './tool-callbacks';
 import { addGraphCallbacks, getGraphContext } from './graph-callbacks';
@@ -1190,10 +1188,6 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       this._diag.warn('LangChain: retrying workflow telemetry without metrics');
       telemetry = this._createTelemetry({ getMeter: createNoopMeter });
     }
-    // Sample the original input, before the SDK can mutate graph state.
-    const content = telemetry.shouldCaptureContent()
-      ? messages(input, this._diag)
-      : undefined;
     return {
       invocation: telemetry.startLocalAgent({
         operationName: GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
@@ -1201,10 +1195,9 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
           this._stringConfigValue(options, 'runName') ??
           this._stringConfigValue(target, 'name'),
         conversationId: this._conversationId(options),
-        attributes:
-          content === undefined
-            ? undefined
-            : { [ATTR_GEN_AI_INPUT_MESSAGES]: content },
+        inputMessages: telemetry.shouldCaptureContent()
+          ? snapshotInputMessages(input, this._diag)
+          : undefined,
         parentContext: parent,
       }),
       batch,
@@ -1331,11 +1324,10 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     const endTime = hrTime();
     try {
       if (!failure && invocation.shouldCaptureContent()) {
-        const content = batch
-          ? batchOutputMessages(output, this._diag)
-          : messages(output, this._diag, 'assistant');
-        if (content !== undefined)
-          invocation.setAttribute(ATTR_GEN_AI_OUTPUT_MESSAGES, content);
+        const messages = batch
+          ? parseBatchOutputMessages(output, this._diag)
+          : parseOutputMessages(output, this._diag);
+        if (messages) invocation.addOutputMessages(messages);
       }
     } catch {
       this._diag.warn('LangChain: could not extract operation telemetry');
