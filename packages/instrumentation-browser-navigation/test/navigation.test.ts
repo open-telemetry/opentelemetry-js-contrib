@@ -157,6 +157,26 @@ describe('Browser Navigation Instrumentation', () => {
       }, 10);
     });
 
+    it('should export LogRecord for browser.navigation when enabled after DOMContentLoaded but before load', () => {
+      // An async script that runs after DOMContentLoaded sees 'interactive'
+      // until the load event, and DOMContentLoaded does not fire again.
+      sandbox.stub(Document.prototype, 'readyState').get(() => 'interactive');
+      instrumentation = new BrowserNavigationInstrumentation({
+        enabled: false,
+        useNavigationApiIfAvailable: false,
+      });
+      instrumentation.enable();
+
+      const records = exporter.getFinishedLogRecords();
+      assert.strictEqual(records.length, 1);
+      assert.strictEqual(records[0].eventName, EVENT_NAME);
+      assert.deepEqual(records[0].attributes, {
+        [ATTR_URL_FULL]: document.documentURI,
+        [ATTR_BROWSER_NAVIGATION_SAME_DOCUMENT]: false,
+        [ATTR_BROWSER_NAVIGATION_HASH_CHANGE]: false,
+      });
+    });
+
     it('should export LogRecord for browser.navigation with type push when history.pushState() is called', done => {
       const vpStartTime = 16842729000 * 1000000;
 
