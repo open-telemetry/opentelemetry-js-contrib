@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-web-exception-v0.19.1...instrumentation-web-exception-v0.19.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **browser:** set the base _enabled flag so isEnabled() reports state ([#3822](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3822)) ([588581a](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/588581a6989d8bc91ffcee317deecf90a7ff9e7f))
+
 ## [0.19.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-web-exception-v0.19.0...instrumentation-web-exception-v0.19.1) (2026-12-03)
 
 

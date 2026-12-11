@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.74.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-graphql-v0.74.1...instrumentation-graphql-v0.74.2) (2026-12-11)
+
+
+### Performance Improvements
+
+* **instrumentation-graphql:** use named imports from @opentelemetry/api ([#3941](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3941)) ([748ffae](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/748ffaec49bb58c2efc52284f9c0a753711ceb27))
+
 ## [0.74.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-graphql-v0.74.0...instrumentation-graphql-v0.74.1) (2026-12-03)
 
 

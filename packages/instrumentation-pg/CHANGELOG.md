@@ -1,6 +1,15 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.79.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-pg-v0.79.1...instrumentation-pg-v0.79.2) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/sql-common bumped from ^0.43.1 to ^0.43.2
+
 ## [0.79.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-pg-v0.79.0...instrumentation-pg-v0.79.1) (2026-12-03)
 
 

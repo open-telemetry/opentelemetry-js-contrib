@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/resource-detector-aws",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "description": "OpenTelemetry SDK resource detector for AWS",
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.cts",

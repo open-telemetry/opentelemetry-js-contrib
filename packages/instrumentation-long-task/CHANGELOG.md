@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.70.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-long-task-v0.70.1...instrumentation-long-task-v0.70.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **browser:** set the base _enabled flag so isEnabled() reports state ([#3822](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3822)) ([588581a](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/588581a6989d8bc91ffcee317deecf90a7ff9e7f))
+
 ## [0.70.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-long-task-v0.70.0...instrumentation-long-task-v0.70.1) (2026-12-03)
 
 

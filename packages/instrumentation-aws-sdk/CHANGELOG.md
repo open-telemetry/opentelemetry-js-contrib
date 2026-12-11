@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.81.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-sdk-v0.81.1...instrumentation-aws-sdk-v0.81.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **instrumentation-aws-sdk:** record final output token count for streamed Claude responses ([#3830](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3830)) ([ea7f9b3](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/ea7f9b322d733b2cdf6f9ceae511a3419b1dda5b))
+
 ## [0.81.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-sdk-v0.81.0...instrumentation-aws-sdk-v0.81.1) (2026-12-03)
 
 

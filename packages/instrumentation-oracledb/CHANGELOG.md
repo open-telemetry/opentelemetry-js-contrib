@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.51.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-oracledb-v0.51.1...instrumentation-oracledb-v0.51.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **instrumentation-oracledb:** instrument oracledb loaded via ESM import ([#3894](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3894)) ([daecf5f](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/daecf5fb6ac43345fc1137d48c474101681790ff))
+
 ## [0.51.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-oracledb-v0.51.0...instrumentation-oracledb-v0.51.1) (2026-12-03)
 
 

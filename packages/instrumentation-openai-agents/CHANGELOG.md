@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-openai-agents-v0.3.1...instrumentation-openai-agents-v0.3.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **instrumentation-openai-agents:** record run errors when the SDK ends the trace first ([#3970](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3970)) ([b63c0ae](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/b63c0aeb26ed65e6deee777c319ce04876293c55))
+
 ## [0.3.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-openai-agents-v0.3.0...instrumentation-openai-agents-v0.3.1) (2026-12-03)
 
 

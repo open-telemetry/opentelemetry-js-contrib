@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.61.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-gcp-v0.61.1...resource-detector-gcp-v0.61.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **resource-detector-gcp:** upgrade gcp-metadata to v9 ([#3953](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3953)) ([4e854ee](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/4e854ee4b066bf72e3f41a024932161116b98abe))
+
 ## [0.61.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-gcp-v0.61.0...resource-detector-gcp-v0.61.1) (2026-12-03)
 
 

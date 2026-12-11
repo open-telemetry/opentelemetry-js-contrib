@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.35.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-azure-v0.34.1...resource-detector-azure-v0.35.0) (2026-12-11)
+
+
+### Features
+
+* **resource-detector-azure:** add App Service identity attributes ([#3705](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3705)) ([0d12082](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/0d12082475d0bd284996f8c6f7cc943af40bb4eb))
+
 ## [0.34.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-azure-v0.34.0...resource-detector-azure-v0.34.1) (2026-12-03)
 
 

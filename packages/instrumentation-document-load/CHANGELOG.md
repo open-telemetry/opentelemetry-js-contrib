@@ -1,6 +1,15 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.71.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-document-load-v0.71.1...instrumentation-document-load-v0.71.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **browser:** set the base _enabled flag so isEnabled() reports state ([#3822](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3822)) ([588581a](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/588581a6989d8bc91ffcee317deecf90a7ff9e7f))
+* **document-load:** ignore zero-valued navigation timings ([#3693](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3693)) ([03dd7e0](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/03dd7e0532258fd3baff519abf7881851e50c394))
+* **instrumentation-document-load:** cancel the pending page load collection on disable() and re-enable ([#3935](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3935)) ([555ca22](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/555ca2231789aa73ebd95853c45470254a36cbc6))
+
 ## [0.71.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-document-load-v0.71.0...instrumentation-document-load-v0.71.1) (2026-12-03)
 
 

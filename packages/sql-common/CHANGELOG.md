@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.43.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/sql-common-v0.43.1...sql-common-v0.43.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **sql-common:** look for the block comment terminator after the opener ([#3647](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3647)) ([d8e987e](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/d8e987e5837542ed80262b2340f08ef69a25a75a))
+
 ## [0.43.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/sql-common-v0.43.0...sql-common-v0.43.1) (2026-11-05)
 
 
