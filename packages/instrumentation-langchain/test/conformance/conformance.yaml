@@ -3,7 +3,7 @@ instrumented_library: '@langchain/core'
 instrumentation_library: '@opentelemetry/instrumentation-langchain'
 
 weaver:
-  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@aa3b7f4394245fec260013898049780975a407a4[model]
+  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@f6929856c11c99f2c39fd66456cecc3251ac5f44[model]
 
 env:
   LANGSMITH_TRACING: 'false'
@@ -33,15 +33,6 @@ scenarios:
 
   graph_content_disabled:
     run: node graph.cjs
-    expected_violations:
-      - id: instrumentation_scope_schema_url_missing
-        reason: Graphs reuse the existing workflow tracer and meter without a schema URL. Tracked in https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3668.
-      - id: genai_span_name_format
-        context:
-          expected_form: invoke_workflow
-          keyed_attr: gen_ai.workflow.name
-          operation: invoke_workflow
-        reason: The runner still keys workflow span names on gen_ai.workflow.name rather than gen_ai.agent.name after https://github.com/open-telemetry/semantic-conventions-genai/pull/571.
     env:
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
     spans:
@@ -63,15 +54,6 @@ scenarios:
 
   graph_content_enabled:
     run: node graph.cjs
-    expected_violations:
-      - id: instrumentation_scope_schema_url_missing
-        reason: Graphs reuse the existing workflow tracer and meter without a schema URL. Tracked in https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3668.
-      - id: genai_span_name_format
-        context:
-          expected_form: invoke_workflow
-          keyed_attr: gen_ai.workflow.name
-          operation: invoke_workflow
-        reason: The runner still keys workflow span names on gen_ai.workflow.name rather than gen_ai.agent.name after https://github.com/open-telemetry/semantic-conventions-genai/pull/571.
     env:
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
@@ -93,15 +75,6 @@ scenarios:
 
   graph_stream:
     run: node graph.cjs stream
-    expected_violations:
-      - id: instrumentation_scope_schema_url_missing
-        reason: Graphs reuse the existing workflow tracer and meter without a schema URL. Tracked in https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3668.
-      - id: genai_span_name_format
-        context:
-          expected_form: invoke_workflow
-          keyed_attr: gen_ai.workflow.name
-          operation: invoke_workflow
-        reason: The runner still keys workflow span names on gen_ai.workflow.name rather than gen_ai.agent.name after https://github.com/open-telemetry/semantic-conventions-genai/pull/571.
     env:
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
@@ -122,15 +95,6 @@ scenarios:
 
   graph_error:
     run: node graph.cjs error
-    expected_violations:
-      - id: instrumentation_scope_schema_url_missing
-        reason: Graphs reuse the existing workflow tracer and meter without a schema URL. Tracked in https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3668.
-      - id: genai_span_name_format
-        context:
-          expected_form: invoke_workflow
-          keyed_attr: gen_ai.workflow.name
-          operation: invoke_workflow
-        reason: The runner still keys workflow span names on gen_ai.workflow.name rather than gen_ai.agent.name after https://github.com/open-telemetry/semantic-conventions-genai/pull/571.
     env:
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:

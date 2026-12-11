@@ -302,14 +302,12 @@ values produce content-free warnings and disable capture, even when the
 environment variable is set to `'SPAN_ONLY'`. Content can contain sensitive
 data; enable capture deliberately.
 
-Workflow spans use the standard OpenTelemetry tracer, span and context APIs
-directly, with the instrumentation-owned tracer (including `setTracerProvider`).
-Config/provider updates apply to future invocations. In-flight invocations finish
-with their original span, content setting and duration histogram. Disabling
-instrumentation does not abandon in-flight spans or duration recordings.
-`setMeterProvider` configures the provider used for workflow and tool duration
-metrics. Tool invocations use the same configured providers through the shared
-GenAI telemetry handler, with its GenAI schema URL.
+Workflows and graphs use `TelemetryHandler.startLocalAgent` with
+`operationName: 'invoke_workflow'`. Their spans and duration metrics use the
+same GenAI schema URL as tools and local agents. `setTracerProvider`,
+`setMeterProvider` and capture configuration changes apply to future invocations.
+In-flight invocations finish with their original providers and capture mode,
+even if the instrumentation is disabled.
 
 Multiple instrumentation instances share one workflow wrapper per method.
 The most recently enabled instance supplies configuration and providers, without
@@ -328,9 +326,6 @@ Agent config tracking also stays installed because LangChain can copy
 `mergeConfigs` when it loads. The hook uses the merged config's identity to
 recognize the agent's own graph call. It does not emit the config as telemetry.
 
-The existing workflow implementation remains unchanged. Its adoption of a
-shared workflow API is deferred until that API is ready.
-
 Failed operations record `error.type` (the error name, or `_OTHER`) and ERROR
 status, but never the original error message, stack or exception event, even
 when content capture is enabled. SDK errors and returned objects/Promises are
@@ -344,7 +339,7 @@ into role/part arrays for the input and output message attributes. It preserves 
 roles, tuple and string-array inputs, tool/function-call envelopes, server-tool
 result IDs, reasoning, multimodal content, and unknown provider-specific parts.
 Inline image data URLs and SDK multimedia `base64` fields are validated locally
-and decoded into raw `Uint8Array` blob content. A local JSON serializer encodes those
+and decoded into raw `Uint8Array` blob content. `genai-util` encodes those
 bytes as base64 for input and output message attributes. Valid padded and
 unpadded inputs preserve the same bytes, not their original encoded spelling.
 Invalid encoding (including malformed padding or nonzero unused pad bits) is
@@ -355,10 +350,10 @@ through that fallback.
 Base64 validation is a linear, constant-space scan without a regexp stack or an
 instrumentation-imposed payload-size cap.
 
-`parseInputMessages` and `parseOutputMessages` return structured models for
-instrumentation code. The internal `messages` wrapper serializes those arrays
-and diagnoses normalization or serialization failures without logging their
-contents.
+Workflows pass structured input messages to `startLocalAgent` and add structured
+output messages when the operation succeeds. Batch results are parsed individually
+in SDK result order. `genai-util` writes captured messages to the finished span,
+not to the attributes used for sampling.
 
 These adapters are not a public LangChain instrumentation API. The workflow
 lifecycle uses them only when content capture is enabled.
@@ -397,9 +392,8 @@ This is scoped regression proof, not the later full migration conformance suite.
 This package uses the experimental GenAI conventions
 `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.conversation.id`,
 `gen_ai.input.messages`, `gen_ai.output.messages`, and
-`gen_ai.invoke_agent.duration`. Their exact provenance is pinned in this
-package's `src/semconv.ts`. Stable `error.type` is imported from
-`@opentelemetry/semantic-conventions`.
+`gen_ai.invoke_agent.duration`. `@opentelemetry/genai-util` supplies these
+conventions and records `error.type` on failures.
 
 Composed workflows and application-defined graphs follow the
 `gen_ai.invoke_agent.internal` span convention, while keeping
@@ -430,18 +424,9 @@ The scenarios execute real offline tools, graphs, and agents and export spans an
 OTLP/gRPC to Weaver. They cover capture disabled, capture enabled and execution
 failure, graph streaming, and tool results whose JSON serialization is not an object. Reports are
 written under the package's ignored `coverage` directory.
-Tool spans and metrics include the shared handler's schema URL, so no missing
-schema-URL exception is needed for tools. Graph scenarios reuse the existing
-workflow tracer/meter, which lack a schema URL. Each graph scenario declares
-that specific expected violation under the
-[migration tracking issue](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3668).
-Graph scenarios explicitly classify workflows as `gen_ai.invoke_agent.internal`.
-They also declare the runner's outdated workflow span-name check as an expected
-violation, scoped to its use of the retired `gen_ai.workflow.name` attribute.
-Regression tests assert the correct names with `gen_ai.agent.name`.
-These compatibility declarations can be removed once the upstream runner
-adopts the merged invocation conventions. Upstream policies and tool expectations
-are unchanged.
+Graph scenarios classify workflows as `gen_ai.invoke_agent.internal` and check
+the shared schema URL and the `invoke_workflow {gen_ai.agent.name}` span name
+without expected violations.
 No provider requests or Docker containers are needed.
 
 ## Useful links

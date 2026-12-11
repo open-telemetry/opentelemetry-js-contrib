@@ -310,10 +310,12 @@ async function main() {
       }
       const collected = await reader.collect();
       assert.deepEqual(collected.errors, []);
-      const metric = collected.resourceMetrics.scopeMetrics.flatMap(
-        scope => scope.metrics
-      )[0];
-      assert.equal(metric.descriptor.name, 'gen_ai.invoke_agent.duration');
+      const metric = collected.resourceMetrics.scopeMetrics
+        .flatMap(scope => scope.metrics)
+        .find(
+          metric => metric.descriptor.name === 'gen_ai.invoke_agent.duration'
+        );
+      assert.ok(metric, 'workflow duration histogram was not exported');
       assert.equal(metric.dataPointType, DataPointType.HISTOGRAM);
       assert.equal(
         metric.dataPoints.reduce(

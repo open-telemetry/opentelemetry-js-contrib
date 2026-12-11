@@ -17,13 +17,13 @@ import {
 } from '@langchain/core/prompt_values';
 import * as sinon from 'sinon';
 import {
-  messages,
+  parseBatchOutputMessages,
   parseInputMessages,
   parseOutputMessages,
 } from '../src/content';
 
 describe('LangChain content mapping', () => {
-  const convert = (value: unknown) => JSON.parse(messages(value, diag)!);
+  const convert = (value: unknown) => parseInputMessages(value, diag)!;
 
   it('preserves all message roles and tuple inputs', () => {
     expect(
@@ -33,7 +33,7 @@ describe('LangChain content mapping', () => {
         ['human', 'user'],
         ['ai', 'assistant'],
         { role: 'custom', content: 'custom' },
-      ]).map((message: { role: string }) => message.role)
+      ]).map(message => message.role)
     ).toEqual(['system', 'developer', 'user', 'assistant', 'custom']);
   });
 
@@ -51,23 +51,18 @@ describe('LangChain content mapping', () => {
   });
 
   it('treats strings in message arrays as human messages, not outer tuples', () => {
-    for (const defaultRole of ['user', 'assistant']) {
-      expect(
-        JSON.parse(messages(['human', 'question'], diag, defaultRole)!)
-      ).toEqual(
+    for (const parse of [parseInputMessages, parseOutputMessages]) {
+      expect(parse(['human', 'question'], diag)).toEqual(
         ['human', 'question'].map(content => ({
           role: 'user',
           parts: [{ type: 'text', content }],
         }))
       );
       expect(
-        JSON.parse(
-          messages(
-            ['question', ['ai', 'answer'], new SystemMessage('instructions')],
-            diag,
-            defaultRole
-          )!
-        ).map((message: { role: string }) => message.role)
+        parse(
+          ['question', ['ai', 'answer'], new SystemMessage('instructions')],
+          diag
+        )?.map(message => message.role)
       ).toEqual(['user', 'assistant', 'system']);
     }
     expect(convert([['human', 'question']])).toEqual([
@@ -106,7 +101,7 @@ describe('LangChain content mapping', () => {
       {
         type: 'blob',
         modality: 'audio',
-        content: 'AAAA',
+        content: Buffer.from([0, 0, 0]),
         mime_type: 'audio/wav',
       },
       { type: 'uri', modality: 'video', uri: 'https://example.test/video.mp4' },
@@ -143,7 +138,12 @@ describe('LangChain content mapping', () => {
         expect(
           convert([new HumanMessage({ content: [image] })])[0].parts
         ).toEqual([
-          { type: 'blob', modality: 'image', mime_type: 'image/png', content },
+          {
+            type: 'blob',
+            modality: 'image',
+            mime_type: 'image/png',
+            content: Buffer.from(content, 'base64'),
+          },
         ]);
       }
     }
@@ -172,7 +172,7 @@ describe('LangChain content mapping', () => {
         { type: 'image', url },
       ];
       expect(
-        JSON.parse(messages([{ role: 'user', content }], logger)!)[0].parts
+        parseInputMessages([{ role: 'user', content }], logger)?.[0].parts
       ).toEqual([]);
       expect(debug.callCount).toBe(3);
       for (const args of debug.args)
@@ -191,9 +191,7 @@ describe('LangChain content mapping', () => {
         { type: 'image_url', image_url: { url } },
         { type: 'image', url },
       ];
-      expect(convert([{ role: 'user', content }])[0].parts).toEqual(
-        JSON.parse(JSON.stringify(content))
-      );
+      expect(convert([{ role: 'user', content }])[0].parts).toEqual(content);
     }
   });
 
@@ -210,7 +208,7 @@ describe('LangChain content mapping', () => {
         type: 'blob',
         modality: 'image',
         mime_type: 'image/svg+xml',
-        content: 'AAAA',
+        content: Buffer.from([0, 0, 0]),
       },
     ]);
   });
@@ -283,9 +281,10 @@ describe('LangChain content mapping', () => {
       new AIMessage(fields),
       [{ role: 'assistant', content }],
     ]) {
-      expect(
-        convert(value)[0].parts.map((part: { id: string }) => part.id)
-      ).toEqual(['server-call', 'server-call']);
+      expect(convert(value)[0].parts.map(part => part.id)).toEqual([
+        'server-call',
+        'server-call',
+      ]);
     }
   });
 
@@ -362,20 +361,22 @@ describe('LangChain content mapping', () => {
   });
 
   it('does not fabricate messages from arbitrary chain state', () => {
-    expect(messages(undefined, diag)).toBeUndefined();
-    expect(messages({ arbitrary: 'state' }, diag)).toBeUndefined();
-    expect(messages({ value: 'not a prompt value' }, diag)).toBeUndefined();
-    expect(messages([null, {}, 1], diag)).toBeUndefined();
-    expect(messages([], diag)).toBeUndefined();
-    expect(messages({ messages: [] }, diag)).toBeUndefined();
+    for (const value of [
+      undefined,
+      { arbitrary: 'state' },
+      { value: 'not a prompt value' },
+      [null, {}, 1],
+      [],
+      { messages: [] },
+    ]) {
+      expect(parseInputMessages(value, diag)).toBeUndefined();
+    }
   });
 
   it('preserves valid messages among malformed input and output entries', () => {
     const valid = new AIMessage('answer');
-    for (const role of ['user', 'assistant']) {
-      expect(
-        JSON.parse(messages([null, 1, {}, valid, false], diag, role)!)
-      ).toEqual([
+    for (const parse of [parseInputMessages, parseOutputMessages]) {
+      expect(parse([null, 1, {}, valid, false], diag)).toEqual([
         { role: 'assistant', parts: [{ type: 'text', content: 'answer' }] },
       ]);
     }
@@ -421,12 +422,26 @@ describe('LangChain content mapping', () => {
     expect(output).toEqual([
       { role: 'assistant', parts: [{ type: 'text', content: 'answer' }] },
     ]);
-    expect(JSON.stringify(input)).toBe(messages('question', diag));
-    expect(JSON.stringify(output)).toBe(messages('answer', diag, 'assistant'));
     expect(parseOutputMessages(['question'], diag)).toEqual(input);
-    expect(messages('instruction', diag, 'developer')).toBe(
-      '[{"role":"developer","parts":[{"type":"text","content":"instruction"}]}]'
-    );
+  });
+
+  it('flattens batch results in order without treating the batch as a conversation', () => {
+    expect(
+      parseBatchOutputMessages(
+        [
+          'first',
+          {},
+          { role: 'developer', content: 'second' },
+          [new AIMessage('third')],
+        ],
+        diag
+      )
+    ).toEqual([
+      { role: 'assistant', parts: [{ type: 'text', content: 'first' }] },
+      { role: 'developer', parts: [{ type: 'text', content: 'second' }] },
+      { role: 'assistant', parts: [{ type: 'text', content: 'third' }] },
+    ]);
+    expect(parseBatchOutputMessages([{}], diag)).toBeUndefined();
   });
 
   it('normalizes SDK tool responses without changing their content envelope', () => {
@@ -447,23 +462,23 @@ describe('LangChain content mapping', () => {
     }
   });
 
-  it('decodes SDK base64 to bytes before canonical serialization', () => {
-    for (const [content, canonical, bytes] of [
-      ['aGVsbG8=', 'aGVsbG8=', [104, 101, 108, 108, 111]],
-      ['aGVsbG8', 'aGVsbG8=', [104, 101, 108, 108, 111]],
-      ['AA==', 'AA==', [0]],
-      ['AA', 'AA==', [0]],
-      ['AAA=', 'AAA=', [0, 0]],
-      ['AAA', 'AAA=', [0, 0]],
-      ['+/8=', '+/8=', [251, 255]],
-      ['', '', []],
+  it('decodes SDK base64 to binary message parts', () => {
+    for (const [content, bytes] of [
+      ['aGVsbG8=', [104, 101, 108, 108, 111]],
+      ['aGVsbG8', [104, 101, 108, 108, 111]],
+      ['AA==', [0]],
+      ['AA', [0]],
+      ['AAA=', [0, 0]],
+      ['AAA', [0, 0]],
+      ['+/8=', [251, 255]],
+      ['', []],
     ] as const) {
       for (const type of ['image', 'audio', 'video', 'file']) {
         const part = { type, base64: content };
         const expected = {
           type: 'blob',
           modality: type === 'file' ? 'document' : type,
-          content: canonical,
+          content: Buffer.from(bytes),
         };
         for (const parsed of [
           parseInputMessages([{ role: 'user', content: [part] }], diag)?.[0]
@@ -473,15 +488,7 @@ describe('LangChain content mapping', () => {
             diag
           )?.[0].parts,
         ]) {
-          expect(parsed).toHaveLength(1);
-          expect(parsed![0].content).toBeInstanceOf(Uint8Array);
-          expect(parsed![0].content).toEqual(Buffer.from(bytes));
-        }
-        for (const role of ['user', 'assistant']) {
-          expect(
-            JSON.parse(messages([{ role, content: [part] }], diag, role)!)[0]
-              .parts
-          ).toEqual([expected]);
+          expect(parsed).toEqual([expected]);
         }
       }
     }
@@ -523,10 +530,10 @@ describe('LangChain content mapping', () => {
           { type: 'text', content: 'retained' },
           { type: 'custom', value: 'retained' },
         ];
-        for (const role of ['user', 'assistant']) {
-          expect(
-            JSON.parse(messages([{ role, content }], logger, role)!)[0].parts
-          ).toEqual(expected);
+        for (const parse of [parseInputMessages, parseOutputMessages]) {
+          expect(parse([{ role: 'user', content }], logger)?.[0].parts).toEqual(
+            expected
+          );
         }
         expect(
           debug.withArgs('LangChain: omitting invalid base64 content').callCount
@@ -554,17 +561,8 @@ describe('LangChain content mapping', () => {
       { type: 'image_url', image_url: `data:image/png;base64,${encoded}` },
     ]) {
       const content = [{ type: 'text', text: 'retained text' }, image];
-      for (const [parsed, formatted] of [
-        [
-          parseInputMessages([{ role: 'user', content }], logger)?.[0].parts,
-          messages([{ role: 'user', content }], logger),
-        ],
-        [
-          parseOutputMessages([{ role: 'assistant', content }], logger)?.[0]
-            .parts,
-          messages([{ role: 'assistant', content }], logger, 'assistant'),
-        ],
-      ] as const) {
+      for (const parse of [parseInputMessages, parseOutputMessages]) {
+        const parsed = parse([{ role: 'user', content }], logger)?.[0].parts;
         expect(parsed).toHaveLength(2);
         expect(parsed![0]).toEqual({ type: 'text', content: 'retained text' });
         const binary = parsed![1].content;
@@ -572,29 +570,22 @@ describe('LangChain content mapping', () => {
         if (!(binary instanceof Uint8Array))
           throw new Error('Expected binary content');
         expect(Buffer.compare(Buffer.from(binary), bytes)).toBe(0);
-        const json = JSON.parse(formatted!);
-        const parts = json[0].parts;
-        expect(parts[0]).toEqual({ type: 'text', content: 'retained text' });
-        expect(parts[1].content.length).toBe(encoded.length);
-        expect(parts[1].content === encoded).toBe(true);
       }
     }
     expect(debug.called).toBe(false);
   });
 
-  it('serializes raw blob views without including bytes outside the view', () => {
+  it('preserves raw blob views without including bytes outside the view', () => {
     const bytes = new Uint8Array([255, 0, 1, 2, 255]);
     for (const content of [
       bytes.subarray(1, 4),
       Buffer.from(bytes).subarray(1, 4),
     ]) {
       const part = { type: 'blob', modality: 'image', content };
-      const expected = { ...part, content: 'AAEC' };
-      for (const role of ['user', 'assistant']) {
+      for (const parse of [parseInputMessages, parseOutputMessages]) {
         expect(
-          JSON.parse(messages([{ role, content: [part] }], diag, role)!)[0]
-            .parts
-        ).toEqual([expected]);
+          parse([{ role: 'user', content: [part] }], diag)?.[0].parts
+        ).toEqual([part]);
       }
     }
   });
@@ -638,34 +629,5 @@ describe('LangChain content mapping', () => {
     expect(
       debug.calledWithExactly('LangChain: failed to normalize messages')
     ).toBe(true);
-  });
-
-  it('reports serialization failures instead of returning success-shaped content', () => {
-    const circular: Record<string, unknown> = {};
-    circular.self = circular;
-    for (const value of [
-      circular,
-      BigInt(42),
-      {
-        toJSON: () => {
-          throw new Error('invalid JSON');
-        },
-      },
-    ]) {
-      const debug = sinon.spy();
-      const logger = { ...diag, debug };
-      for (const role of ['user', 'assistant']) {
-        expect(
-          messages(
-            [{ role, content: [{ type: 'custom', value }] }],
-            logger,
-            role
-          )
-        ).toBeUndefined();
-      }
-      expect(debug.calledWith('LangChain: failed to serialize messages')).toBe(
-        true
-      );
-    }
   });
 });

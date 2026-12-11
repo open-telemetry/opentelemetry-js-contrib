@@ -170,12 +170,12 @@ describe('LangChain non-streaming workflows', () => {
     });
   }
 
-  it('preserves the spelling of an explicit non-blank workflow name', async () => {
+  it('trims the workflow span name without changing the agent name attribute', async () => {
     await identity().invoke('input', { runName: '  application name  ' });
     expect(getTestSpans()[0].attributes['gen_ai.agent.name']).toBe(
       '  application name  '
     );
-    expect(getTestSpans()[0].name).toBe('invoke_workflow   application name  ');
+    expect(getTestSpans()[0].name).toBe('invoke_workflow application name');
   });
 
   for (const runName of [undefined, 'explicit-run']) {
@@ -1015,6 +1015,78 @@ describe('LangChain non-streaming workflows', () => {
     }
   });
 
+  it('snapshots nested workflow input before the SDK changes it', async () => {
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    const args = { text: 'before' };
+    const bytes = Buffer.from([255, 1, 255]).subarray(1, 2);
+    class ProviderData {
+      privateValue = 'not exported';
+      toJSON() {
+        return { text: args.text };
+      }
+    }
+    const input = [
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool_call', args },
+          { type: 'blob', modality: 'image', content: bytes },
+          { type: 'custom', data: new ProviderData() },
+        ],
+      },
+    ];
+    const flow = RunnableSequence.from([
+      RunnableLambda.from(() => {
+        args.text = 'after';
+        bytes[0] = 2;
+        return input;
+      }),
+      RunnableLambda.from(value => value),
+    ]);
+    expect(await flow.invoke(input)).toBe(input);
+    const { attributes } = getTestSpans()[0];
+    for (const [direction, text, binary] of [
+      ['input', 'before', 'AQ=='],
+      ['output', 'after', 'Ag=='],
+    ]) {
+      expect(
+        JSON.parse(String(attributes[`gen_ai.${direction}.messages`]))
+      ).toEqual([
+        {
+          role: 'assistant',
+          parts: [
+            { type: 'tool_call', arguments: { text } },
+            { type: 'blob', modality: 'image', content: binary },
+            { type: 'custom', data: { text } },
+          ],
+        },
+      ]);
+    }
+  });
+
+  it('omits unserializable messages without losing the span or SDK result', async () => {
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    for (const value of [
+      circular,
+      BigInt(42),
+      {
+        toJSON() {
+          throw new Error('invalid JSON');
+        },
+      },
+    ]) {
+      resetMemoryExporter();
+      const input = [{ role: 'user', content: [{ type: 'custom', value }] }];
+      expect(await identity().invoke(input)).toBe(input);
+      const [span] = getTestSpans();
+      expect(span.status.code).toBe(SpanStatusCode.UNSET);
+      expect(span.attributes['gen_ai.input.messages']).toBeUndefined();
+      expect(span.attributes['gen_ai.output.messages']).toBeUndefined();
+    }
+  });
+
   for (const capture of [false, true]) {
     it(`captures public prompt values and string message arrays (capture=${capture})`, async () => {
       instrumentation.setConfig({
@@ -1200,12 +1272,16 @@ describe('LangChain non-streaming workflows', () => {
     }
   });
 
-  it('does not create or record client metrics when meter providers change', async () => {
+  it('only records workflow durations when meter providers change', async () => {
     for (let index = 0; index < 2; index++) {
       const provider = new MeterProvider();
       const meter = provider.getMeter(`workflow-test-${index}`);
       const record = sinon.spy();
-      const create = sinon.stub(meter, 'createHistogram').returns({ record });
+      const otherRecord = sinon.spy();
+      const create = sinon.stub(meter, 'createHistogram').returns({
+        record: otherRecord,
+      });
+      create.withArgs('gen_ai.invoke_agent.duration').returns({ record });
       const getMeter = sinon.stub().returns(meter);
       instrumentation.setMeterProvider({ getMeter });
       try {
@@ -1219,10 +1295,12 @@ describe('LangChain non-streaming workflows', () => {
           RunnableLambda.from(value => value),
         ]);
         await expect(broken.invoke('input')).rejects.toBe(failure);
-        expect(create.args.map(args => args[0])).toEqual([
-          'gen_ai.invoke_agent.duration',
+        expect(otherRecord.called).toBe(false);
+        expect(getMeter.args).toContainEqual([
+          instrumentation.instrumentationName,
+          instrumentation.instrumentationVersion,
+          { schemaUrl: getTestSpans().at(-1)!.instrumentationScope.schemaUrl },
         ]);
-        expect(getMeter.calledOnce).toBe(true);
         expect(record.callCount).toBe(3);
       } finally {
         await provider.shutdown();
@@ -1255,10 +1333,8 @@ describe('LangChain non-streaming workflows', () => {
         'gen_ai.operation.name': 'invoke_workflow',
         'gen_ai.agent.name': 'greeting',
         'gen_ai.conversation.id': 'thread',
-        'gen_ai.input.messages': JSON.stringify([
-          { role: 'user', parts: [{ type: 'text', content: 'hello' }] },
-        ]),
       });
+      expect(attributes['gen_ai.input.messages']).toBeUndefined();
       expect(exporter.getFinishedSpans()).toHaveLength(1);
     } finally {
       parent.end();

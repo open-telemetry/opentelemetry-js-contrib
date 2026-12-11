@@ -7,38 +7,20 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   context,
   createContextKey,
+  createNoopMeter,
   diag,
   trace,
-  SpanKind,
-  SpanStatusCode,
-  type Attributes,
   type Context,
-  type Histogram,
-  type HrTime,
   type MeterProvider,
-  type Span,
   type TracerProvider,
 } from '@opentelemetry/api';
+import { hrTime, isTracingSuppressed } from '@opentelemetry/core';
 import {
-  hrTime,
-  hrTimeDuration,
-  hrTimeToSeconds,
-  isTracingSuppressed,
-} from '@opentelemetry/core';
-import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
-import {
+  GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
   getContentCaptureMode,
+  type LocalAgentInvocation,
   TelemetryHandler,
 } from '@opentelemetry/genai-util';
-import {
-  ATTR_GEN_AI_AGENT_NAME,
-  ATTR_GEN_AI_CONVERSATION_ID,
-  ATTR_GEN_AI_INPUT_MESSAGES,
-  ATTR_GEN_AI_OPERATION_NAME,
-  ATTR_GEN_AI_OUTPUT_MESSAGES,
-  GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
-  METRIC_GEN_AI_INVOKE_AGENT_DURATION,
-} from './semconv';
 import {
   InstrumentationBase,
   InstrumentationNodeModuleDefinition,
@@ -56,11 +38,11 @@ import type * as PregelModule from '@langchain/langgraph/pregel';
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
 import { LangChainInstrumentationConfig } from './types';
 import {
-  batchOutputMessages,
   isRecord,
-  messages,
+  parseBatchOutputMessages,
   parseInputMessages,
   parseOutputMessages,
+  snapshotInputMessages,
 } from './content';
 import { addToolCallbacks, getToolContext } from './tool-callbacks';
 import { addGraphCallbacks, getGraphContext } from './graph-callbacks';
@@ -141,14 +123,9 @@ function isToolExecutor(target: object): target is ToolExecutor {
 }
 
 interface WorkflowState {
-  span: Span;
-  context: Context;
-  startTime: HrTime;
-  durationHistogram: Histogram | undefined;
-  metricAttributes: Attributes;
-  capture: boolean;
+  invocation: LocalAgentInvocation;
   batch: boolean;
-  ended: boolean;
+  ending: boolean;
 }
 
 /**
@@ -192,7 +169,6 @@ function createTrackedModuleFile<T extends object>(
 }
 
 export class LangChainInstrumentation extends InstrumentationBase<LangChainInstrumentationConfig> {
-  declare private _workflowDuration: Histogram | undefined;
   declare private _telemetry: TelemetryHandler | undefined;
   declare private _telemetryTracerProvider: TracerProvider | undefined;
   declare private _telemetryMeterProvider: MeterProvider | undefined;
@@ -233,38 +209,20 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   }
 
   private _getTelemetry(): TelemetryHandler {
-    return (this._telemetry ??= new TelemetryHandler({
+    return (this._telemetry ??= this._createTelemetry(
+      this._telemetryMeterProvider
+    ));
+  }
+
+  private _createTelemetry(meterProvider?: MeterProvider): TelemetryHandler {
+    return new TelemetryHandler({
       instrumentationName: PACKAGE_NAME,
       instrumentationVersion: PACKAGE_VERSION,
       tracerProvider: this._telemetryTracerProvider,
-      meterProvider: this._telemetryMeterProvider,
+      meterProvider,
       diag: this._diag,
       config: this.getConfig(),
-    }));
-  }
-
-  override _updateMetricInstruments() {
-    try {
-      this._workflowDuration = this.meter.createHistogram(
-        METRIC_GEN_AI_INVOKE_AGENT_DURATION,
-        {
-          description:
-            'The end-to-end duration of a single in-process agent, workflow, or ' +
-            'framework entrypoint invocation, from the moment the invocation starts until ' +
-            'it emits the last chunk of its final response or terminates with an error.',
-          unit: 's',
-          advice: {
-            explicitBucketBoundaries: [
-              0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6, 51.2, 102.4, 204.8,
-              409.6, 900, 1800, 3600, 7200, 14400, 43200, 86400,
-            ],
-          },
-        }
-      );
-    } catch {
-      this._workflowDuration = undefined;
-      this._diag.warn('LangChain: could not create workflow duration metric');
-    }
+    });
   }
 
   protected init() {
@@ -792,7 +750,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                       );
                       end = (output, failure) =>
                         owner._end(state, output, failure);
-                      return state.context;
+                      return state.invocation.getContext();
                     } catch {
                       owner._diag.warn(
                         'LangChain: could not start graph telemetry'
@@ -1171,7 +1129,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     const active = state;
     let result: R;
     try {
-      result = context.with(active.context, invoke);
+      result = context.with(active.invocation.getContext(), invoke);
     } catch (error) {
       this._end(active, undefined, { error });
       throw error;
@@ -1199,37 +1157,28 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     batch: boolean,
     parent: Context
   ): WorkflowState {
-    const capture =
-      getContentCaptureMode(this.getConfig().captureContent, this._diag) ===
-      'span_only';
-    const attributes = this._generateWorkflowAttributes(
-      target,
-      input,
-      options,
-      capture
-    );
-    const operation = GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW;
-    const name = attributes[ATTR_GEN_AI_AGENT_NAME];
-    const metricAttributes: Attributes = {
-      [ATTR_GEN_AI_OPERATION_NAME]: operation,
-    };
-    if (typeof name === 'string')
-      metricAttributes[ATTR_GEN_AI_AGENT_NAME] = name;
-    const startTime = hrTime();
-    const span = this.tracer.startSpan(
-      name ? `${operation} ${name}` : operation,
-      { kind: SpanKind.INTERNAL, attributes, startTime },
-      parent
-    );
+    let telemetry: TelemetryHandler;
+    try {
+      telemetry = this._getTelemetry();
+    } catch {
+      // Keep workflow spans when the configured meter cannot create instruments.
+      this._diag.warn('LangChain: retrying workflow telemetry without metrics');
+      telemetry = this._createTelemetry({ getMeter: createNoopMeter });
+    }
     return {
-      span,
-      context: trace.setSpan(parent, span),
-      startTime,
-      durationHistogram: this._workflowDuration,
-      metricAttributes,
-      capture,
+      invocation: telemetry.startLocalAgent({
+        operationName: GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
+        agentName:
+          this._stringConfigValue(options, 'runName') ??
+          this._stringConfigValue(target, 'name'),
+        conversationId: this._conversationId(options),
+        inputMessages: telemetry.shouldCaptureContent()
+          ? snapshotInputMessages(input, this._diag)
+          : undefined,
+        parentContext: parent,
+      }),
       batch,
-      ended: false,
+      ending: false,
     };
   }
 
@@ -1308,30 +1257,6 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     return typeof value === 'string' && value.trim() ? value : undefined;
   }
 
-  private _generateWorkflowAttributes(
-    target: object,
-    input: unknown,
-    options: unknown,
-    capture: boolean
-  ): Attributes {
-    const conversation = this._conversationId(options);
-    const name =
-      this._stringConfigValue(options, 'runName') ??
-      this._stringConfigValue(target, 'name');
-    const attributes: Attributes = {
-      [ATTR_GEN_AI_OPERATION_NAME]: GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
-    };
-    if (name !== undefined) attributes[ATTR_GEN_AI_AGENT_NAME] = name;
-    if (conversation !== undefined)
-      attributes[ATTR_GEN_AI_CONVERSATION_ID] = conversation;
-    if (capture) {
-      const content = messages(input, this._diag);
-      if (content !== undefined)
-        attributes[ATTR_GEN_AI_INPUT_MESSAGES] = content;
-    }
-    return attributes;
-  }
-
   /**
    * Reads an own configuration value without invoking getters, warning and
    * omitting accessor-backed properties to avoid affecting SDK behavior.
@@ -1369,40 +1294,27 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     output?: unknown,
     failure?: { error: unknown }
   ) {
-    if (state.ended) return;
+    if (state.ending) return;
+    state.ending = true;
+    const { invocation, batch } = state;
     // Freeze the end before content extraction or metric recording adds overhead.
     const endTime = hrTime();
-    state.ended = true;
     try {
-      if (failure) {
-        const name = this._errorType(failure.error);
-        state.metricAttributes[ATTR_ERROR_TYPE] = name;
-        state.span.setStatus({ code: SpanStatusCode.ERROR });
-        state.span.setAttribute(ATTR_ERROR_TYPE, name);
-      } else if (state.capture) {
-        const content = state.batch
-          ? batchOutputMessages(output, this._diag)
-          : messages(output, this._diag, 'assistant');
-        if (content !== undefined)
-          state.span.setAttribute(ATTR_GEN_AI_OUTPUT_MESSAGES, content);
+      if (!failure && invocation.shouldCaptureContent()) {
+        const messages = batch
+          ? parseBatchOutputMessages(output, this._diag)
+          : parseOutputMessages(output, this._diag);
+        if (messages) invocation.addOutputMessages(messages);
       }
     } catch {
       this._diag.warn('LangChain: could not extract operation telemetry');
-    } finally {
-      try {
-        state.durationHistogram?.record(
-          hrTimeToSeconds(hrTimeDuration(state.startTime, endTime)),
-          state.metricAttributes,
-          state.context
-        );
-      } catch {
-        this._diag.warn('LangChain: could not record workflow duration');
-      }
-      try {
-        state.span.end(endTime);
-      } catch {
-        this._diag.warn('LangChain: could not end operation telemetry');
-      }
+    }
+    try {
+      if (failure)
+        invocation.fail({ errorType: this._errorType(failure.error) }, endTime);
+      else invocation.stop(endTime);
+    } catch {
+      this._diag.warn('LangChain: could not finish workflow telemetry');
     }
   }
 }
