@@ -44,6 +44,40 @@ describe('Environment Variables and Content Capture', () => {
       assert.strictEqual(parseContentCaptureMode('   '), 'none');
     });
 
+    it('should warn when falling back on unsupported or unrecognized values', () => {
+      const warnings: string[] = [];
+      const mockDiag = {
+        error() {},
+        warn(msg: string) {
+          warnings.push(msg);
+        },
+        info() {},
+        debug() {},
+        verbose() {},
+      };
+
+      assert.strictEqual(
+        parseContentCaptureMode('span_and_event', mockDiag),
+        'none'
+      );
+      assert.strictEqual(
+        parseContentCaptureMode('event_only', mockDiag),
+        'none'
+      );
+      assert.strictEqual(parseContentCaptureMode('true', mockDiag), 'none');
+      assert.strictEqual(parseContentCaptureMode('false', mockDiag), 'none');
+      assert.strictEqual(
+        parseContentCaptureMode('unknown_mode', mockDiag),
+        'none'
+      );
+      assert.strictEqual(warnings.length, 5);
+      assert.match(warnings[0], /span_and_event/);
+      assert.match(warnings[1], /event_only/);
+      assert.match(warnings[2], /true/);
+      assert.match(warnings[3], /false/);
+      assert.match(warnings[4], /unknown_mode/);
+    });
+
     it('should fall back to "none" for unknown or unsupported values', () => {
       assert.strictEqual(parseContentCaptureMode('true'), 'none');
       assert.strictEqual(parseContentCaptureMode('false'), 'none');
