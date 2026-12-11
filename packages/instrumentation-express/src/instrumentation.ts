@@ -198,11 +198,35 @@ export class ExpressInstrumentation extends InstrumentationBase<ExpressInstrumen
 
         // verify against the config if the layer should be ignored
         if (isLayerIgnored(metadata.name, type, instrumentation.getConfig())) {
-          // An ignored layer gets no `next` wrapper to remove its path later,
-          // so remove it now. Not for routers: the routes they mount still
-          // need the router's path while they run.
-          if (type !== ExpressLayerType.ROUTER && isLayerPathStored) {
-            (req[_LAYERS_STORE_PROPERTY] as string[]).pop();
+          if (isLayerPathStored) {
+            if (type === ExpressLayerType.ROUTER) {
+              // The routes a router mounts still need its path while they run,
+              // so only remove it once the router falls through to `next`.
+              const args = Array.from(arguments);
+              const callbackIdx = args.findIndex(
+                arg => typeof arg === 'function'
+              );
+              if (callbackIdx >= 0) {
+                arguments[callbackIdx] = function () {
+                  const maybeError = arguments[0];
+                  const isError = ![
+                    undefined,
+                    null,
+                    'route',
+                    'router',
+                  ].includes(maybeError);
+                  if (!(req.route && isError)) {
+                    (req[_LAYERS_STORE_PROPERTY] as string[]).pop();
+                  }
+                  const callback = args[callbackIdx] as Function;
+                  return callback.apply(this, arguments);
+                };
+              }
+            } else {
+              // An ignored layer gets no `next` wrapper to remove its path
+              // later, so remove it now.
+              (req[_LAYERS_STORE_PROPERTY] as string[]).pop();
+            }
           }
           return original.apply(this, arguments);
         }
