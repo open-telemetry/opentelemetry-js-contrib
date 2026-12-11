@@ -92,7 +92,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
       instrumentationVersion: '1.2.3',
       tracerProvider: ctx.tracerProvider,
       meterProvider: ctx.meterProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const invocation = handler.startInference({
@@ -978,7 +978,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
       instrumentationVersion: '1.2.3',
       tracerProvider: ctx.tracerProvider,
       meterProvider: ctx.meterProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const invocation = handler.startInference({

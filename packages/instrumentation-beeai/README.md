@@ -28,9 +28,8 @@ const sdk = new NodeSDK({
   traceExporter: new ConsoleSpanExporter(),
   instrumentations: [
     new BeeAIInstrumentation({
-      // Set to 'span_only' to capture prompt, completion, and tool call contents on spans.
-      // Defaults to 'none'.
-      captureMessageContent: 'none',
+      // Optional: set captureContent to 'span_only' or 'no_content' to override
+      // OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT for this instrumentation.
     }),
   ],
 });
@@ -42,7 +41,15 @@ sdk.start();
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `captureMessageContent` | `'none' \| 'span_only'` | `'none'` | Controls whether message contents, system instructions, tool arguments, and tool results are recorded on span attributes. Can also be configured via the `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` environment variable. |
+| `captureContent` | `'no_content' \| 'span_only'` | `'no_content'` | Override content capture for this instrumentation (`'span_only'` to record messages, system instructions, tool arguments, and tool results on spans, or `'no_content'` to disable capture). Omit to inherit `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`. |
+
+When `captureContent` is omitted (or cleared via `setConfig({})`),
+`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` is evaluated dynamically and parsed
+case-insensitively (`NO_CONTENT`, `SPAN_ONLY`), defaulting to `'no_content'`.
+Explicitly setting `captureContent` (in the constructor or `setConfig`)
+overrides the environment variable for this instrumentation. Invalid values log
+a content-free warning and default to `'no_content'`. Content can contain
+sensitive data; enable capture deliberately.
 
 ### Manual Instrumentation
 

@@ -31,7 +31,7 @@ async function main() {
     spanProcessors: [new SimpleSpanProcessor({ exporter: secondExporter })],
   });
   const second = new LangChainInstrumentation({
-    captureMessageContent: 'span_only',
+    captureContent: 'span_only',
   });
   second.setTracerProvider(secondProvider);
   const reader = new TestMetricReader();
@@ -473,7 +473,7 @@ async function main() {
     const warnings = [[], []];
     const originalWarn = instances.map(instance => instance._diag.warn);
     for (const [index, instance] of instances.entries()) {
-      instance.setConfig({ captureMessageContent: 'span_only' });
+      instance.setConfig({ captureContent: 'span_only' });
       instance._diag.warn = message => warnings[index].push(message);
     }
     try {

@@ -27,6 +27,7 @@
  * export * from './semconv';
  * ```
  */
+export { getContentCaptureMode } from './environment-variables';
 export { TelemetryHandler } from './handler';
 export type { LocalAgentInvocation } from './invocations/agent';
 export type { EmbeddingInvocation } from './invocations/embedding';
@@ -37,6 +38,7 @@ export type {
   BlobPart,
   ChatMessage,
   CompactionPart,
+  ContentCaptureMode,
   FilePart,
   FinishReason,
   GenAIInstrumentationConfig,

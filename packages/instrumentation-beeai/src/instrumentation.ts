@@ -46,7 +46,6 @@ export class BeeAIInstrumentation extends InstrumentationBase<BeeAIInstrumentati
   declare private _telemetryHandler: TelemetryHandler | undefined;
   declare private _explicitTracerProvider: TracerProvider | undefined;
   declare private _explicitMeterProvider: MeterProvider | undefined;
-  declare private _lastCaptureEnv: string | undefined;
   declare private _manualTargets: Set<object> | undefined;
   declare private _patchOwner: PatchOwner | undefined;
 
@@ -111,25 +110,17 @@ export class BeeAIInstrumentation extends InstrumentationBase<BeeAIInstrumentati
   }
 
   /**
-   * Lazily creates and caches the `TelemetryHandler`, recreating it if
-   * `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` changes.
+   * Lazily creates and caches the `TelemetryHandler`.
    */
   private _getTelemetryHandler(): TelemetryHandler {
-    const config = this.getConfig();
-    const currentEnv =
-      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT;
-    if (!this._telemetryHandler || this._lastCaptureEnv !== currentEnv) {
-      this._lastCaptureEnv = currentEnv;
-      this._telemetryHandler = new TelemetryHandler({
-        instrumentationName: PACKAGE_NAME,
-        instrumentationVersion: PACKAGE_VERSION,
-        tracerProvider: this._explicitTracerProvider,
-        meterProvider: this._explicitMeterProvider,
-        diag: this._diag,
-        config,
-      });
-    }
-    return this._telemetryHandler;
+    return (this._telemetryHandler ??= new TelemetryHandler({
+      instrumentationName: PACKAGE_NAME,
+      instrumentationVersion: PACKAGE_VERSION,
+      tracerProvider: this._explicitTracerProvider,
+      meterProvider: this._explicitMeterProvider,
+      diag: this._diag,
+      config: this.getConfig(),
+    }));
   }
 
   /**

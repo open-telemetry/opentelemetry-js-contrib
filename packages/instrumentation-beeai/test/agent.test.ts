@@ -67,7 +67,7 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
 
   describe('BaseAgent instrumentation (LocalAgentInvocation)', () => {
     it('instruments ReActAgent with nested chat and execute_tool spans and call count metrics', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
 
       const weatherTool = new DynamicTool({
         name: 'get_weather',
@@ -217,7 +217,7 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
     });
 
     it('instruments ToolCallingAgent and propagates toolCallId onto execute_tool spans', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
 
       const lookupTool = new DynamicTool({
         name: 'lookup_user',
@@ -315,7 +315,7 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
     });
 
     it('extracts input messages from pre-populated agent memory when prompt is null', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const agent = new CustomAgent();
       await agent.memory.add(new SystemMessage('System rule'));
       await agent.memory.add(new UserMessage('Message from memory'));

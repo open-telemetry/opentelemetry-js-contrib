@@ -88,7 +88,7 @@ describe('LangChain donated graph callbacks', () => {
     reader = new TestMetricReader();
     meter = new MeterProvider({ readers: [reader] });
     instrumentation.setMeterProvider(meter);
-    instrumentation.setConfig({ captureMessageContent: 'none' });
+    instrumentation.setConfig({ captureContent: 'no_content' });
     instrumentation.enable();
     resetMemoryExporter();
   });
@@ -101,9 +101,9 @@ describe('LangChain donated graph callbacks', () => {
   });
 
   for (const method of ['invoke', 'stream'] as const) {
-    for (const capture of ['none', 'span_only'] as const) {
+    for (const capture of ['no_content', 'span_only'] as const) {
       it(`uses graph start/end callbacks for ${method} (capture=${capture})`, async () => {
-        instrumentation.setConfig({ captureMessageContent: capture });
+        instrumentation.setConfig({ captureContent: capture });
         const operation = graph();
         if (method === 'invoke') {
           const output = await operation.invoke(input(), {
@@ -183,7 +183,7 @@ describe('LangChain donated graph callbacks', () => {
     }
   }
 
-  for (const capture of ['none', 'span_only'] as const) {
+  for (const capture of ['no_content', 'span_only'] as const) {
     for (const fails of [false, true]) {
       it(`captures original graph input once at span start (capture=${capture}, fails=${fails})`, async () => {
         const shouldSample = sinon.stub().returns({
@@ -207,7 +207,7 @@ describe('LangChain donated graph callbacks', () => {
           .addEdge('step', END)
           .compile({ name: 'input-snapshot' });
         instrumentation.setTracerProvider(provider);
-        instrumentation.setConfig({ captureMessageContent: capture });
+        instrumentation.setConfig({ captureContent: capture });
         try {
           if (fails) {
             await assert.rejects(
@@ -663,7 +663,7 @@ describe('LangChain donated graph callbacks', () => {
   for (const method of ['invoke', 'stream'] as const) {
     for (const signal of ['interrupt', 'parent command'] as const) {
       it(`completes nested graph ${signal} callbacks without failures for ${method}`, async () => {
-        instrumentation.setConfig({ captureMessageContent: 'span_only' });
+        instrumentation.setConfig({ captureContent: 'span_only' });
         const onError = sinon.spy();
         const child = new StateGraph(State)
           .addNode('signal', () => {
@@ -1013,14 +1013,14 @@ describe('LangChain donated graph callbacks', () => {
   it('finishes an active run after configuration changes and disablement', async () => {
     const operation = new StateGraph(State)
       .addNode('step', () => {
-        instrumentation.setConfig({ captureMessageContent: 'none' });
+        instrumentation.setConfig({ captureContent: 'no_content' });
         instrumentation.disable();
         return { messages: [new AIMessage('finished')] };
       })
       .addEdge(START, 'step')
       .addEdge('step', END)
       .compile({ name: 'inflight' });
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     await operation.invoke(input());
     const spans = getTestSpans();
     assert.equal(spans.length, 1);
@@ -1280,7 +1280,7 @@ describe('LangChain donated graph callbacks', () => {
   });
 
   it('does not interpret createAgent middleware state or retained assistant history as new messages', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const model = new (class extends FakeChatModel {
       override bindTools() {
         return this;
@@ -1314,7 +1314,7 @@ describe('LangChain donated graph callbacks', () => {
   });
 
   it('keeps createAgent ownership when initialization invokes its graph directly', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const checkpointer = new MemorySaver();
     const agent = createAgent({
       name: 'outer',
@@ -1356,9 +1356,9 @@ describe('LangChain donated graph callbacks', () => {
     assert.ok(!JSON.stringify(spans[0].attributes).includes('inner graph'));
   });
 
-  for (const capture of ['none', 'span_only'] as const) {
+  for (const capture of ['no_content', 'span_only'] as const) {
     it(`parents the donated createAgent tool loop without tracing model or graph internals (${capture})`, async () => {
-      instrumentation.setConfig({ captureMessageContent: capture });
+      instrumentation.setConfig({ captureContent: capture });
       const model = new (class extends FakeChatModel {
         override bindTools() {
           return this;
@@ -1420,7 +1420,7 @@ describe('LangChain donated graph callbacks', () => {
       ]) {
         assert.equal(
           agentSpan.attributes[key],
-          capture === 'none'
+          capture === 'no_content'
             ? undefined
             : JSON.stringify([
                 { role, parts: [{ type: 'text', content: text }] },
@@ -1533,7 +1533,7 @@ describe('LangChain donated graph callbacks', () => {
 
   for (const dynamic of [false, true]) {
     it(`preserves application compositions during prebuilt model setup and execution (dynamic=${dynamic})`, async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const application = () =>
         RunnableLambda.from((value: unknown) => value)
           .pipe(RunnableLambda.from((value: unknown) => value))
@@ -1781,7 +1781,7 @@ describe('LangChain donated graph callbacks', () => {
       .addEdge(START, 'step')
       .addEdge('step', END)
       .compile({ name: 'counter' });
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     assert.deepEqual(await operation.invoke({ count: 1, secret: 'private' }), {
       count: 2,
       secret: 'private',
