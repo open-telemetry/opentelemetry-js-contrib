@@ -10,6 +10,8 @@ import {
   ATTR_DB_NAMESPACE,
   ATTR_SERVER_ADDRESS,
   ATTR_SERVER_PORT,
+  DB_SYSTEM_NAME_VALUE_MARIADB,
+  DB_SYSTEM_NAME_VALUE_MYSQL,
 } from '@opentelemetry/semantic-conventions';
 
 type formatType = typeof mysqlTypes.format;
@@ -37,6 +39,30 @@ interface Config {
   database?: string;
   user?: string;
   connectionConfig?: Config;
+}
+
+interface ConnectionWithHandshake {
+  _handshakePacket?: {
+    serverVersion?: string;
+  } | null;
+}
+
+/**
+ * Determine the `db.system.name` attribute value from a mysql2 connection's
+ * handshake packet, returning `"mariadb"` for MariaDB servers and `"mysql"`
+ * otherwise.
+ *
+ * @param connection mysql2 Connection instance
+ */
+export function getDbSystemName(
+  connection?: mysqlTypes.Connection | ConnectionWithHandshake
+): string {
+  const handshakeConnection = connection as ConnectionWithHandshake | undefined;
+  const serverVersion = handshakeConnection?._handshakePacket?.serverVersion;
+  if (typeof serverVersion === 'string' && /mariadb/i.test(serverVersion)) {
+    return DB_SYSTEM_NAME_VALUE_MARIADB;
+  }
+  return DB_SYSTEM_NAME_VALUE_MYSQL;
 }
 
 /**

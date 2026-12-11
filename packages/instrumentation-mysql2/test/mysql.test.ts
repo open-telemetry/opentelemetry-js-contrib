@@ -4,6 +4,7 @@
  */
 
 import * as semver from 'semver';
+import { Duplex, PassThrough } from 'stream';
 import { context, trace, SpanStatusCode } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import * as testUtils from '@opentelemetry/contrib-test-utils';
@@ -29,6 +30,7 @@ instrumentation.enable();
 instrumentation.disable();
 
 import type { Connection, Pool, PoolCluster, RowDataPacket } from 'mysql2';
+import * as mysql2Lib from 'mysql2';
 import {
   createConnection,
   createPool,
@@ -45,6 +47,7 @@ import {
   ATTR_DB_SYSTEM_NAME,
   ATTR_SERVER_ADDRESS,
   ATTR_SERVER_PORT,
+  DB_SYSTEM_NAME_VALUE_MARIADB,
   DB_SYSTEM_NAME_VALUE_MYSQL,
 } from '@opentelemetry/semantic-conventions';
 
@@ -1578,3 +1581,222 @@ function isPoolClusterEndIgnoreCallback() {
   // https://github.com/sidorares/node-mysql2/commit/1481015626e506754adc4308e5508356a3a03aa0
   return semver.lt(LIB_VERSION, '2.2.0');
 }
+
+function createDuplexPair(): [Duplex, Duplex] {
+  const aToB = new PassThrough();
+  const bToA = new PassThrough();
+
+  const makeSide = (readable: PassThrough, writable: PassThrough): Duplex => {
+    const duplex = new Duplex({
+      write(chunk, encoding, callback) {
+        if (!writable.write(chunk, encoding)) {
+          writable.once('drain', callback);
+        } else {
+          callback();
+        }
+      },
+      final(callback) {
+        writable.end(callback);
+      },
+      read() {
+        readable.resume();
+      },
+      destroy(err, callback) {
+        readable.destroy();
+        writable.destroy();
+        callback(err);
+      },
+    });
+    readable.on('data', chunk => {
+      if (!duplex.push(chunk)) {
+        readable.pause();
+      }
+    });
+    readable.on('end', () => {
+      duplex.push(null);
+    });
+    return duplex;
+  };
+
+  return [makeSide(bToA, aToB), makeSide(aToB, bToA)];
+}
+
+function createMockServerStream(serverVersion: string): Duplex {
+  const [clientStream, serverStream] = createDuplexPair();
+  const mysql2Internals = mysql2Lib as unknown as {
+    Connection: new (opts: { config: unknown }) => {
+      sequenceId: number;
+      serverHandshake: (args: Record<string, unknown>) => void;
+      writeOk: (args?: Record<string, unknown>) => void;
+      writeError: (args: Record<string, unknown>) => void;
+      on: (event: string, listener: (...args: unknown[]) => void) => void;
+    };
+    ConnectionConfig: new (opts: Record<string, unknown>) => unknown;
+  };
+
+  const serverConfig = new mysql2Internals.ConnectionConfig({
+    stream: serverStream,
+    isServer: true,
+  });
+  const serverConnection = new mysql2Internals.Connection({
+    config: serverConfig,
+  });
+  serverConnection.on('query', () => {
+    serverConnection.sequenceId = 1;
+    serverConnection.writeOk();
+    serverConnection.sequenceId = 0;
+  });
+  serverConnection.on('stmt_prepare', () => {
+    serverConnection.sequenceId = 1;
+    serverConnection.writeError({
+      code: 1105,
+      message: 'Mock prepare',
+    });
+    serverConnection.sequenceId = 0;
+  });
+  serverConnection.on('packet', () => {
+    serverConnection.sequenceId = 0;
+  });
+  serverConnection.serverHandshake({
+    protocolVersion: 10,
+    serverVersion,
+    connectionId: 1,
+    statusFlags: 2,
+    characterSet: 33,
+    capabilityFlags: 0xffffff,
+  });
+
+  return clientStream;
+}
+
+describe('db.system.name detection', () => {
+  const memoryExporter = new InMemorySpanExporter();
+  const provider = new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter: memoryExporter })],
+  });
+  let contextManager: AsyncLocalStorageContextManager;
+  let createConnection: typeof mysql2Lib.createConnection;
+
+  beforeEach(() => {
+    instrumentation.disable();
+    memoryExporter.reset();
+    contextManager = new AsyncLocalStorageContextManager().enable();
+    context.setGlobalContextManager(contextManager);
+    instrumentation.setTracerProvider(provider);
+    instrumentation.enable();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    createConnection = require('mysql2').createConnection;
+  });
+
+  afterEach(() => {
+    instrumentation.disable();
+    contextManager.disable();
+    context.disable();
+  });
+
+  it('should set db.system.name to mariadb for connected MariaDB server (callback API)', done => {
+    const clientStream = createMockServerStream(
+      '11.3.2-MariaDB-1:11.3.2+maria~ubu2204'
+    );
+    const connection = createConnection({
+      stream: () => clientStream,
+    });
+
+    connection.connect(connectErr => {
+      assert.ifError(connectErr);
+      connection.query('SELECT 1', err => {
+        assert.ifError(err);
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 1);
+        assert.strictEqual(
+          spans[0].attributes[ATTR_DB_SYSTEM_NAME],
+          DB_SYSTEM_NAME_VALUE_MARIADB
+        );
+        assert.strictEqual(spans[0].attributes[ATTR_DB_QUERY_TEXT], 'SELECT 1');
+        connection.end(() => done());
+      });
+    });
+  });
+
+  it('should set db.system.name to mariadb when query is queued before handshake completes', done => {
+    const clientStream = createMockServerStream('5.5.5-10.11.6-MariaDB');
+    const connection = createConnection({
+      stream: () => clientStream,
+    });
+
+    connection.query('SELECT 1', err => {
+      assert.ifError(err);
+      const spans = memoryExporter.getFinishedSpans();
+      assert.strictEqual(spans.length, 1);
+      assert.strictEqual(
+        spans[0].attributes[ATTR_DB_SYSTEM_NAME],
+        DB_SYSTEM_NAME_VALUE_MARIADB
+      );
+      connection.end(() => done());
+    });
+  });
+
+  it('should set db.system.name to mariadb for connection.execute', done => {
+    const clientStream = createMockServerStream(
+      '11.3.2-MariaDB-1:11.3.2+maria~ubu2204'
+    );
+    const connection = createConnection({
+      stream: () => clientStream,
+    });
+
+    connection.connect(connectErr => {
+      assert.ifError(connectErr);
+      connection.execute('SELECT 1', () => {
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 1);
+        assert.strictEqual(
+          spans[0].attributes[ATTR_DB_SYSTEM_NAME],
+          DB_SYSTEM_NAME_VALUE_MARIADB
+        );
+        connection.end(() => done());
+      });
+    });
+  });
+
+  it('should set db.system.name to mysql for connected MySQL server (callback API)', done => {
+    const clientStream = createMockServerStream('8.0.36');
+    const connection = createConnection({
+      stream: () => clientStream,
+    });
+
+    connection.connect(connectErr => {
+      assert.ifError(connectErr);
+      connection.query('SELECT 1', err => {
+        assert.ifError(err);
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 1);
+        assert.strictEqual(
+          spans[0].attributes[ATTR_DB_SYSTEM_NAME],
+          DB_SYSTEM_NAME_VALUE_MYSQL
+        );
+        connection.end(() => done());
+      });
+    });
+  });
+
+  it('should set db.system.name to mariadb for mysql2/promise API', async () => {
+    const createPromiseConnection: typeof createConnectionAsync = (
+      await import('mysql2/promise')
+    ).createConnection;
+    const clientStream = createMockServerStream(
+      '11.3.2-MariaDB-1:11.3.2+maria~ubu2204'
+    );
+    const connection = await createPromiseConnection({
+      stream: () => clientStream,
+    });
+
+    await connection.query('SELECT 1');
+    const spans = memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(
+      spans[0].attributes[ATTR_DB_SYSTEM_NAME],
+      DB_SYSTEM_NAME_VALUE_MARIADB
+    );
+    await connection.end();
+  });
+});
