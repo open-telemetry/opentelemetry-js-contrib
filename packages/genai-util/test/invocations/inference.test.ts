@@ -69,7 +69,7 @@ describe('InferenceInvocation', () => {
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
       meterProvider: ctx.meterProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const invocation = handler.startInference({
@@ -163,7 +163,7 @@ describe('InferenceInvocation', () => {
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
       meterProvider: ctx.meterProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const invocation = handler.startInference({
@@ -224,7 +224,7 @@ describe('InferenceInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'none',
+      config: { captureContent: 'no_content' },
     });
 
     const invNone = handlerNone.startInference({
@@ -265,7 +265,7 @@ describe('InferenceInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const invSpan = handlerSpan.startInference({
@@ -307,7 +307,7 @@ describe('InferenceInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const first = {
@@ -376,7 +376,7 @@ describe('InferenceInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const inv = handler.startInference({
@@ -397,7 +397,7 @@ describe('InferenceInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const inputMessages = [
@@ -426,7 +426,7 @@ describe('InferenceInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const inv = handler.startInference({
@@ -944,13 +944,13 @@ describe('InferenceInvocation', () => {
   });
 
   describe('token usage finalization', () => {
-    const startInference = (contentCaptureMode?: 'none' | 'span_only') =>
+    const startInference = (captureContent?: 'no_content' | 'span_only') =>
       new TelemetryHandler({
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
         meterProvider: ctx.meterProvider,
-        contentCaptureMode,
+        config: captureContent ? { captureContent } : undefined,
       }).startInference({ providerName: 'openai', requestModel: 'gpt-4o' });
 
     it('should not infer inputTokens from cache read and write tokens', async () => {
@@ -1300,7 +1300,7 @@ describe('InferenceInvocation', () => {
     });
 
     it('should set usage attributes on failure even when content capture is disabled', async () => {
-      const invocation = startInference('none');
+      const invocation = startInference('no_content');
       invocation.setUsage({
         inputTokenCount: 8,
         outputTokenCount: 4,

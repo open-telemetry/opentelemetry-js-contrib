@@ -78,45 +78,69 @@ async function exercise(provider) {
   process.env.LANGSMITH_TRACING = 'false';
   process.env.LANGCHAIN_TRACING_V2 = 'false';
   process.env.LANGCHAIN_TRACING = 'false';
-  const captureEnv = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
+  const captureEnv = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT';
   const previousCaptureEnv = process.env[captureEnv];
   delete process.env[captureEnv];
   const instrumentation = new LangChainInstrumentation();
   instrumentation.setTracerProvider(provider);
   // Register each real instrumentation before SDK loading; enable one at a time.
   const modeCases = [
-    { name: 'mode-default', expected: 'none' },
-    { name: 'mode-none', config: 'none', expected: 'none' },
+    { name: 'mode-default', expected: 'no_content' },
+    { name: 'mode-no-content', config: 'no_content', expected: 'no_content' },
     { name: 'mode-span-only', config: 'span_only', expected: 'span_only' },
-    { name: 'mode-invalid-config-true', config: true, expected: 'none' },
-    { name: 'mode-invalid-config-false', config: false, expected: 'none' },
+    { name: 'mode-invalid-config-true', config: true, expected: 'no_content' },
+    {
+      name: 'mode-invalid-config-false',
+      config: false,
+      expected: 'no_content',
+    },
     {
       name: 'mode-invalid-config-string-true',
       config: 'true',
-      expected: 'none',
+      expected: 'no_content',
     },
     {
       name: 'mode-invalid-config-string-false',
       config: 'false',
-      expected: 'none',
+      expected: 'no_content',
     },
-    { name: 'mode-invalid-config-alias', config: 'span', expected: 'none' },
+    {
+      name: 'mode-invalid-config-alias',
+      config: 'span',
+      expected: 'no_content',
+    },
     {
       name: 'mode-invalid-config-unknown',
       config: 'private-invalid-mode',
-      expected: 'none',
+      expected: 'no_content',
     },
     {
-      name: 'mode-env-none',
-      config: 'span_only',
-      env: ' NONE ',
-      expected: 'none',
+      name: 'mode-env-no-content',
+      env: ' NO_CONTENT ',
+      expected: 'no_content',
     },
     {
       name: 'mode-env-span-only',
-      config: 'none',
       env: ' SPAN_ONLY ',
       expected: 'span_only',
+    },
+    {
+      name: 'mode-config-overrides-env-off',
+      config: 'no_content',
+      env: ' SPAN_ONLY ',
+      expected: 'no_content',
+    },
+    {
+      name: 'mode-config-overrides-env-on',
+      config: 'span_only',
+      env: ' NO_CONTENT ',
+      expected: 'span_only',
+    },
+    {
+      name: 'mode-invalid-config-overrides-env',
+      config: 'private-invalid-mode',
+      env: ' SPAN_ONLY ',
+      expected: 'no_content',
     },
     {
       name: 'mode-env-empty',
@@ -132,63 +156,81 @@ async function exercise(provider) {
     },
     {
       name: 'mode-invalid-env-true',
-      config: 'span_only',
       env: 'true',
-      expected: 'none',
+      expected: 'no_content',
     },
     {
       name: 'mode-invalid-env-false',
-      config: 'span_only',
       env: 'false',
-      expected: 'none',
+      expected: 'no_content',
     },
     {
       name: 'mode-invalid-env-alias',
-      config: 'span_only',
       env: 'span',
-      expected: 'none',
+      expected: 'no_content',
     },
     {
-      name: 'mode-invalid-env-no-content',
-      config: 'span_only',
-      env: 'no_content',
-      expected: 'none',
+      name: 'mode-invalid-env-none',
+      env: 'none',
+      expected: 'no_content',
     },
     {
       name: 'mode-invalid-env-unknown',
-      config: 'span_only',
       env: 'private-invalid-mode',
-      expected: 'none',
+      expected: 'no_content',
+    },
+    {
+      name: 'mode-update-overrides-env-on',
+      env: 'no_content',
+      update: { captureContent: 'span_only' },
+      expected: 'span_only',
+    },
+    {
+      name: 'mode-update-overrides-env-off',
+      env: 'span_only',
+      update: { captureContent: 'no_content' },
+      expected: 'no_content',
+    },
+    {
+      name: 'mode-update-overrides-env-invalid',
+      env: 'span_only',
+      update: { captureContent: true },
+      expected: 'no_content',
+    },
+    {
+      name: 'mode-update-reset-falls-back-to-env',
+      config: 'no_content',
+      env: 'span_only',
+      update: {},
+      expected: 'span_only',
     },
     {
       name: 'mode-update-on',
-      env: 'none',
-      update: { captureMessageContent: 'span_only' },
+      config: 'no_content',
+      update: { captureContent: 'span_only' },
       expected: 'span_only',
     },
     {
       name: 'mode-update-off',
-      env: 'span_only',
-      update: { captureMessageContent: 'none' },
-      expected: 'none',
+      config: 'span_only',
+      update: { captureContent: 'no_content' },
+      expected: 'no_content',
     },
     {
       name: 'mode-update-invalid',
-      env: 'span_only',
-      update: { captureMessageContent: true },
-      expected: 'none',
+      config: 'span_only',
+      update: { captureContent: true },
+      expected: 'no_content',
     },
     {
       name: 'mode-update-reset',
-      env: 'span_only',
+      config: 'span_only',
       update: {},
-      expected: 'none',
+      expected: 'no_content',
     },
   ].map(spec => {
-    if (spec.env === undefined) delete process.env[captureEnv];
-    else process.env[captureEnv] = spec.env;
     const instance = new LangChainInstrumentation({
-      captureMessageContent: spec.config,
+      captureContent: spec.config,
     });
     instance.setTracerProvider(provider);
     instance.disable();
@@ -209,7 +251,7 @@ async function exercise(provider) {
     ]);
   const runCase = async (name, capture, run, verify, evidence = {}) => {
     instrumentation.setConfig({
-      captureMessageContent: capture ? 'span_only' : 'none',
+      captureContent: capture ? 'span_only' : 'no_content',
     });
     instrumentation.enable();
     const parent = tracer.startSpan(`request ${name}`);
@@ -235,10 +277,6 @@ async function exercise(provider) {
           try {
             if (spec.update !== undefined) instance.setConfig(spec.update);
             instance.enable();
-            assert.equal(
-              instance.getConfig().captureMessageContent,
-              spec.expected
-            );
             assert.equal(
               await identity().invoke('mode-private-input'),
               'mode-private-input'

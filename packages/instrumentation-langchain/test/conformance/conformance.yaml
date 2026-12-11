@@ -14,7 +14,7 @@ scenarios:
   local_agent_invoke:
     run: node graph.cjs agent
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
       - match:
           type: gen_ai.invoke_agent.internal
@@ -34,7 +34,7 @@ scenarios:
   graph_content_disabled:
     run: node graph.cjs
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: none
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
     spans:
       - match:
           type: gen_ai.invoke_agent.internal
@@ -55,7 +55,7 @@ scenarios:
   graph_content_enabled:
     run: node graph.cjs
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
       - match:
           type: gen_ai.invoke_agent.internal
@@ -76,7 +76,7 @@ scenarios:
   graph_stream:
     run: node graph.cjs stream
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
       - match:
           type: gen_ai.invoke_agent.internal
@@ -96,7 +96,7 @@ scenarios:
   graph_error:
     run: node graph.cjs error
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
       - match:
           type: gen_ai.invoke_agent.internal
@@ -116,7 +116,7 @@ scenarios:
   tool_content_disabled:
     run: node tool.cjs
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: none
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
     spans:
       - match:
           kind: INTERNAL
@@ -136,7 +136,7 @@ scenarios:
   tool_content_enabled:
     run: node tool.cjs
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
       - match:
           kind: INTERNAL
@@ -156,7 +156,7 @@ scenarios:
   tool_error:
     run: node tool.cjs error
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
       - match:
           kind: INTERNAL
@@ -175,7 +175,7 @@ scenarios:
   tool_serialized_result:
     run: node tool.cjs serialized-result
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
       - match:
           kind: INTERNAL

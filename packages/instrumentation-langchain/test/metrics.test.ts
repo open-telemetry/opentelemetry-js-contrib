@@ -72,7 +72,7 @@ describe('LangChain workflow duration metrics', () => {
     reader = new TestMetricReader();
     provider = new MeterProvider({ readers: [reader] });
     instrumentation.setMeterProvider(provider);
-    instrumentation.setConfig({ captureMessageContent: 'none' });
+    instrumentation.setConfig({ captureContent: 'no_content' });
     instrumentation.enable();
     resetMemoryExporter();
   });
@@ -86,11 +86,11 @@ describe('LangChain workflow duration metrics', () => {
     await provider.shutdown();
   });
 
-  for (const capture of ['none', 'span_only'] as const) {
+  for (const capture of ['no_content', 'span_only'] as const) {
     it(`uses invocation buckets and seconds matching the span (capture=${capture})`, async () => {
       let now = 1000;
       sinon.stub(performance, 'now').callsFake(() => now);
-      instrumentation.setConfig({ captureMessageContent: capture });
+      instrumentation.setConfig({ captureContent: capture });
       const flow = RunnableSequence.from([
         RunnableLambda.from((value: string) => {
           now = 2250;
@@ -322,7 +322,7 @@ describe('LangChain workflow duration metrics', () => {
     };
     sinon.stub(meter, 'createHistogram').returns({ record });
     instrumentation.setMeterProvider({ getMeter: () => meter });
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const output = [
       {
         role: 'assistant',
@@ -371,7 +371,7 @@ describe('LangChain workflow duration metrics', () => {
       const result = flow.invoke('input', options);
       options.runName = 'mutated-name';
       instrumentation.setMeterProvider(secondProvider);
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       await workflow().invoke('second', { runName: 'new-name' });
       instrumentation.disable();
       release('answer');
