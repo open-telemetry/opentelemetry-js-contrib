@@ -1,5 +1,5 @@
 beeai-framework:
   versions:
-    include: '>=0.1.9 <0.1.14'
+    include: '>=0.1.33 <0.2'
     mode: max-5
   commands: npm test

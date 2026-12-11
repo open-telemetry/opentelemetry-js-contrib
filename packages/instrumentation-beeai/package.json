@@ -29,7 +29,7 @@
     "prepublishOnly": "npm run compile",
     "tdd": "npm test -- --watch --watch-files \"**/*.ts\"",
     "test": "nyc --no-clean mocha --require '@opentelemetry/contrib-test-utils' 'test/**/*.test.ts'",
-    "test-all-versions": "tav",
+    "test-all-versions": "cross-env NPM_CONFIG_LEGACY_PEER_DEPS=true tav",
     "test:conformance": "otel-conformance test/conformance --report-dir coverage/conformance --data-file coverage/conformance-data.json",
     "version:update": "node ../../scripts/version-update.js",
     "watch": "tsdown --watch --no-clean"
@@ -68,7 +68,7 @@
     "@opentelemetry/sdk-metrics": "^3.0.0",
     "@opentelemetry/sdk-trace": "^3.0.0",
     "@opentelemetry/semantic-conventions": "^1.37.0",
-    "beeai-framework": "0.1.13"
+    "beeai-framework": "0.1.33"
   },
   "dependencies": {
     "@opentelemetry/core": "^3.0.0",

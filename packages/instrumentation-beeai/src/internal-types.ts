@@ -388,7 +388,7 @@ export interface RunOperationSpec<TInvocation extends AnyInvocation> {
 
   /**
    * When `true` and {@link startRun} returns `undefined` (passthrough execution
-   * such as `RemoteAgent` or a delegated `LangChainTool`), sets the active
+   * such as `ACPAgent`, `A2AAgent`, or a delegated `LangChainTool`), sets the active
    * agent context key to `null` inside the propagated context so nested calls
    * cannot roll up onto an outer BeeAI agent.
    */
@@ -404,7 +404,7 @@ export interface RunOperationSpec<TInvocation extends AnyInvocation> {
    * @param inputArg - First argument (`args[0]`) passed to the patched method.
    * @param callerContext - OpenTelemetry {@link Context} active at the call site.
    * @returns Started invocation to immediately fail, or `undefined` to skip
-   *   telemetry (for example, on delegated adapters or `RemoteAgent`).
+   *   telemetry (for example, on delegated adapters or remote-protocol agents).
    */
   startSyncInvocation: (
     handler: TelemetryHandler,
@@ -421,8 +421,8 @@ export interface RunOperationSpec<TInvocation extends AnyInvocation> {
    *   instrumentation handles for the starting run.
    * @returns Lifecycle handle containing the started invocation and optional
    *   callbacks, or `undefined` to pass the call through without emitting a
-   *   BeeAI span (e.g., for internal `final_answer` tools, `RemoteAgent`, or
-   *   LangChain wrapper adapters).
+   *   BeeAI span (e.g., for internal `final_answer` tools, remote-protocol
+   *   agents, or LangChain wrapper adapters).
    */
   startRun: (
     params: RunStartParams
