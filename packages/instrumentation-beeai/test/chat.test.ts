@@ -1073,7 +1073,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
     });
 
     it('triggers zero BeeAI deprecation warnings when extracting tool calls and tool results', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const warnSpy = sinon.spy(Logger.root, 'warn');
 
       const llm = new MockChatModel({
