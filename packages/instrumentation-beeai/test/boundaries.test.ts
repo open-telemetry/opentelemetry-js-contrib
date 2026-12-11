@@ -6,15 +6,12 @@
 import { context, trace } from '@opentelemetry/api';
 import { getTestSpans } from '@opentelemetry/contrib-test-utils';
 import { GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT } from '@opentelemetry/genai-util';
+import { AIMessage } from '@langchain/core/messages';
 import { expect } from 'expect';
 import * as sinon from 'sinon';
 
-import { Version as beeVersion } from 'beeai-framework';
+import { ACPAgent } from 'beeai-framework/adapters/acp/agents/agent';
 import { BaseAgent } from 'beeai-framework/agents/base';
-// Type-only import: on `beeai-framework` < 0.1.13, importing `remote/agent` at
-// runtime crashes test loading with ERR_MODULE_NOT_FOUND for optional peer dep
-// `@i-am-bee/acp-sdk`. Load it lazily inside the >= 0.1.13 test below instead.
-import type * as RemoteAgentModule from 'beeai-framework/agents/experimental/remote/agent';
 import { LangChainChatModel } from 'beeai-framework/adapters/langchain/backend/chat';
 import { LangChainEmbeddingModel } from 'beeai-framework/adapters/langchain/backend/embedding';
 import { LangChainTool } from 'beeai-framework/adapters/langchain/tools';
@@ -72,7 +69,7 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
           seenChatSpanId = trace
             .getSpan(context.active())
             ?.spanContext().spanId;
-          return {
+          return new AIMessage({
             content: 'Delegated chat reply',
             usage_metadata: {
               input_tokens: 11,
@@ -80,7 +77,7 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
               total_tokens: 18,
             },
             response_metadata: { stop_sequence: 'stop' },
-          };
+          });
         },
       };
       const beeLcChat = new LangChainChatModel(
@@ -149,7 +146,7 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
           delegatedChatParentId = trace
             .getSpan(context.active())
             ?.spanContext().spanId;
-          return {
+          return new AIMessage({
             content: 'Agent reply via LangChain LLM',
             usage_metadata: {
               input_tokens: 9,
@@ -157,7 +154,7 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
               total_tokens: 13,
             },
             response_metadata: { stop_sequence: 'stop' },
-          };
+          });
         },
       };
       const beeLcChat = new LangChainChatModel(
@@ -266,32 +263,20 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
     });
   });
 
-  describe('Experimental RemoteAgent opt-out', () => {
-    it('skips local INTERNAL agent spans and metrics on RemoteAgent while preserving caller context', async function () {
-      // `beeai-framework` 0.1.9-0.1.12 statically import optional peer dep
-      // `@i-am-bee/acp-sdk` from `agents/experimental/remote/agent` (removed in
-      // 0.1.13) and use an ACP client constructor/API instead of `RestfulClient`.
-      // Gate on >= 0.1.13 and require() lazily so `test-all-versions` does not
-      // crash with ERR_MODULE_NOT_FOUND on older versions.
-      if (!supportsRestfulRemoteAgent(beeVersion)) {
-        this.skip();
-      }
-
-      const { RemoteAgent } =
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        require('beeai-framework/agents/experimental/remote/agent') as typeof RemoteAgentModule;
-      const remoteAgent = new RemoteAgent({
+  describe('Remote-protocol agent opt-out (ACPAgent, A2AAgent)', () => {
+    it('skips local INTERNAL agent spans and metrics on ACPAgent while preserving caller context', async () => {
+      const acpAgent = new ACPAgent({
         agentName: 'weather-acp-agent',
         url: 'http://127.0.0.1:8080',
         memory: new UnconstrainedMemory(),
       });
 
-      const remoteInternal = remoteAgent as unknown as {
+      const acpInternal = acpAgent as unknown as {
         client: { stream: (...args: unknown[]) => AsyncGenerator<unknown> };
         isRunning: boolean;
       };
       let observedParentSpanId: string | undefined;
-      sinon.stub(remoteInternal.client, 'stream').callsFake(async function* () {
+      sinon.stub(acpInternal.client, 'stream').callsFake(async function* () {
         observedParentSpanId = trace.getActiveSpan()?.spanContext().spanId;
         yield {
           event: 'message',
@@ -310,7 +295,7 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
       const out = await appTracer.startActiveSpan('caller-op', async span => {
         callerSpanId = span.spanContext().spanId;
         try {
-          return await remoteAgent.run({ input: 'Weather in SF?' });
+          return await acpAgent.run({ input: 'Weather in SF?' });
         } finally {
           span.end();
         }
@@ -325,8 +310,8 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
       expect(spans[0].name).toBe('caller-op');
 
       // Also verify synchronous BaseAgent error path (`isRunning = true`) is skipped.
-      remoteInternal.isRunning = true;
-      expect(() => remoteAgent.run({ input: 'concurrent' })).toThrow(
+      acpInternal.isRunning = true;
+      expect(() => acpAgent.run({ input: 'concurrent' })).toThrow(
         /already running/i
       );
       expect(getTestSpans()).toHaveLength(1);
@@ -336,51 +321,51 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
       expect(metrics).toHaveLength(0);
     });
 
-    it('skips local INTERNAL agent spans and metrics for remote-namespace agents across all supported versions', async () => {
-      // Keeps the `['agent', 'remote']` emitter-namespace opt-out covered on
-      // `beeai-framework` 0.1.9-0.1.12 (where the real `RemoteAgent` test above
-      // is skipped) without pulling in optional peer dep `@i-am-bee/acp-sdk`.
+    it('skips local INTERNAL agent spans and metrics on A2AAgent namespace and constructor shape while preserving caller context', async () => {
+      // Avoids importing optional peer dep `@a2a-js/sdk` while verifying both the
+      // `['a2a', 'agent', ...]` emitter namespace and `A2AAgent` fallback checks.
       let observedParentSpanId: string | undefined;
 
-      class StubRemoteAgent extends BaseAgent<
-        { prompt: string },
-        { message: AssistantMessage }
+      class A2AAgent extends BaseAgent<
+        { input: string },
+        { result: AssistantMessage }
       > {
         public emitter = Emitter.root.child({
-          namespace: ['agent', 'remote'],
+          namespace: ['a2a', 'agent', 'weatherAgent'],
           creator: this,
         });
         public memory = new UnconstrainedMemory();
+        protected readonly input = { url: 'http://127.0.0.1:9000' };
 
         protected async _run() {
           observedParentSpanId = trace.getActiveSpan()?.spanContext().spanId;
-          return { message: new AssistantMessage('Sunny, 72F') };
+          return { result: new AssistantMessage('Clear, 68F') };
         }
 
         override loadSnapshot() {}
       }
 
-      const remoteAgent = new StubRemoteAgent();
+      const a2aAgent = new A2AAgent();
       const appTracer = trace.getTracer('app-test');
       let callerSpanId: string | undefined;
       const out = await appTracer.startActiveSpan('caller-op', async span => {
         callerSpanId = span.spanContext().spanId;
         try {
-          return await remoteAgent.run({ prompt: 'Weather in SF?' });
+          return await a2aAgent.run({ input: 'Weather in NYC?' });
         } finally {
           span.end();
         }
       });
 
-      expect(out.message.text).toBe('Sunny, 72F');
+      expect(out.result.text).toBe('Clear, 68F');
       expect(observedParentSpanId).toBe(callerSpanId);
 
       const spans = getTestSpans();
       expect(spans).toHaveLength(1);
       expect(spans[0].name).toBe('caller-op');
 
-      (remoteAgent as unknown as { isRunning: boolean }).isRunning = true;
-      expect(() => remoteAgent.run({ prompt: 'concurrent' })).toThrow(
+      (a2aAgent as unknown as { isRunning: boolean }).isRunning = true;
+      expect(() => a2aAgent.run({ input: 'concurrent' })).toThrow(
         /already running/i
       );
       expect(getTestSpans()).toHaveLength(1);
@@ -391,16 +376,3 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
     });
   });
 });
-
-function supportsRestfulRemoteAgent(version: string): boolean {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
-  if (!match) {
-    return false;
-  }
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const patch = Number(match[3]);
-  return (
-    major > 0 || (major === 0 && (minor > 1 || (minor === 1 && patch >= 13)))
-  );
-}

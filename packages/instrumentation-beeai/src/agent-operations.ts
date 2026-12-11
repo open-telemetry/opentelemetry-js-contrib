@@ -474,8 +474,9 @@ function isInternalFinalAnswerTool(
 }
 
 /**
- * Identifies BeeAI's experimental `RemoteAgent` (`beeai-framework/agents/experimental/remote/agent`),
- * which invokes an out-of-process ACP agent over HTTP rather than executing in-process.
+ * Identifies BeeAI remote-protocol agent adapters (`ACPAgent`, `A2AAgent`),
+ * which invoke out-of-process agents over HTTP/ACP/A2A rather than executing
+ * in-process.
  */
 function isRemoteAgent(agentInstance: unknown): boolean {
   if (!isRecord(agentInstance)) {
@@ -487,20 +488,25 @@ function isRemoteAgent(agentInstance: unknown): boolean {
     : undefined;
   if (
     Array.isArray(namespace) &&
-    namespace[0] === 'agent' &&
-    namespace[1] === 'remote'
+    ((namespace[0] === 'agent' && namespace[1] === 'acp') ||
+      (namespace[0] === 'a2a' && namespace[1] === 'agent'))
   ) {
     return true;
   }
+  const ctorName = (agentInstance as { constructor?: { name?: string } })
+    .constructor?.name;
   const input = ownDataValue(agentInstance, 'input');
-  const client = ownDataValue(agentInstance, 'client');
-  return (
-    (agentInstance as { constructor?: { name?: string } }).constructor?.name ===
-      'RemoteAgent' &&
-    isRecord(input) &&
-    typeof input.url === 'string' &&
-    isRecord(client)
-  );
+  if (ctorName === 'ACPAgent') {
+    const client = ownDataValue(agentInstance, 'client');
+    return isRecord(input) && typeof input.url === 'string' && isRecord(client);
+  }
+  if (ctorName === 'A2AAgent') {
+    return (
+      isRecord(input) &&
+      (typeof input.url === 'string' || isRecord(input.agentCard))
+    );
+  }
+  return false;
 }
 
 /**

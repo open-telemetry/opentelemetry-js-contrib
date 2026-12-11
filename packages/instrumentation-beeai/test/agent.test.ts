@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { SpanKind } from '@opentelemetry/api';
+import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import {
   getTestSpans,
   resetMemoryExporter,
@@ -14,12 +14,14 @@ import {
   GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL,
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT,
 } from '@opentelemetry/genai-util';
+import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
 import { expect } from 'expect';
 import { z } from 'zod';
 
 import { instrumentation } from './load-instrumentation';
 import { BaseAgent } from 'beeai-framework/agents/base';
 import { ReActAgent } from 'beeai-framework/agents/react/agent';
+import { RequirementAgent } from 'beeai-framework/agents/requirement/agent';
 import { ToolCallingAgent } from 'beeai-framework/agents/toolCalling/agent';
 import {
   ChatModelOutput,
@@ -38,6 +40,7 @@ import {
   StringToolOutput,
   Tool,
 } from 'beeai-framework/tools/base';
+import { HandoffTool } from 'beeai-framework/tools/handoff';
 import { LLMTool } from 'beeai-framework/tools/llm';
 import {
   ATTR_GEN_AI_AGENT_DESCRIPTION,
@@ -238,7 +241,7 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
                   type: 'tool-call',
                   toolCallId: 'call_abc123',
                   toolName: 'lookup_user',
-                  args: { userId: '42' },
+                  input: { userId: '42' },
                 }),
               ],
               { promptTokens: 30, completionTokens: 12, totalTokens: 42 },
@@ -255,7 +258,7 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
                       type: 'tool-call',
                       toolCallId: 'call_final999',
                       toolName: 'final_answer',
-                      args: { response: 'User 42 is Alice.' },
+                      input: { response: 'User 42 is Alice.' },
                     })
                   : new AssistantMessage('User 42 is Alice.'),
               ],
@@ -768,6 +771,309 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
         .map(dp => (typeof dp.value === 'number' ? dp.value : 0))
         .reduce((acc, v) => acc + v, 0);
       expect(totalClientInputTokens).toBe(40);
+    });
+
+    it('instruments RequirementAgent with tools, suppresses internal final_answer, and aggregates usage', async () => {
+      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+
+      const lookupTool = new DynamicTool({
+        name: 'lookup_user',
+        description: 'Looks up user by ID',
+        inputSchema: z.object({ userId: z.string() }),
+        handler: async input =>
+          new StringToolOutput(`User ${input.userId} is Bob`),
+      });
+
+      const llm = new MockChatModel({
+        modelId: 'gpt-4o',
+        providerId: 'openai',
+        responses: [
+          () =>
+            new ChatModelOutput(
+              [
+                new AssistantMessage({
+                  type: 'tool-call',
+                  toolCallId: 'call_req_1',
+                  toolName: 'lookup_user',
+                  input: { userId: '7' },
+                }),
+              ],
+              { promptTokens: 25, completionTokens: 10, totalTokens: 35 },
+              'tool-calls'
+            ),
+          () =>
+            new ChatModelOutput(
+              [
+                new AssistantMessage({
+                  type: 'tool-call',
+                  toolCallId: 'call_req_final',
+                  toolName: 'final_answer',
+                  input: { response: 'User 7 is Bob.' },
+                }),
+              ],
+              { promptTokens: 45, completionTokens: 15, totalTokens: 60 },
+              'tool-calls'
+            ),
+        ],
+      });
+
+      let startMiddlewareSawRun = false;
+      const agent = new RequirementAgent({
+        name: 'SupportAgent',
+        description: 'Handles user lookups',
+        llm,
+        memory: new UnconstrainedMemory(),
+        tools: [lookupTool],
+        middlewares: [
+          ctx => {
+            ctx.emitter.on('start', () => {
+              startMiddlewareSawRun = true;
+            });
+          },
+        ],
+      });
+
+      const response = await agent.run({ prompt: 'Who is user 7?' });
+      expect(response.result.text).toBe('User 7 is Bob.');
+      expect(startMiddlewareSawRun).toBe(true);
+
+      const spans = getTestSpans();
+      const agentSpans = spans.filter(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT
+      );
+      const chatSpans = spans.filter(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_CHAT
+      );
+      const toolSpans = spans.filter(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL
+      );
+
+      expect(agentSpans).toHaveLength(1);
+      expect(chatSpans).toHaveLength(2);
+      expect(toolSpans).toHaveLength(1);
+
+      const agentSpan = agentSpans[0];
+      expect(agentSpan.name).toBe('invoke_agent SupportAgent');
+      expect(agentSpan.attributes[ATTR_GEN_AI_AGENT_NAME]).toBe('SupportAgent');
+      expect(agentSpan.attributes[ATTR_GEN_AI_AGENT_DESCRIPTION]).toBe(
+        'Handles user lookups'
+      );
+      expect(agentSpan.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(70);
+      expect(agentSpan.attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(25);
+      expect(
+        JSON.parse(agentSpan.attributes[ATTR_GEN_AI_OUTPUT_MESSAGES] as string)
+      ).toEqual([
+        {
+          role: 'assistant',
+          parts: [{ type: 'text', content: 'User 7 is Bob.' }],
+        },
+      ]);
+
+      const lookupSpan = toolSpans[0];
+      expect(lookupSpan.attributes[ATTR_GEN_AI_TOOL_NAME]).toBe('lookup_user');
+      expect(lookupSpan.attributes[ATTR_GEN_AI_TOOL_CALL_ID]).toBe(
+        'call_req_1'
+      );
+      expect(lookupSpan.attributes[ATTR_GEN_AI_AGENT_NAME]).toBe(
+        'SupportAgent'
+      );
+      expect(lookupSpan.parentSpanContext?.spanId).toBe(
+        agentSpan.spanContext().spanId
+      );
+
+      const { resourceMetrics } = await getMetricReader().collect();
+      const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
+      const inferenceCalls = metrics.find(
+        m => m.descriptor.name === METRIC_GEN_AI_INVOKE_AGENT_INFERENCE_CALLS
+      );
+      const toolCalls = metrics.find(
+        m => m.descriptor.name === METRIC_GEN_AI_INVOKE_AGENT_TOOL_CALLS
+      );
+      expect(
+        (inferenceCalls?.dataPoints[0]?.value as { sum?: number })?.sum
+      ).toBe(2);
+      expect((toolCalls?.dataPoints[0]?.value as { sum?: number })?.sum).toBe(
+        1
+      );
+    });
+
+    it('isolates nested HandoffTool target agent spans and token usage from the outer agent', async () => {
+      const specialistLlm = new MockChatModel({
+        modelId: 'gpt-4o-mini',
+        providerId: 'openai',
+        responses: [
+          () =>
+            new ChatModelOutput(
+              [
+                new AssistantMessage({
+                  type: 'tool-call',
+                  toolCallId: 'call_spec_final',
+                  toolName: 'final_answer',
+                  input: { response: 'Specialist result: 42' },
+                }),
+              ],
+              { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+              'tool-calls'
+            ),
+        ],
+      });
+      const specialistAgent = new RequirementAgent({
+        name: 'SpecialistAgent',
+        description: 'Solves specialist tasks',
+        llm: specialistLlm,
+        memory: new UnconstrainedMemory(),
+        tools: [],
+      });
+
+      const handoffTool = new HandoffTool(specialistAgent, {
+        name: 'delegate_specialist',
+        description: 'Delegates to SpecialistAgent',
+      });
+
+      const coordinatorLlm = new MockChatModel({
+        modelId: 'gpt-4o',
+        providerId: 'openai',
+        responses: [
+          () =>
+            new ChatModelOutput(
+              [
+                new AssistantMessage({
+                  type: 'tool-call',
+                  toolCallId: 'call_handoff_1',
+                  toolName: 'delegateSpecialist',
+                  input: { task: 'Compute answer' },
+                }),
+              ],
+              { promptTokens: 20, completionTokens: 8, totalTokens: 28 },
+              'tool-calls'
+            ),
+          () =>
+            new ChatModelOutput(
+              [
+                new AssistantMessage({
+                  type: 'tool-call',
+                  toolCallId: 'call_coord_final',
+                  toolName: 'final_answer',
+                  input: { response: 'Coordinator done: 42' },
+                }),
+              ],
+              { promptTokens: 30, completionTokens: 12, totalTokens: 42 },
+              'tool-calls'
+            ),
+        ],
+      });
+      const coordinatorAgent = new RequirementAgent({
+        name: 'CoordinatorAgent',
+        llm: coordinatorLlm,
+        memory: new UnconstrainedMemory(),
+        tools: [handoffTool],
+      });
+
+      const out = await coordinatorAgent.run({ prompt: 'Solve task' });
+      expect(out.result.text).toBe('Coordinator done: 42');
+
+      const spans = getTestSpans();
+      const coordinatorSpan = spans.find(
+        s => s.name === 'invoke_agent CoordinatorAgent'
+      );
+      const handoffSpan = spans.find(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL
+      );
+      const specialistSpan = spans.find(
+        s => s.name === 'invoke_agent SpecialistAgent'
+      );
+
+      expect(coordinatorSpan).toBeDefined();
+      expect(handoffSpan).toBeDefined();
+      expect(specialistSpan).toBeDefined();
+
+      // Parent chain: CoordinatorAgent -> HandoffTool -> SpecialistAgent
+      expect(handoffSpan!.parentSpanContext?.spanId).toBe(
+        coordinatorSpan!.spanContext().spanId
+      );
+      expect(specialistSpan!.parentSpanContext?.spanId).toBe(
+        handoffSpan!.spanContext().spanId
+      );
+
+      // Token usage stays isolated to each agent.
+      expect(coordinatorSpan!.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(
+        50
+      );
+      expect(coordinatorSpan!.attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(
+        20
+      );
+      expect(specialistSpan!.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(
+        100
+      );
+      expect(specialistSpan!.attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(
+        50
+      );
+    });
+
+    it('records async rejection cleanly when two pre-constructed lazy BaseAgent runs execute concurrently', async () => {
+      let releaseFirst!: () => void;
+      let markEntered!: () => void;
+      const entered = new Promise<void>(resolve => {
+        markEntered = resolve;
+      });
+      const gate = new Promise<void>(resolve => {
+        releaseFirst = resolve;
+      });
+
+      class SlowAgent extends BaseAgent<
+        { prompt: string },
+        { result: AssistantMessage }
+      > {
+        public emitter = Emitter.root.child({
+          namespace: ['agent', 'slow'],
+          creator: this,
+        });
+        public memory = new UnconstrainedMemory();
+
+        protected async _run(input: { prompt: string }) {
+          markEntered();
+          await gate;
+          return { result: new AssistantMessage(`done:${input.prompt}`) };
+        }
+
+        override loadSnapshot() {}
+      }
+
+      const agent = new SlowAgent();
+      // Construct both cold Runs before either begins executing so the second
+      // bypasses the sync `isRunning` check and hits BeeAI's async guard.
+      const run1 = agent.run({ prompt: 'first' });
+      const run2 = agent.run({ prompt: 'second' });
+
+      const p1 = run1.then(res => res.result.text);
+      await entered;
+      const p2 = run2.then(res => res.result.text);
+      await expect(p2).rejects.toThrow(/already running/i);
+
+      releaseFirst();
+      await expect(p1).resolves.toBe('done:first');
+
+      const spans = getTestSpans().filter(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT
+      );
+      expect(spans).toHaveLength(2);
+      const errorSpans = spans.filter(
+        s => s.status.code === SpanStatusCode.ERROR
+      );
+      const okSpans = spans.filter(s => s.status.code !== SpanStatusCode.ERROR);
+      expect(errorSpans).toHaveLength(1);
+      expect(errorSpans[0].attributes[ATTR_ERROR_TYPE]).toBe('AgentError');
+      expect(okSpans).toHaveLength(1);
     });
   });
 });
