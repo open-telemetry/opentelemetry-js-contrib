@@ -774,7 +774,7 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
     });
 
     it('instruments RequirementAgent with tools, suppresses internal final_answer, and aggregates usage', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
 
       const lookupTool = new DynamicTool({
         name: 'lookup_user',
