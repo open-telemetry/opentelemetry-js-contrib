@@ -27,6 +27,7 @@ import {
   ATTR_GEN_AI_TOOL_NAME,
   ATTR_GEN_AI_TOOL_TYPE,
   CAPTURE_ENV_KEY,
+  LEGACY_CAPTURE_ENV_KEY,
   METRIC_GEN_AI_EXECUTE_TOOL_DURATION,
   setupBeeAITestSuite,
 } from './helpers';
@@ -127,7 +128,7 @@ describe('BeeAIInstrumentation - Tool', () => {
     });
 
     it('records error telemetry on tool failure without setting tool.call.result', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const failingTool = new DynamicTool({
         name: 'failing_tool',
         description: 'Always throws',
@@ -151,8 +152,7 @@ describe('BeeAIInstrumentation - Tool', () => {
       expect(span.attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]).toBeUndefined();
     });
 
-    it('honors OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT precedence over explicit config across cached runs', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'none' });
+    it('honors dynamic OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT resolution and per-instrumentation config overrides', async () => {
       const echoTool = new DynamicTool({
         name: 'echo_tool',
         description: 'Echoes input',
@@ -160,25 +160,101 @@ describe('BeeAIInstrumentation - Tool', () => {
         handler: async input => new StringToolOutput(`echo:${input.text}`),
       });
 
-      // 1. Warm the cached TelemetryHandler with explicit `captureMessageContent: 'none'`
-      await echoTool.run({ text: 'first' });
-      expect(getTestSpans()[0].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]).toBe(
-        undefined
+      // 1. Default (config unset, env unset) disables capture and warms the cached handler.
+      await echoTool.run({ text: 'default' });
+      expect(
+        getTestSpans()[0].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]
+      ).toBeUndefined();
+
+      // 2. Removed legacy env var and invalid legacy values fail closed.
+      process.env[LEGACY_CAPTURE_ENV_KEY] = 'SPAN_ONLY';
+      await echoTool.run({ text: 'legacy-env' });
+      expect(
+        getTestSpans()[1].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]
+      ).toBeUndefined();
+      delete process.env[LEGACY_CAPTURE_ENV_KEY];
+
+      process.env[CAPTURE_ENV_KEY] = 'true';
+      await echoTool.run({ text: 'legacy-bool' });
+      expect(
+        getTestSpans()[2].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]
+      ).toBeUndefined();
+
+      // 3. Setting OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT takes effect dynamically on the cached handler.
+      process.env[CAPTURE_ENV_KEY] = 'SPAN_ONLY';
+      await echoTool.run({ text: 'env-enabled' });
+      expect(getTestSpans()[3].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]).toBe(
+        'echo:env-enabled'
       );
 
-      // 2. Setting the env var overrides explicit config even after caching
-      process.env[CAPTURE_ENV_KEY] = 'span_only';
-      await echoTool.run({ text: 'second' });
-      expect(getTestSpans()[1].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]).toBe(
-        'echo:second'
+      // 4. Explicit per-instrumentation config overrides the env var (opt-out).
+      instrumentation.setConfig({ captureContent: 'no_content' });
+      await echoTool.run({ text: 'config-opt-out' });
+      expect(
+        getTestSpans()[4].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]
+      ).toBeUndefined();
+
+      // 5. Clearing the explicit override falls back to the dynamic env var.
+      instrumentation.setConfig({});
+      await echoTool.run({ text: 'fallback-env' });
+      expect(getTestSpans()[5].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]).toBe(
+        'echo:fallback-env'
       );
 
-      // 3. Clearing the env var falls back to explicit `captureMessageContent: 'none'`
-      delete process.env[CAPTURE_ENV_KEY];
-      await echoTool.run({ text: 'third' });
-      expect(getTestSpans()[2].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]).toBe(
-        undefined
+      // 6. Updating the env var dynamically disables capture without setConfig().
+      process.env[CAPTURE_ENV_KEY] = 'NO_CONTENT';
+      await echoTool.run({ text: 'env-disabled' });
+      expect(
+        getTestSpans()[6].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]
+      ).toBeUndefined();
+
+      // 7. Explicit per-instrumentation opt-in overrides NO_CONTENT env var.
+      instrumentation.setConfig({ captureContent: 'span_only' });
+      await echoTool.run({ text: 'config-opt-in' });
+      expect(getTestSpans()[7].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]).toBe(
+        'echo:config-opt-in'
       );
+
+      // 8. Invalid explicit config fails closed even when env var is SPAN_ONLY.
+      process.env[CAPTURE_ENV_KEY] = 'SPAN_ONLY';
+      instrumentation.setConfig({
+        captureContent: 'none' as unknown as 'no_content',
+      });
+      await echoTool.run({ text: 'invalid-config' });
+      expect(
+        getTestSpans()[8].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]
+      ).toBeUndefined();
+    });
+
+    it('keeps in-flight invocation capture consistent when OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT changes mid-run', async () => {
+      process.env[CAPTURE_ENV_KEY] = 'SPAN_ONLY';
+      const mutatingTool = new DynamicTool({
+        name: 'mutating_env_tool',
+        description: 'Changes capture env mid-run',
+        inputSchema: z.object({ text: z.string() }),
+        handler: async input => {
+          process.env[CAPTURE_ENV_KEY] = 'NO_CONTENT';
+          return new StringToolOutput(`done:${input.text}`);
+        },
+      });
+
+      await mutatingTool.run({ text: 'in-flight' });
+      await mutatingTool.run({ text: 'after-change' });
+
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(2);
+      expect(
+        JSON.parse(
+          spans[0].attributes[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS] as string
+        )
+      ).toEqual({ text: 'in-flight' });
+      expect(spans[0].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]).toBe(
+        'done:in-flight'
+      );
+      expect(
+        spans[1].attributes[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS]
+      ).toBeUndefined();
+      expect(spans[1].attributes[ATTR_GEN_AI_TOOL_CALL_RESULT]).toBeUndefined();
     });
   });
 });

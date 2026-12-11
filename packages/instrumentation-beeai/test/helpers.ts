@@ -24,7 +24,8 @@ import { AssistantMessage, UserMessage } from 'beeai-framework/backend/message';
 import { Emitter } from 'beeai-framework/emitter/emitter';
 import { UnconstrainedMemory } from 'beeai-framework/memory/unconstrainedMemory';
 
-export const CAPTURE_ENV_KEY =
+export const CAPTURE_ENV_KEY = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT';
+export const LEGACY_CAPTURE_ENV_KEY =
   'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
 
 export const ATTR_GEN_AI_AGENT_DESCRIPTION = 'gen_ai.agent.description';
@@ -279,6 +280,7 @@ export function setupBeeAITestSuite(): {
   let metricReader: TestMetricReader;
   let meterProvider: MeterProvider;
   let originalCaptureEnv: string | undefined;
+  let originalLegacyCaptureEnv: string | undefined;
 
   before(() => {
     instrumentation.manuallyInstrument(bee);
@@ -286,7 +288,9 @@ export function setupBeeAITestSuite(): {
 
   beforeEach(() => {
     originalCaptureEnv = process.env[CAPTURE_ENV_KEY];
+    originalLegacyCaptureEnv = process.env[LEGACY_CAPTURE_ENV_KEY];
     delete process.env[CAPTURE_ENV_KEY];
+    delete process.env[LEGACY_CAPTURE_ENV_KEY];
     resetMemoryExporter();
     metricReader = new TestMetricReader();
     meterProvider = new MeterProvider({ readers: [metricReader] });
@@ -303,6 +307,11 @@ export function setupBeeAITestSuite(): {
       delete process.env[CAPTURE_ENV_KEY];
     } else {
       process.env[CAPTURE_ENV_KEY] = originalCaptureEnv;
+    }
+    if (originalLegacyCaptureEnv === undefined) {
+      delete process.env[LEGACY_CAPTURE_ENV_KEY];
+    } else {
+      process.env[LEGACY_CAPTURE_ENV_KEY] = originalLegacyCaptureEnv;
     }
   });
 

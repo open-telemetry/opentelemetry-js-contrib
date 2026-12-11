@@ -9,7 +9,7 @@ scenarios:
   agent_content_disabled:
     run: node beeai.cjs agent
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: none
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
     expected_violations: &chat_expected_violations
       - id: genai_expected_attribute_missing
         context:
@@ -71,7 +71,7 @@ scenarios:
   agent_content_enabled:
     run: node beeai.cjs agent
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     expected_violations: *chat_expected_violations
     spans:
       - match:
@@ -114,7 +114,7 @@ scenarios:
   chat_content_disabled:
     run: node beeai.cjs chat
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: none
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
     expected_violations: *chat_expected_violations
     spans:
       - match:
@@ -146,7 +146,7 @@ scenarios:
   chat_content_enabled:
     run: node beeai.cjs chat
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     expected_violations: *chat_expected_violations
     spans:
       - match:
@@ -173,7 +173,7 @@ scenarios:
   embeddings:
     run: node beeai.cjs embeddings
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: none
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
     expected_violations:
       - id: genai_expected_attribute_missing
         context:
@@ -214,7 +214,7 @@ scenarios:
   tool_content_disabled:
     run: node beeai.cjs tool
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: none
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
     spans:
       - match:
           kind: INTERNAL
@@ -234,7 +234,7 @@ scenarios:
   tool_content_enabled:
     run: node beeai.cjs tool
     env:
-      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
     spans:
       - match:
           kind: INTERNAL

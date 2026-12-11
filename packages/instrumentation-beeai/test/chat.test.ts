@@ -160,8 +160,8 @@ describe('BeeAIInstrumentation - ChatModel', () => {
       );
     });
 
-    it('captures system instructions, input messages, and output messages when captureMessageContent is span_only', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    it('captures system instructions, input messages, and output messages when captureContent is span_only', async () => {
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const llm = new MockChatModel({
         modelId: 'llama3.1',
         providerId: 'ollama',
@@ -217,7 +217,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
     });
 
     it('records streaming TTFT, time per output chunk metrics, and coalesced output messages when stream is true', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const chunk1 = new ChatModelOutput([new AssistantMessage('Hello ')]);
       const chunk2 = new ChatModelOutput(
         [new AssistantMessage('world!')],
@@ -286,7 +286,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
     });
 
     it('defaults finish_reasons to error with UNSET status when a stream is aborted early via newToken callback', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const chunk1 = new ChatModelOutput([new AssistantMessage('Partial ')]);
       const chunk2 = new ChatModelOutput(
         [new AssistantMessage('never reached')],
@@ -379,7 +379,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
     });
 
     it('instruments ChatModel.createStructure and sets gen_ai.output.type to json', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const llm = new MockChatModel({
         modelId: 'gpt-4o',
         providerId: 'openai',
@@ -453,7 +453,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
     });
 
     it('preserves distinct output messages per candidate on non-streaming multi-choice (n > 1) responses', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const llm = new MockChatModel({
         modelId: 'granite-3-8b-instruct',
         providerId: 'watsonx',
@@ -497,8 +497,8 @@ describe('BeeAIInstrumentation - ChatModel', () => {
       ]);
     });
 
-    it('records per-candidate finish_reasons without leaking output content when captureMessageContent is none on multi-choice (n > 1) responses', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'none' });
+    it('records per-candidate finish_reasons without leaking output content when captureContent is no_content on multi-choice (n > 1) responses', async () => {
+      instrumentation.setConfig({ captureContent: 'no_content' });
       const llm = new MockChatModel({
         modelId: 'granite-3-8b-instruct',
         providerId: 'watsonx',
@@ -532,7 +532,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
     });
 
     it('coalesces split single-choice assistant message segments on non-streaming n=1 responses', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const llm = new MockChatModel({
         modelId: 'granite-3-8b-instruct',
         providerId: 'watsonx',
@@ -580,7 +580,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
     });
 
     it('handles multimodal blob parts, reasoning tokens, and cached tokens', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const llm = new MockChatModel({
         modelId: 'gpt-4o',
         providerId: 'openai',
@@ -702,7 +702,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
 
       // Verify end-to-end span serialization omits local file paths, relative paths,
       // and malformed base64 instead of emitting silently corrupted binary blobs.
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const llm = new MockChatModel({
         modelId: 'gpt-4o',
         providerId: 'openai',
@@ -771,7 +771,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
     });
 
     it('skips recording token usage on sequential local ChatModel cache hits', async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       let providerCalls = 0;
       const llm = new MockChatModel({
         modelId: 'gpt-4o',

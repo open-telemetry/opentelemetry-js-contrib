@@ -10,7 +10,7 @@ import type { GenAIInstrumentationConfig } from '@opentelemetry/genai-util';
  * Configuration options for {@link BeeAIInstrumentation}.
  *
  * Combines standard OpenTelemetry {@link InstrumentationConfig} (`enabled`)
- * with {@link GenAIInstrumentationConfig} (`captureMessageContent`).
+ * with {@link GenAIInstrumentationConfig} (`captureContent`).
  */
 export interface BeeAIInstrumentationConfig
   extends InstrumentationConfig,
