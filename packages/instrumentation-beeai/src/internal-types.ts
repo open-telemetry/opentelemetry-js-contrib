@@ -6,6 +6,7 @@
 import type { Context, DiagLogger, Span } from '@opentelemetry/api';
 import type {
   EmbeddingInvocation,
+  FinishReason,
   InferenceInvocation,
   LocalAgentInvocation,
   TelemetryHandler,
@@ -147,6 +148,13 @@ export interface ActiveAgentRun extends BaseActiveRun {
    * reports an output token count.
    */
   outputTokens?: number;
+
+  /**
+   * Finish reasons recorded by the most recent direct child `ChatModel`
+   * invocation during this agent run, propagated onto `gen_ai.response.finish_reasons`
+   * when the agent completes.
+   */
+  finishReasons?: FinishReason[];
 
   /**
    * Set to `true` when at least one direct child `ChatModel` invocation was

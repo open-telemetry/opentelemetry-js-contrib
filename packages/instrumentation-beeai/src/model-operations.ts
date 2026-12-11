@@ -491,9 +491,14 @@ function finalizeChatInvocation(
         !coalesceOutputMessages && outputMessages && outputMessages.length > 1
           ? outputMessages.length
           : 1;
-      invocation.setFinishReasons(
-        Array.from({ length: choiceCount }, () => finishReason)
+      const finishReasons = Array.from(
+        { length: choiceCount },
+        () => finishReason
       );
+      invocation.setFinishReasons(finishReasons);
+      if (enclosingAgent) {
+        enclosingAgent.finishReasons = finishReasons;
+      }
     }
 
     // Only record the message text/parts on the span when content capture is enabled.

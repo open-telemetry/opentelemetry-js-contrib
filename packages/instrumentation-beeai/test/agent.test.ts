@@ -50,6 +50,7 @@ import {
   ATTR_GEN_AI_OUTPUT_MESSAGES,
   ATTR_GEN_AI_REQUEST_MODEL,
   ATTR_GEN_AI_REQUEST_TEMPERATURE,
+  ATTR_GEN_AI_RESPONSE_FINISH_REASONS,
   ATTR_GEN_AI_SYSTEM_INSTRUCTIONS,
   ATTR_GEN_AI_TOOL_CALL_ARGUMENTS,
   ATTR_GEN_AI_TOOL_CALL_RESULT,
@@ -155,6 +156,9 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
       );
       expect(agentSpan!.attributes[ATTR_GEN_AI_REQUEST_MODEL]).toBe('llama3.1');
       expect(agentSpan!.attributes[ATTR_GEN_AI_REQUEST_TEMPERATURE]).toBe(0.2);
+      expect(
+        agentSpan!.attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]
+      ).toEqual(['stop']);
       expect(agentSpan!.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(105);
       expect(agentSpan!.attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(35);
 
@@ -864,6 +868,9 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
       expect(agentSpan.attributes[ATTR_GEN_AI_AGENT_DESCRIPTION]).toBe(
         'Handles user lookups'
       );
+      expect(agentSpan.attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]).toEqual(
+        ['tool_call']
+      );
       expect(agentSpan.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(70);
       expect(agentSpan.attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(25);
       expect(
@@ -1074,6 +1081,56 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
       expect(errorSpans).toHaveLength(1);
       expect(errorSpans[0].attributes[ATTR_ERROR_TYPE]).toBe('AgentError');
       expect(okSpans).toHaveLength(1);
+    });
+
+    it('falls back to result.iterations finishReason and omits finish_reasons when no model ran', async () => {
+      // CustomAgent does not invoke a ChatModel: finish_reasons must remain unset.
+      const customAgent = new CustomAgent();
+      await customAgent.run({ prompt: 'no-model' });
+
+      // Agent returning `iterations` without invoking a patched ChatModel falls back
+      // to the last iteration's `raw.finishReason`.
+      class IterationsFallbackAgent extends BaseAgent<
+        { prompt: string },
+        {
+          result: AssistantMessage;
+          iterations: Array<{ raw: { finishReason?: string } }>;
+        }
+      > {
+        public emitter = Emitter.root.child({
+          namespace: ['agent', 'iterations_fallback'],
+          creator: this,
+        });
+        public memory = new UnconstrainedMemory();
+
+        protected async _run() {
+          return {
+            result: new AssistantMessage('Done from iterations'),
+            iterations: [
+              { raw: { finishReason: 'tool-calls' } },
+              { raw: { finishReason: 'length' } },
+            ],
+          };
+        }
+
+        override loadSnapshot() {}
+      }
+
+      const fallbackAgent = new IterationsFallbackAgent();
+      await fallbackAgent.run({ prompt: 'fallback' });
+
+      const spans = getTestSpans().filter(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT
+      );
+      expect(spans).toHaveLength(2);
+      expect(
+        spans[0].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]
+      ).toBeUndefined();
+      expect(spans[1].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]).toEqual([
+        'length',
+      ]);
     });
   });
 });

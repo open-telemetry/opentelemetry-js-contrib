@@ -15,12 +15,12 @@ scenarios:
         context:
           missing_attribute: gen_ai.response.model
           operation: chat
-        reason: beeai-framework@0.1.13 base ChatModelOutput does not expose a resolved response model; only request modelId is available.
+        reason: beeai-framework base ChatModelOutput does not expose a resolved response model; only request modelId is available.
       - id: genai_expected_attribute_missing
         context:
           missing_attribute: server.address
           operation: chat
-        reason: beeai-framework@0.1.13 base ChatModel does not expose the upstream server address.
+        reason: beeai-framework base ChatModel does not expose the upstream server address.
     spans:
       - match:
           kind: INTERNAL
@@ -31,6 +31,7 @@ scenarios:
           attributes:
             gen_ai.agent.name: ReAct
             gen_ai.request.model: llama3.1
+            gen_ai.response.finish_reasons: [stop]
             gen_ai.usage.input_tokens: 10
             gen_ai.usage.output_tokens: 5
             gen_ai.input.messages: {present: false}
@@ -83,6 +84,7 @@ scenarios:
           attributes:
             gen_ai.agent.name: ReAct
             gen_ai.request.model: llama3.1
+            gen_ai.response.finish_reasons: [stop]
             gen_ai.usage.input_tokens: 10
             gen_ai.usage.output_tokens: 5
             gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"hello"}]}]'
@@ -179,17 +181,17 @@ scenarios:
         context:
           missing_attribute: gen_ai.request.encoding_formats
           operation: embeddings
-        reason: beeai-framework@0.1.13 EmbeddingModelInput does not accept or expose encoding formats.
+        reason: beeai-framework EmbeddingModelInput does not accept or expose encoding formats.
       - id: genai_expected_attribute_missing
         context:
           missing_attribute: gen_ai.response.model
           operation: embeddings
-        reason: beeai-framework@0.1.13 EmbeddingModelOutput does not expose a resolved response model; only request modelId is available.
+        reason: beeai-framework EmbeddingModelOutput does not expose a resolved response model; only request modelId is available.
       - id: genai_expected_attribute_missing
         context:
           missing_attribute: server.address
           operation: embeddings
-        reason: beeai-framework@0.1.13 base EmbeddingModel does not expose the upstream server address.
+        reason: beeai-framework base EmbeddingModel does not expose the upstream server address.
     spans:
       - match:
           kind: CLIENT
