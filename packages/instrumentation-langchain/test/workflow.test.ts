@@ -170,12 +170,12 @@ describe('LangChain non-streaming workflows', () => {
     });
   }
 
-  it('preserves the spelling of an explicit non-blank workflow name', async () => {
+  it('trims the workflow span name without changing the agent name attribute', async () => {
     await identity().invoke('input', { runName: '  application name  ' });
     expect(getTestSpans()[0].attributes['gen_ai.agent.name']).toBe(
       '  application name  '
     );
-    expect(getTestSpans()[0].name).toBe('invoke_workflow   application name  ');
+    expect(getTestSpans()[0].name).toBe('invoke_workflow application name');
   });
 
   for (const runName of [undefined, 'explicit-run']) {
