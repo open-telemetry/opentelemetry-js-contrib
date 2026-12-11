@@ -30,6 +30,19 @@ import {
 /**
  * Builds the `Run` lifecycle specification for `BaseAgent` executions,
  * tracking `success` events and aggregated token usage.
+ *
+ * Remote-protocol `BaseAgent` adapters (`ACPAgent`, `A2AAgent`) are opted out
+ * rather than instrumented with `startLocalAgent()` or `startRemoteAgent()`:
+ * - Letting them fall through to `startLocalAgent()` would emit an incorrect
+ *   `INTERNAL` span and zero local `inference_calls`/`tool_calls` metrics for
+ *   work executed on a remote server.
+ * - `startRemoteAgent()` (`CLIENT`) expects a `gen_ai.provider.name` for hosted
+ *   provider APIs, whereas ACP/A2A target arbitrary self-hosted endpoints with
+ *   no standard provider name or client-side model/usage metadata.
+ *
+ * Returning `undefined` skips BeeAI spans/metrics while still propagating the
+ * caller context for downstream HTTP instrumentation and isolating the call
+ * from any enclosing BeeAI agent scope (`isolatesAgentScope: true`).
  */
 export function createAgentOperationSpec(): RunOperationSpec<LocalAgentInvocation> {
   return {
