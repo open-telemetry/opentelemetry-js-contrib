@@ -1,0 +1,74 @@
+{
+  "name": "@opentelemetry/instrumentation-ibmmq",
+  "version": "0.1.0",
+  "description": "OpenTelemetry instrumentation for the `ibmmq` IBM MQ client for Node.js",
+  "keywords": [
+    "ibmmq",
+    "ibm mq",
+    "mqi",
+    "instrumentation",
+    "nodejs",
+    "opentelemetry",
+    "tracing",
+    "messaging"
+  ],
+  "homepage": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-ibmmq#readme",
+  "license": "Apache-2.0",
+  "author": "OpenTelemetry Authors",
+  "bugs": {
+    "url": "https://github.com/open-telemetry/opentelemetry-js-contrib/issues"
+  },
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.cts",
+  "exports": {
+    ".": {
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
+      "default": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      }
+    }
+  },
+  "files": [
+    "README.md",
+    "LICENSE",
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/open-telemetry/opentelemetry-js-contrib.git",
+    "directory": "packages/instrumentation-ibmmq"
+  },
+  "scripts": {
+    "clean": "rimraf dist build",
+    "compile": "tsdown",
+    "compile:with-dependencies": "nx run-many -t compile -p @opentelemetry/instrumentation-ibmmq",
+    "lint:readme": "node ../../scripts/lint-readme.js",
+    "prepublishOnly": "npm run compile",
+    "tdd": "npm test -- --watch --watch-files \"**/*.ts\"",
+    "test": "nyc --no-clean mocha --require '@opentelemetry/contrib-test-utils' 'test/**/*.test.ts'",
+    "version:update": "node ../../scripts/version-update.js",
+    "watch": "tsdown --watch --no-clean"
+  },
+  "peerDependencies": {
+    "@opentelemetry/api": "^1.10.0"
+  },
+  "dependencies": {
+    "@opentelemetry/core": "^3.0.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
+    "@opentelemetry/semantic-conventions": "^1.30.0"
+  },
+  "devDependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/contrib-test-utils": "^0.73.1"
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  }
+}
