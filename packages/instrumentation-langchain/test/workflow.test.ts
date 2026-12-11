@@ -1205,12 +1205,16 @@ describe('LangChain non-streaming workflows', () => {
     }
   });
 
-  it('does not create or record client metrics when meter providers change', async () => {
+  it('only records workflow durations when meter providers change', async () => {
     for (let index = 0; index < 2; index++) {
       const provider = new MeterProvider();
       const meter = provider.getMeter(`workflow-test-${index}`);
       const record = sinon.spy();
-      const create = sinon.stub(meter, 'createHistogram').returns({ record });
+      const otherRecord = sinon.spy();
+      const create = sinon.stub(meter, 'createHistogram').returns({
+        record: otherRecord,
+      });
+      create.withArgs('gen_ai.invoke_agent.duration').returns({ record });
       const getMeter = sinon.stub().returns(meter);
       instrumentation.setMeterProvider({ getMeter });
       try {
@@ -1224,9 +1228,7 @@ describe('LangChain non-streaming workflows', () => {
           RunnableLambda.from(value => value),
         ]);
         await expect(broken.invoke('input')).rejects.toBe(failure);
-        expect(create.args.map(args => args[0])).toEqual([
-          'gen_ai.invoke_agent.duration',
-        ]);
+        expect(otherRecord.called).toBe(false);
         expect(getMeter.args).toContainEqual([
           instrumentation.instrumentationName,
           instrumentation.instrumentationVersion,

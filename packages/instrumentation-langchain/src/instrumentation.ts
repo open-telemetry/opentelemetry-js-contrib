@@ -7,6 +7,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   context,
   createContextKey,
+  createNoopMeter,
   diag,
   trace,
   type Context,
@@ -220,14 +221,20 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   }
 
   private _getTelemetry(): TelemetryHandler {
-    return (this._telemetry ??= new TelemetryHandler({
+    return (this._telemetry ??= this._createTelemetry(
+      this._telemetryMeterProvider
+    ));
+  }
+
+  private _createTelemetry(meterProvider?: MeterProvider): TelemetryHandler {
+    return new TelemetryHandler({
       instrumentationName: PACKAGE_NAME,
       instrumentationVersion: PACKAGE_VERSION,
       tracerProvider: this._telemetryTracerProvider,
-      meterProvider: this._telemetryMeterProvider,
+      meterProvider,
       diag: this._diag,
       contentCaptureMode: this.getConfig().captureMessageContent ?? 'none',
-    }));
+    });
   }
 
   /**
@@ -1175,7 +1182,14 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     batch: boolean,
     parent: Context
   ): WorkflowState {
-    const telemetry = this._getTelemetry();
+    let telemetry: TelemetryHandler;
+    try {
+      telemetry = this._getTelemetry();
+    } catch {
+      // Keep workflow spans when the configured meter cannot create instruments.
+      this._diag.warn('LangChain: retrying workflow telemetry without metrics');
+      telemetry = this._createTelemetry({ getMeter: createNoopMeter });
+    }
     // Sample the original input, before the SDK can mutate graph state.
     const content = telemetry.shouldCaptureContent()
       ? messages(input, this._diag)

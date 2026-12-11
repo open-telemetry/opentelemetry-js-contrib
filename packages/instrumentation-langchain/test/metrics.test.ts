@@ -486,7 +486,7 @@ describe('LangChain workflow duration metrics', () => {
     assert.ok(
       warn.calledWith(
         sinon.match.string,
-        'Could not record GenAI invocation duration'
+        'LangChain: retrying workflow telemetry without metrics'
       )
     );
     assert.equal(
