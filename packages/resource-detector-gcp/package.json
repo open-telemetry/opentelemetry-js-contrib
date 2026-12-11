@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/resource-detector-gcp",
-  "version": "0.61.1",
+  "version": "0.61.2",
   "description": "OpenTelemetry SDK resource detector for GCP",
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.cts",

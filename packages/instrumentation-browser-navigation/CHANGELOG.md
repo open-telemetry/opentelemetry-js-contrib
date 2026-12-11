@@ -1,6 +1,14 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.20.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-browser-navigation-v0.20.1...instrumentation-browser-navigation-v0.20.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **browser:** set the base _enabled flag so isEnabled() reports state ([#3822](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3822)) ([588581a](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/588581a6989d8bc91ffcee317deecf90a7ff9e7f))
+* **instrumentation-browser-navigation:** apply sanitizeUrl and applyCustomLogRecordData to the hard navigation emitted at construction ([#3967](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3967)) ([882c19f](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/882c19f553277f2ffc27f5f2b4ff74f5d5dbec3a))
+
 ## [0.20.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-browser-navigation-v0.20.0...instrumentation-browser-navigation-v0.20.1) (2026-12-03)
 
 

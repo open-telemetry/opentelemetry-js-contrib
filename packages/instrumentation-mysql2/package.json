@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/instrumentation-mysql2",
-  "version": "0.72.1",
+  "version": "0.72.2",
   "description": "OpenTelemetry instrumentation for `mysql2` database client for MySQL",
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.cts",
@@ -71,7 +71,7 @@
   "dependencies": {
     "@opentelemetry/instrumentation": "^0.302.0",
     "@opentelemetry/semantic-conventions": "^1.33.0",
-    "@opentelemetry/sql-common": "^0.43.1"
+    "@opentelemetry/sql-common": "^0.43.2"
   },
   "homepage": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-mysql2#readme"
 }

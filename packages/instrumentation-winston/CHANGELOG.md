@@ -1,6 +1,15 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.71.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-winston-v0.71.1...instrumentation-winston-v0.71.2) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/winston-transport bumped from ^0.35.0 to ^0.35.1
+
 ## [0.71.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-winston-v0.71.0...instrumentation-winston-v0.71.1) (2026-12-03)
 
 

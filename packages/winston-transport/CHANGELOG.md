@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.35.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/winston-transport-v0.35.0...winston-transport-v0.35.1) (2026-12-11)
+
+
+### Performance Improvements
+
+* **winston-transport:** avoid copying the record in emitLogRecord ([#3939](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3939)) ([b8bbf1e](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/b8bbf1e067307dcbfd5a567d1a3dfa2b46400d44))
+
 ## [0.35.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/winston-transport-v0.34.0...winston-transport-v0.35.0) (2026-10-20)
 
 

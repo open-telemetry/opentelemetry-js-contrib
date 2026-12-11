@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.7.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/genai-util-v0.6.1...genai-util-v0.7.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* align GenAI content capture env var and config with semconv ([#3989](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3989))
+* **instrumentation-openai:** use genai-util for OpenAI telemetry ([#3934](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3934))
+* **genai-util:** align metrics and schema URL with GenAI semconv ([#3978](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3978))
+
+### Features
+
+* align GenAI content capture env var and config with semconv ([#3989](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3989)) ([b9db779](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/b9db7799745d88ece7f0707e73b31d6ef9426a85))
+* **instrumentation-openai:** use genai-util for OpenAI telemetry ([#3934](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3934)) ([1d21fa2](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/1d21fa2ac4fcfe437b63e6944e7495ceeb0c41cc))
+
+
+### Bug Fixes
+
+* **genai-util:** align metrics and schema URL with GenAI semconv ([#3978](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3978)) ([628600e](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/628600ee97d53c43aea10d40a449c87a833fb84c))
+
 ## [0.6.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/genai-util-v0.6.0...genai-util-v0.6.1) (2026-12-03)
 
 
