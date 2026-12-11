@@ -37,3 +37,6 @@ exports.callbackError = function (event, context, callback) {
 exports.callbackContext = function (event, context, callback) {
   callback(null, api.trace.getSpan(api.context.active()).spanContext().traceId);
 };
+
+// `length` is 0, but it uses the callback.
+exports.restCallbackHandler = (...args) => args[2](null, 'ok');
