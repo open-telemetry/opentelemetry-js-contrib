@@ -40,6 +40,14 @@ export type FinishReason =
   | (string & {});
 
 /**
+ * How an observed streamed response ended: run to its end (`'complete'`), or
+ * closed by the caller before its end without an error (`'interrupted'`).
+ *
+ * @experimental This type is experimental and subject to change.
+ */
+export type StreamEnd = 'complete' | 'interrupted';
+
+/**
  * Role of the message sender in a chat conversation.
  */
 export type Role = 'system' | 'user' | 'assistant' | 'tool' | (string & {});
