@@ -257,6 +257,13 @@ export class AwsEcsDetector implements ResourceDetector {
     if (availabilityZone) {
       data[ATTR_CLOUD_AVAILABILITY_ZONE] = availabilityZone;
     }
+
+    // Fall back to the container's own ID when /proc/self/cgroup had none,
+    // e.g. on cgroup v2 hosts where it reads `0::/`.
+    const dockerId = containerMetadata['DockerId'];
+    if (!data[ATTR_CONTAINER_ID] && typeof dockerId === 'string' && dockerId) {
+      data[ATTR_CONTAINER_ID] = dockerId;
+    }
   }
 
   private static _addLogAttrs(
