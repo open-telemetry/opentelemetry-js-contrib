@@ -16,6 +16,7 @@ import {
 } from '@opentelemetry/genai-util';
 import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
 import { expect } from 'expect';
+import * as sinon from 'sinon';
 import { z } from 'zod';
 
 import { instrumentation } from './load-instrumentation';
@@ -24,10 +25,13 @@ import { ChatModel, ChatModelOutput } from 'beeai-framework/backend/chat';
 import {
   AssistantMessage,
   SystemMessage,
+  ToolMessage,
   UserMessage,
 } from 'beeai-framework/backend/message';
 import { SlidingCache } from 'beeai-framework/cache/slidingCache';
 import { UnconstrainedCache } from 'beeai-framework/cache/unconstrainedCache';
+import { Logger } from 'beeai-framework/logger/logger';
+import { DynamicTool, StringToolOutput } from 'beeai-framework/tools/base';
 import { convertBeeAIMessage, mapProviderName } from '../src/utils';
 import {
   ATTR_GEN_AI_INPUT_MESSAGES,
@@ -175,7 +179,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
             {
               type: 'image',
               image: 'https://example.com/photo.png',
-              mimeType: 'image/png',
+              mediaType: 'image/png',
             },
           ]),
         ],
@@ -364,7 +368,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
       });
 
       expect(response.getTextContent()).toBe('Complete reply');
-      expect(response.finishReason).toBeUndefined();
+      expect(response.finishReason).toBe('stop');
 
       const spans = getTestSpans();
       expect(spans).toHaveLength(1);
@@ -461,8 +465,8 @@ describe('BeeAIInstrumentation - ChatModel', () => {
           () =>
             new ChatModelOutput(
               [
-                new AssistantMessage('Candidate 1 answer'),
-                new AssistantMessage('Candidate 2 answer'),
+                new AssistantMessage('Candidate 1 answer', {}, 'choice_1'),
+                new AssistantMessage('Candidate 2 answer', {}, 'choice_2'),
               ],
               { promptTokens: 14, completionTokens: 12, totalTokens: 26 },
               'stop'
@@ -506,8 +510,8 @@ describe('BeeAIInstrumentation - ChatModel', () => {
           () =>
             new ChatModelOutput(
               [
-                new AssistantMessage('Candidate 1 secret'),
-                new AssistantMessage('Candidate 2 secret'),
+                new AssistantMessage('Candidate 1 secret', {}, 'choice_1'),
+                new AssistantMessage('Candidate 2 secret', {}, 'choice_2'),
               ],
               { promptTokens: 14, completionTokens: 12, totalTokens: 26 },
               'stop'
@@ -545,7 +549,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
                   type: 'tool-call',
                   toolCallId: 'call_wx_1',
                   toolName: 'search_docs',
-                  args: { q: 'beeai' },
+                  input: { q: 'beeai' },
                 }),
               ],
               { promptTokens: 18, completionTokens: 10, totalTokens: 28 },
@@ -554,8 +558,16 @@ describe('BeeAIInstrumentation - ChatModel', () => {
         ],
       });
 
+      const searchDocsTool = new DynamicTool({
+        name: 'search_docs',
+        description: 'Searches documentation',
+        inputSchema: z.object({ q: z.string() }),
+        handler: async () => new StringToolOutput('ok'),
+      });
+
       await llm.create({
         messages: [new UserMessage('Search docs for beeai')],
+        tools: [searchDocsTool],
       });
 
       const spans = getTestSpans();
@@ -618,15 +630,15 @@ describe('BeeAIInstrumentation - ChatModel', () => {
             {
               type: 'file',
               data: Buffer.from([1, 2, 3]),
-              mimeType: 'application/pdf',
+              mediaType: 'application/pdf',
             },
-            {
-              type: 'tool-result',
-              toolCallId: 'call_1',
-              toolName: 'calc',
-              result: { answer: 42 },
-            } as unknown as UserMessage['content'][number],
           ]),
+          new ToolMessage({
+            type: 'tool-result',
+            toolCallId: 'call_1',
+            toolName: 'calc',
+            output: { type: 'json', value: { answer: 42 } },
+          }),
         ],
         responseFormat: { type: 'object-json' },
       });
@@ -650,15 +662,21 @@ describe('BeeAIInstrumentation - ChatModel', () => {
       const inputMessages = JSON.parse(
         span.attributes[ATTR_GEN_AI_INPUT_MESSAGES] as string
       );
-      expect(inputMessages[0].parts).toHaveLength(3);
+      expect(inputMessages).toHaveLength(2);
+      expect(inputMessages[0].parts).toHaveLength(2);
       expect(inputMessages[0].parts[0].type).toBe('blob');
       expect(inputMessages[0].parts[0].modality).toBe('image');
       expect(inputMessages[0].parts[1].type).toBe('blob');
       expect(inputMessages[0].parts[1].modality).toBe('document');
-      expect(inputMessages[0].parts[2]).toEqual({
-        type: 'tool_call_response',
-        id: 'call_1',
-        response: { answer: 42 },
+      expect(inputMessages[1]).toEqual({
+        role: 'tool',
+        parts: [
+          {
+            type: 'tool_call_response',
+            id: 'call_1',
+            response: { answer: 42 },
+          },
+        ],
       });
 
       const outputMessages = JSON.parse(
@@ -682,7 +700,7 @@ describe('BeeAIInstrumentation - ChatModel', () => {
           {
             type: 'file',
             data: 'AQIDBA==',
-            mimeType: 'application/pdf',
+            mediaType: 'application/pdf',
           },
         ])
       );
@@ -715,12 +733,12 @@ describe('BeeAIInstrumentation - ChatModel', () => {
             {
               type: 'file',
               data: '/var/data/quarterly-report.pdf',
-              mimeType: 'application/pdf',
+              mediaType: 'application/pdf',
             },
             {
               type: 'image',
               image: './relative/chart.png',
-              mimeType: 'image/png',
+              mediaType: 'image/png',
             },
             {
               type: 'image',
@@ -733,17 +751,17 @@ describe('BeeAIInstrumentation - ChatModel', () => {
             {
               type: 'file',
               data: 'aGVsbG9=', // non-zero unused trailing bits
-              mimeType: 'application/octet-stream',
+              mediaType: 'application/octet-stream',
             },
             {
               type: 'file',
               data: 'abcde', // invalid length % 4 === 1
-              mimeType: 'application/octet-stream',
+              mediaType: 'application/octet-stream',
             },
             {
               type: 'file',
               data: 'AQIDBA', // valid unpadded base64 ([1, 2, 3, 4])
-              mimeType: 'application/pdf',
+              mediaType: 'application/pdf',
             },
           ]),
         ],
@@ -1052,6 +1070,134 @@ describe('BeeAIInstrumentation - ChatModel', () => {
       const patchedAccessor = proto.createCacheAccessor;
       instrumentation.disable();
       expect(proto.createCacheAccessor).not.toBe(patchedAccessor);
+    });
+
+    it('triggers zero BeeAI deprecation warnings when extracting tool calls and tool results', async () => {
+      instrumentation.setConfig({ captureContent: 'span_only' });
+      const warnSpy = sinon.spy(Logger.root, 'warn');
+
+      const llm = new MockChatModel({
+        modelId: 'gpt-4o',
+        providerId: 'openai',
+        responses: [
+          () =>
+            new ChatModelOutput(
+              [
+                new AssistantMessage({
+                  type: 'tool-call',
+                  toolCallId: 'call_clean_1',
+                  toolName: 'search',
+                  input: { query: 'otel' },
+                }),
+              ],
+              { promptTokens: 15, completionTokens: 6, totalTokens: 21 },
+              'tool-calls'
+            ),
+        ],
+      });
+
+      const searchTool = new DynamicTool({
+        name: 'search',
+        description: 'Searches docs',
+        inputSchema: z.object({ query: z.string() }),
+        handler: async () => new StringToolOutput('ok'),
+      });
+
+      await llm.create({
+        messages: [
+          new UserMessage('Search otel'),
+          new AssistantMessage({
+            type: 'tool-call',
+            toolCallId: 'call_prev_1',
+            toolName: 'search',
+            input: { query: 'prev' },
+          }),
+          new ToolMessage({
+            type: 'tool-result',
+            toolCallId: 'call_prev_1',
+            toolName: 'search',
+            output: { type: 'text', value: 'previous result' },
+          }),
+        ],
+        tools: [searchTool],
+      });
+
+      expect(warnSpy.called).toBe(false);
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(1);
+      expect(
+        JSON.parse(spans[0].attributes[ATTR_GEN_AI_OUTPUT_MESSAGES] as string)
+      ).toEqual([
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool_call',
+              id: 'call_clean_1',
+              name: 'search',
+              arguments: { query: 'otel' },
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('handles EmptyChatModelResponseError, internal retries, and ChatModel middlewares', async () => {
+      const emptyOnlyLlm = new MockChatModel({
+        modelId: 'gpt-4o',
+        providerId: 'openai',
+        responses: [() => new ChatModelOutput([])],
+      });
+
+      await expect(
+        emptyOnlyLlm.create({
+          messages: [new UserMessage('Empty reply')],
+          maxRetries: 0,
+        })
+      ).rejects.toThrow();
+
+      let spans = getTestSpans();
+      expect(spans).toHaveLength(1);
+      expect(spans[0].status.code).toBe(SpanStatusCode.ERROR);
+      expect(spans[0].attributes[ATTR_ERROR_TYPE]).toBe(
+        'EmptyChatModelResponseError'
+      );
+
+      let middlewareInvoked = false;
+      const recoveringLlm = new MockChatModel({
+        modelId: 'gpt-4o',
+        providerId: 'openai',
+        responses: [
+          () => new ChatModelOutput([]),
+          () =>
+            new ChatModelOutput(
+              [new AssistantMessage('Recovered reply')],
+              { promptTokens: 14, completionTokens: 6, totalTokens: 20 },
+              'stop'
+            ),
+        ],
+      });
+      recoveringLlm.middlewares.push(ctx => {
+        ctx.emitter.on('start', () => {
+          middlewareInvoked = true;
+        });
+      });
+
+      const recovered = await recoveringLlm.create({
+        messages: [new UserMessage('Retry empty reply')],
+        maxRetries: 1,
+      });
+      expect(recovered.getTextContent()).toBe('Recovered reply');
+      expect(middlewareInvoked).toBe(true);
+
+      spans = getTestSpans();
+      expect(spans).toHaveLength(2);
+      expect(spans[1].status.code).not.toBe(SpanStatusCode.ERROR);
+      expect(spans[1].attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS]).toBe(14);
+      expect(spans[1].attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(6);
+      expect(spans[1].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]).toEqual([
+        'stop',
+      ]);
     });
   });
 });
