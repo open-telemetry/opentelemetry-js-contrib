@@ -29,8 +29,6 @@ import {
   DB_SYSTEM_NAME_VALUE_MYSQL,
 } from '@opentelemetry/semantic-conventions';
 
-type formatType = typeof mysqlTypes.format;
-
 const supportedVersions = ['>=1.4.2 <4'];
 
 export class MySQL2Instrumentation extends InstrumentationBase<MySQL2InstrumentationConfig> {
@@ -39,29 +37,15 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
   }
 
   protected init() {
-    let format: formatType | undefined;
-    function setFormatFunction(moduleExports: any) {
-      if (!format && moduleExports.format) {
-        format = moduleExports.format;
-      }
-    }
     const patch = (ConnectionPrototype: mysqlTypes.Connection) => {
       if (isWrapped(ConnectionPrototype.query)) {
         this._unwrap(ConnectionPrototype, 'query');
       }
-      this._wrap(
-        ConnectionPrototype,
-        'query',
-        this._patchQuery(format, false) as any
-      );
+      this._wrap(ConnectionPrototype, 'query', this._patchQuery(false) as any);
       if (isWrapped(ConnectionPrototype.execute)) {
         this._unwrap(ConnectionPrototype, 'execute');
       }
-      this._wrap(
-        ConnectionPrototype,
-        'execute',
-        this._patchQuery(format, true) as any
-      );
+      this._wrap(ConnectionPrototype, 'execute', this._patchQuery(true) as any);
     };
     const unpatch = (ConnectionPrototype: mysqlTypes.Connection) => {
       this._unwrap(ConnectionPrototype, 'query');
@@ -71,21 +55,9 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
       new InstrumentationNodeModuleDefinition(
         'mysql2',
         supportedVersions,
-        (moduleExports: any) => {
-          setFormatFunction(moduleExports);
-          return moduleExports;
-        },
-        () => {},
+        undefined,
+        undefined,
         [
-          new InstrumentationNodeModuleFile(
-            'mysql2/promise.js',
-            supportedVersions,
-            (moduleExports: any) => {
-              setFormatFunction(moduleExports);
-              return moduleExports;
-            },
-            () => {}
-          ),
           new InstrumentationNodeModuleFile(
             'mysql2/lib/connection.js',
             supportedVersions,
@@ -107,7 +79,7 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
     ];
   }
 
-  private _patchQuery(format: formatType | undefined, isPrepared: boolean) {
+  private _patchQuery(isPrepared: boolean) {
     return (originalQuery: Function): Function => {
       const thisPlugin = this;
       return function query(
@@ -116,20 +88,12 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
         _valuesOrCallback?: unknown[] | Function,
         _callback?: Function
       ) {
-        let values;
-        if (Array.isArray(_valuesOrCallback)) {
-          values = _valuesOrCallback;
-        } else if (arguments[2]) {
-          values = [_valuesOrCallback];
-        }
         const { maskStatement, maskStatementHook, responseHook } =
           thisPlugin.getConfig();
 
         const attributes: api.Attributes = getConnectionAttributes(this.config);
         const dbQueryText = getQueryText(
           query,
-          format,
-          values,
           maskStatement,
           maskStatementHook
         );
