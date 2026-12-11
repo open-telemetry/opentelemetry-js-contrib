@@ -31,7 +31,7 @@ import { isRecord } from './utils';
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
 
 const MODULE_NAME = 'beeai-framework';
-const SUPPORTED_VERSIONS = ['>=0.1.9 <0.1.14'];
+const SUPPORTED_VERSIONS = ['>=0.1.33 <0.2'];
 
 const AGENT_OPERATION_SPEC = createAgentOperationSpec();
 const TOOL_OPERATION_SPEC = createToolOperationSpec();
@@ -365,19 +365,18 @@ export class BeeAIInstrumentation extends InstrumentationBase<BeeAIInstrumentati
 
 /**
  * Checks whether a `beeai-framework` semantic version falls within the
- * supported `>=0.1.9 <0.1.14` range.
+ * supported `>=0.1.33 <0.2` range.
  */
 function isSupportedVersion(version: unknown): boolean {
   if (typeof version !== 'string') return true;
-  const match =
-    /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.exec(
-      version.trim()
-    );
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z.-]+)?$/.exec(
+    version.trim()
+  );
   if (!match) return false;
   const major = Number(match[1]);
   const minor = Number(match[2]);
   const patch = Number(match[3]);
-  return major === 0 && minor === 1 && patch >= 9 && patch < 14;
+  return major === 0 && minor === 1 && patch >= 33;
 }
 
 /**
