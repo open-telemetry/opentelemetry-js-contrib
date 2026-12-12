@@ -190,7 +190,7 @@ export class AnthropicInstrumentation extends InstrumentationBase<AnthropicInstr
       diag: this._diag,
       // Message content is not recorded by this instrumentation, so the
       // capture environment variable must not change what is emitted.
-      contentCaptureMode: 'none',
+      config: { captureContent: 'no_content' },
     }));
   }
 

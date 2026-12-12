@@ -992,7 +992,7 @@ describe('Anthropic instrumentation', function () {
       'gen_ai.request.model': model,
       'gen_ai.response.model': model,
     };
-    const [duration] = metrics.get('gen_ai.client.operation.duration') ?? [];
+    const [duration] = metrics.get('gen_ai.client.inference.duration') ?? [];
     expect(duration.attributes).toEqual(attributes);
     expect(
       metrics.get('gen_ai.client.inference.operation.input_tokens')
@@ -1016,7 +1016,7 @@ describe('Anthropic instrumentation', function () {
     );
 
     const metrics = await collectMetrics();
-    const [duration] = metrics.get('gen_ai.client.operation.duration') ?? [];
+    const [duration] = metrics.get('gen_ai.client.inference.duration') ?? [];
     expect(duration.attributes).toEqual({
       'gen_ai.operation.name': 'chat',
       'gen_ai.provider.name': 'anthropic',
@@ -1038,10 +1038,10 @@ describe('Anthropic instrumentation', function () {
 
     const metrics = await collectMetrics();
     expect(
-      metrics.get('gen_ai.client.operation.time_to_first_chunk')
+      metrics.get('gen_ai.client.inference.time_to_first_chunk')
     ).toMatchObject([{ value: { count: 1 } }]);
     expect(
-      metrics.get('gen_ai.client.operation.time_per_output_chunk')?.length
+      metrics.get('gen_ai.client.inference.time_per_output_chunk')?.length
     ).toBe(1);
   });
 });
