@@ -4,14 +4,17 @@
  */
 
 import {
+  context,
+  propagation,
   trace,
   Span,
   ROOT_CONTEXT,
+  TextMapPropagator,
   defaultTextMapSetter,
 } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 
-const propagator = new W3CTraceContextPropagator();
+const traceContextPropagator = new W3CTraceContextPropagator();
 const TRACE_PARENT_HEADER = 'traceparent';
 
 /**
@@ -23,7 +26,7 @@ const TRACE_PARENT_HEADER = 'traceparent';
  */
 export function buildTraceparent(span: Span): string | undefined {
   const carrier: Record<string, string> = {};
-  propagator.inject(
+  traceContextPropagator.inject(
     trace.setSpan(ROOT_CONTEXT, span),
     carrier,
     defaultTextMapSetter
@@ -64,7 +67,11 @@ function fixedEncodeURIComponent(str: string) {
   );
 }
 
-export function addSqlCommenterComment(span: Span, query: string): string {
+export function addSqlCommenterComment(
+  span: Span,
+  query: string,
+  propagator?: TextMapPropagator
+): string {
   if (typeof query !== 'string' || query.length === 0) {
     return query;
   }
@@ -75,12 +82,13 @@ export function addSqlCommenterComment(span: Span, query: string): string {
     return query;
   }
 
+  const activeContext = trace.setSpan(context.active(), span);
   const headers: { [key: string]: string } = {};
-  propagator.inject(
-    trace.setSpan(ROOT_CONTEXT, span),
-    headers,
-    defaultTextMapSetter
-  );
+  if (propagator) {
+    propagator.inject(activeContext, headers, defaultTextMapSetter);
+  } else {
+    propagation.inject(activeContext, headers, defaultTextMapSetter);
+  }
 
   // sqlcommenter spec requires keys in the comment to be sorted lexicographically
   const sortedKeys = Object.keys(headers).sort();

@@ -419,7 +419,11 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
         // tracing, but only if args[0] has one of our expected shapes.
         if (instrumentationConfig.addSqlCommenterCommentToQueries) {
           if (firstArgIsString) {
-            args[0] = addSqlCommenterComment(span, arg0);
+            args[0] = addSqlCommenterComment(
+              span,
+              arg0,
+              instrumentationConfig.sqlCommenterPropagator
+            );
           } else if (
             firstArgIsQueryObjectWithText &&
             (!('name' in arg0) || arg0.name === undefined)
@@ -429,7 +433,11 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
             // every invocation and contain an outdated trace context.
             args[0] = {
               ...arg0,
-              text: addSqlCommenterComment(span, arg0.text),
+              text: addSqlCommenterComment(
+                span,
+                arg0.text,
+                instrumentationConfig.sqlCommenterPropagator
+              ),
             };
           }
         }

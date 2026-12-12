@@ -4,7 +4,13 @@
  */
 
 import * as semver from 'semver';
-import { context, trace, SpanStatusCode } from '@opentelemetry/api';
+import {
+  context,
+  propagation,
+  trace,
+  SpanStatusCode,
+  TextMapPropagator,
+} from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import * as testUtils from '@opentelemetry/contrib-test-utils';
 import {
@@ -68,6 +74,21 @@ describe('mysql2', () => {
   const shouldTest = process.env.RUN_MYSQL_TESTS;
 
   before(async function () {
+    const testTraceparentPropagator: TextMapPropagator = {
+      inject: (ctx, carrier, setter) => {
+        const sc = trace.getSpanContext(ctx);
+        if (sc) {
+          setter.set(
+            carrier,
+            'traceparent',
+            `00-${sc.traceId}-${sc.spanId}-01`
+          );
+        }
+      },
+      extract: ctx => ctx,
+      fields: () => ['traceparent'],
+    };
+    propagation.setGlobalPropagator(testTraceparentPropagator);
     const connection = createConnection({
       port,
       user: 'root',

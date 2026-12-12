@@ -5,15 +5,30 @@
 
 import * as assert from 'assert';
 import {
+  context,
+  propagation,
   trace,
   SpanContext,
+  TextMapPropagator,
   TraceFlags,
   INVALID_SPAN_CONTEXT,
   createTraceState,
 } from '@opentelemetry/api';
+import {
+  CompositePropagator,
+  W3CBaggagePropagator,
+  W3CTraceContextPropagator,
+} from '@opentelemetry/core';
 import { addSqlCommenterComment } from '../src/index';
 
 describe('addSqlCommenterComment', () => {
+  beforeEach(() => {
+    propagation.setGlobalPropagator(new W3CTraceContextPropagator());
+  });
+
+  afterEach(() => {
+    propagation.disable();
+  });
   it('adds comment to a simple query', () => {
     const spanContext: SpanContext = {
       traceId: 'd4cda95b652f4a1592b449d5929fda1b',
@@ -132,5 +147,94 @@ describe('addSqlCommenterComment', () => {
       addSqlCommenterComment(trace.wrapSpanContext(spanContext), query),
       "SELECT * from FOO; /*traceparent='00-d4cda95b652f4a1592b449d5929fda1b-6e0c63257de34c92-01',tracestate='foo%3D%27bar%2Cbaz%3D%27qux%21%28%29%2A%27%2Chack%3D%27DROP%20TABLE'*/"
     );
+  });
+
+  it('uses a custom propagator when provided', () => {
+    const span = trace.wrapSpanContext({
+      traceId: 'd4cda95b652f4a1592b449d5929fda1b',
+      spanId: '6e0c63257de34c92',
+      traceFlags: TraceFlags.SAMPLED,
+    });
+    const customPropagator: TextMapPropagator = {
+      inject: (_ctx, carrier, setter) => {
+        setter.set(carrier, 'x-custom', 'svc');
+      },
+      extract: ctx => ctx,
+      fields: () => ['x-custom'],
+    };
+
+    assert.strictEqual(
+      addSqlCommenterComment(span, 'SELECT 1;', customPropagator),
+      "SELECT 1; /*x-custom='svc'*/"
+    );
+  });
+
+  it('injects from the active context including baggage', () => {
+    let activeCtx = context.active();
+    const syncContextManager = {
+      active: () => activeCtx,
+      with: <A extends unknown[], F extends (...args: A) => ReturnType<F>>(
+        ctx: typeof activeCtx,
+        fn: F,
+        thisArg?: ThisParameterType<F>,
+        ...args: A
+      ): ReturnType<F> => {
+        const prev = activeCtx;
+        activeCtx = ctx;
+        try {
+          return fn.apply(thisArg, args);
+        } finally {
+          activeCtx = prev;
+        }
+      },
+      bind: <T>(_ctx: typeof activeCtx, target: T): T => target,
+      enable() {
+        return this;
+      },
+      disable() {
+        return this;
+      },
+    };
+    context.setGlobalContextManager(syncContextManager);
+    propagation.disable();
+    propagation.setGlobalPropagator(
+      new CompositePropagator({
+        propagators: [
+          new W3CTraceContextPropagator(),
+          new W3CBaggagePropagator(),
+        ],
+      })
+    );
+    try {
+      const span = trace.wrapSpanContext({
+        traceId: 'd4cda95b652f4a1592b449d5929fda1b',
+        spanId: '6e0c63257de34c92',
+        traceFlags: TraceFlags.SAMPLED,
+      });
+      const ctxWithBaggage = propagation.setBaggage(
+        context.active(),
+        propagation.createBaggage({ env: { value: 'prod' } })
+      );
+
+      const result = context.with(ctxWithBaggage, () =>
+        addSqlCommenterComment(span, 'SELECT 1;')
+      );
+      assert.strictEqual(
+        result,
+        "SELECT 1; /*baggage='env%3Dprod',traceparent='00-d4cda95b652f4a1592b449d5929fda1b-6e0c63257de34c92-01'*/"
+      );
+    } finally {
+      context.disable();
+    }
+  });
+
+  it('returns query unchanged when no global or custom propagator is configured', () => {
+    propagation.disable();
+    const span = trace.wrapSpanContext({
+      traceId: 'd4cda95b652f4a1592b449d5929fda1b',
+      spanId: '6e0c63257de34c92',
+      traceFlags: TraceFlags.SAMPLED,
+    });
+    assert.strictEqual(addSqlCommenterComment(span, 'SELECT 1;'), 'SELECT 1;');
   });
 });
