@@ -57,7 +57,7 @@ export function wrapAsyncStream<
   let isFinalized = false;
   let pendingChunks: Promise<void> = Promise.resolve();
 
-  // Only inference invocations report finish reasons.
+  // Only inference invocations currently track stream end for missing finish reasons.
   const recordStreamEnd = (end: StreamEnd): void => {
     if (invocation instanceof InferenceInvocation) {
       invocation.recordStreamEnd(end);

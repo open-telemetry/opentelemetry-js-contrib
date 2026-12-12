@@ -702,7 +702,7 @@ describe('OpenAI capture and context', function () {
         ending === 'error event' ? 'server_error' : undefined
       );
       expect(span.attributes['gen_ai.response.finish_reasons']).toEqual([
-        'error',
+        ending === 'error event' ? 'error' : 'interrupted',
       ]);
       expect(
         JSON.parse(String(span.attributes['gen_ai.output.messages']))

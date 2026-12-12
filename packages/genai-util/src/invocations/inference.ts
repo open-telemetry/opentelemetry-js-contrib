@@ -305,8 +305,9 @@ export class InferenceInvocation extends BaseInvocation {
   }
 
   /**
-   * Record how the streamed response ended, which decides the finish reason
-   * reported for any choice that did not receive one:
+   * Record how the streamed response ended, which marks the request as
+   * streaming and decides the finish reason reported for any choice that did
+   * not receive one:
    *
    * - `'complete'`: the stream ran to its end. A missing finish reason means it
    *   ended unexpectedly, and is reported as `'error'`.
@@ -323,6 +324,7 @@ export class InferenceInvocation extends BaseInvocation {
     if (this._isEnded || this._streamEnd !== undefined) {
       return this;
     }
+    this.setStreaming();
     this._streamObserved = true;
     this._streamEnd = end;
     return this;
