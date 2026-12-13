@@ -21,13 +21,13 @@
     },
     {
       "groupName": "minor infra",
+      "matchUpdateTypes": ["minor"],
       "matchCategories": ["ci", "docker"],
       "dependencyDashboardCategory": "Infra",
       "schedule": ["before 3am on Monday"]
     },
     {
       "matchCategories": ["ci"],
-      "matchUpdateTypes": ["major"],
       "dependencyDashboardCategory": "Infra",
       "schedule": ["before 3am on Monday"]
     },
