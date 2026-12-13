@@ -23,7 +23,7 @@ const plugin = new KnexInstrumentation({
   maxQueryLength: 50,
 });
 
-import knex from 'knex';
+import knex, { type Knex } from 'knex';
 // @ts-ignore
 import * as BetterSqlite3Dialect from 'knex/lib/dialects/better-sqlite3/index.js';
 
@@ -147,7 +147,7 @@ describe('Knex instrumentation', () => {
       );
       const result = await client
         .select('*')
-        .from(function () {
+        .from(function (this: Knex.QueryBuilder) {
           this.select('title').from('testTable1').as('p');
         });
 
