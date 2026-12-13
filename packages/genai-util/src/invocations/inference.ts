@@ -41,7 +41,6 @@ import {
   GEN_AI_OPERATION_NAME_VALUE_CHAT,
 } from '../semconv';
 import type {
-  ContentCaptureMode,
   FinishReason,
   InferenceInvocationOptions,
   InputMessages,
@@ -126,7 +125,6 @@ export class InferenceInvocation extends BaseInvocation {
   private readonly _requestModel?: string;
   private readonly _serverAddress?: string;
   private readonly _serverPort?: number;
-  private readonly _contentCaptureMode: ContentCaptureMode;
   private _isStreaming: boolean;
   private _responseModel?: string;
   private _finishReasons?: FinishReason[];
@@ -160,7 +158,6 @@ export class InferenceInvocation extends BaseInvocation {
     this._serverAddress = options.serverAddress;
     this._serverPort = options.serverPort;
     this._isStreaming = options.requestOptions?.stream === true;
-    this._contentCaptureMode = handler.getContentCaptureMode();
     this._inputMessages = options.inputMessages
       ? [...options.inputMessages]
       : undefined;
@@ -328,19 +325,20 @@ export class InferenceInvocation extends BaseInvocation {
     durationSec: number,
     errorType?: string
   ): void {
+    const metricAttrs = this._getMetricAttributes(errorType);
+
     // The invocation context is passed explicitly: metrics are recorded while the
     // invocation's context may no longer be active, and exemplars must still point
     // at the invocation span.
-    this._handler.recordOperationDuration(
+    this._handler.recordInferenceDuration(
       durationSec,
-      this._getMetricAttributes(errorType),
+      metricAttrs,
       this._context
     );
 
-    // Token metrics do not define `error.type`, even for failed operations.
     this._handler.recordInferenceTokenUsage(
       this._usage,
-      this._getMetricAttributes(),
+      metricAttrs,
       this._context
     );
   }

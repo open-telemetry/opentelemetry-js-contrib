@@ -32,20 +32,23 @@ npm install --save @opentelemetry/genai-util
 - **Streaming Telemetry & TTFT (`wrapAsyncStream`)**:
   - Wraps SDK stream objects in-place via `[Symbol.asyncIterator]`, preserving stream identity and `instanceof`.
   - Implements the `AsyncIterable` protocol for clean `for await (const chunk of stream)` consumption.
-  - Records **Time To First Chunk (TTFT)** (`gen_ai.client.operation.time_to_first_chunk`), sets `gen_ai.response.time_to_first_chunk`, and sets `gen_ai.request.stream = true` on the first chunk.
+  - Records **Time To First Chunk (TTFT)** (`gen_ai.client.inference.time_to_first_chunk`), sets `gen_ai.response.time_to_first_chunk`, and sets `gen_ai.request.stream = true` on the first chunk.
   - Supports per-chunk callbacks (`onChunk`), completion hooks (`onEnd`), error handling (`onError`), and early iterator break (`return()`).
   - Automatically finalizes spans and computes overall duration metrics.
 - **Metrics Helpers**: Pre-configured histograms (with standard explicit bucket boundaries) and counters:
-  - `gen_ai.client.operation.duration` (in seconds)
+  - `gen_ai.client.operation.duration` (generic client operations, in seconds)
+  - `gen_ai.client.inference.duration` (in seconds)
+  - `gen_ai.client.embeddings.duration` (in seconds)
+  - `gen_ai.client.embeddings.operation.input_tokens` (per-operation embeddings input token histogram)
   - `gen_ai.client.inference.operation.input_tokens` / `output_tokens` (per-operation token histograms)
-  - `gen_ai.client.inference.usage.*` (input, output, cache read / write input and reasoning output token counters, split by `gen_ai.token.modality`)
-  - `gen_ai.client.operation.time_to_first_chunk` (in seconds)
-  - `gen_ai.client.operation.time_per_output_chunk` (in seconds)
+  - `gen_ai.client.inference.usage.*` (input, output, cache read / write input token counters split by `gen_ai.token.modality`, plus reasoning output token counter)
+  - `gen_ai.client.inference.time_to_first_chunk` (in seconds)
+  - `gen_ai.client.inference.time_per_output_chunk` (in seconds)
   - `gen_ai.execute_tool.duration` (in seconds)
   - `gen_ai.invoke_agent.duration` (in seconds)
   - `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls` (per-invocation call count histograms)
   - `gen_ai.client.invoke_agent.duration` (in seconds)
-- **Content Capturing & Privacy**: Flexible message content capturing modes (`none`, `span_only`) configurable in code or via environment variables.
+- **Content Capturing & Privacy**: Flexible content capturing modes (`no_content`, `span_only`) configurable in code or via `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`.
 
 ---
 
@@ -69,7 +72,7 @@ import { TelemetryHandler } from '@opentelemetry/genai-util';
 const handler = new TelemetryHandler({
   instrumentationName: '@opentelemetry/instrumentation-example',
   instrumentationVersion: '1.0.0',
-  contentCaptureMode: 'none',
+  // Omit config.captureContent to inherit OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT (defaults to 'no_content').
 });
 
 const agent = handler.startLocalAgent({
@@ -115,4 +118,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/genai-util
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Fgenai-util.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Fgenai-util.svg
