@@ -523,6 +523,23 @@ describe('collection name for commands sent to the $cmd namespace', () => {
       assert.strictEqual(getSpanName(attributes), 'aggregate');
     });
 
+    it('should not use a string command argument that is not a collection', () => {
+      const dropUser = getV4Attributes(
+        cmdNs,
+        { dropUser: 'alice@example.com' },
+        'dropUser'
+      );
+      assert.strictEqual(dropUser['db.collection.name'], undefined);
+      assert.strictEqual(getSpanName(dropUser), 'dropUser');
+
+      const rename = getV4Attributes(
+        cmdNs,
+        { renameCollection: 'app.users', to: 'app.people' },
+        'renameCollection'
+      );
+      assert.strictEqual(rename['db.collection.name'], undefined);
+    });
+
     it('should keep the namespace collection when it is not $cmd', () => {
       const attributes = getV4Attributes(
         { db: 'app', collection: 'users' },
@@ -551,6 +568,16 @@ describe('collection name for commands sent to the $cmd namespace', () => {
       const attributes = getV3Attributes(
         'app.$cmd',
         { dropDatabase: 1 },
+        undefined
+      );
+
+      assert.strictEqual(attributes['db.collection.name'], undefined);
+    });
+
+    it('should not use a string command argument that is not a collection', () => {
+      const attributes = getV3Attributes(
+        'app.$cmd',
+        { dropUser: 'alice@example.com' },
         undefined
       );
 

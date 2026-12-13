@@ -56,6 +56,17 @@ const DEFAULT_CONFIG: MongoDBInstrumentationConfig = {
   requireParentSpan: true,
 };
 
+// Commands that may be sent to the `<db>.$cmd` namespace and whose first
+// argument is the name of the target collection. Lowercase, so that the v3
+// `findandmodify` spelling matches as well.
+const COLLECTION_COMMANDS = new Set([
+  'aggregate',
+  'count',
+  'createindexes',
+  'distinct',
+  'findandmodify',
+]);
+
 /** mongodb instrumentation plugin for OpenTelemetry */
 export class MongoDBInstrumentation extends InstrumentationBase<MongoDBInstrumentationConfig> {
   declare private _connectionsCount: UpDownCounter;
@@ -834,12 +845,13 @@ export class MongoDBInstrumentation extends InstrumentationBase<MongoDBInstrumen
       return MongodbCommandType.UNKNOWN;
     }
   }
+
   /**
-   * Some commands (e.g. `findAndModify`, `distinct`, `createIndexes`) are sent
+   * Some commands (e.g. `findAndModify`, `aggregate`, `createIndexes`) are sent
    * against the virtual `<db>.$cmd` namespace. For those, the target collection
    * is the value of the command's first key, e.g. `{ findAndModify: 'users' }`.
-   * Returns `undefined` when there is no collection (e.g. `{ dropDatabase: 1 }`),
-   * so `$cmd` is never reported as a collection name.
+   * Only known collection commands are resolved: a string first value is not
+   * necessarily a collection (e.g. `{ dropUser: 'alice' }`).
    */
   private static _resolveCollectionName(
     collection: string | undefined,
@@ -851,10 +863,12 @@ export class MongoDBInstrumentation extends InstrumentationBase<MongoDBInstrumen
     if (!command || typeof command !== 'object') {
       return undefined;
     }
-    const firstValue = Object.values(command)[0];
-    return typeof firstValue === 'string' && firstValue.length > 0
-      ? firstValue
-      : undefined;
+    const firstKey = Object.keys(command)[0];
+    if (!firstKey || !COLLECTION_COMMANDS.has(firstKey.toLowerCase())) {
+      return undefined;
+    }
+    const value = (command as Record<string, unknown>)[firstKey];
+    return typeof value === 'string' && value.length > 0 ? value : undefined;
   }
 
   /**
@@ -937,7 +951,6 @@ export class MongoDBInstrumentation extends InstrumentationBase<MongoDBInstrumen
       rawCollection,
       command
     );
-
     // capture parameters within the query as well if enhancedDatabaseReporting is enabled.
     const commandObj = command?.query ?? command?.q ?? command;
 
