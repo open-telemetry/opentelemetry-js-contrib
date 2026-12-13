@@ -56,6 +56,12 @@ components:
     - hectorhdzg
   packages/instrumentation-amqplib:
     - blumamir
+  packages/instrumentation-anthropic:
+    - eternalcuriouslearner
+    - jacksonweber
+  packages/instrumentation-beeai:
+    - psx95
+    - JacksonWeber
   packages/instrumentation-cucumber:
     - Ugzuzg
   packages/instrumentation-dataloader:
@@ -144,6 +150,9 @@ components:
     - hectorhdzg
     - trentm
     - seemk
+  packages/instrumentation-openai-agents:
+    - eternalcuriouslearner
+    - jacksonweber
   packages/instrumentation-pg:
     - maryliag
     - raphael-theriault-swi

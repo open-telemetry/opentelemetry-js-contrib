@@ -1,16 +1,14 @@
 "@nestjs/core":
   - versions:
-      include: ">=12.0.0 <13"
+      include: ">=12.0.1 <13"
       mode: latest-minors
-    # NestJS 12 is published as ESM and requires Node.js v20.19 or v22.12+
-    # (the versions that can `require()` ESM modules).
-    # https://docs.nestjs.com/migration-guide
-    node: "^20.19.0 || >=22.12.0"
     peerDependencies:
         - "@nestjs/common@^12.0.0"
         - "@nestjs/platform-express@^12.0.0"
         - "reflect-metadata@^0.2.0"
         - "rxjs@^7.1.0"
+    # Nest's adapters import internal core APIs that vary between minor releases.
+    pretest: node test/align-nestjs-dependencies.cjs
     commands: npm run test
 
   - versions:

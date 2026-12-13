@@ -152,6 +152,27 @@ describe('BaseInvocation', () => {
     assert.strictEqual(inv.isEnded(), true);
   });
 
+  it('exposes callback parentage even without a registered context manager', () => {
+    context.disable();
+    try {
+      const parent = new CustomInvocation('parent', handler);
+      const child = new CustomInvocation('child', handler, {
+        context: parent.getContext(),
+      });
+      assert.strictEqual(trace.getSpan(parent.getContext()), parent.getSpan());
+      assert.strictEqual(trace.getSpan(context.active()), undefined);
+      child.stop();
+      parent.stop();
+      const [childSpan, parentSpan] = ctx.memoryExporter.getFinishedSpans();
+      assert.strictEqual(
+        childSpan.parentSpanContext?.spanId,
+        parentSpan.spanContext().spanId
+      );
+    } finally {
+      context.setGlobalContextManager(contextManager.enable());
+    }
+  });
+
   it('should use the span kind supplied by the concrete invocation', () => {
     new CustomInvocation('subclass-kind-span', handler).stop();
 
@@ -488,13 +509,39 @@ describe('BaseInvocation', () => {
         instrumentationVersion: '9.9.9',
         tracerProvider: ctx.tracerProvider,
         meterProvider: ctx.meterProvider,
-        contentCaptureMode: 'span_only',
+        config: { captureContent: 'span_only' },
       });
       const inv = new CustomInvocation('capture-span', capturingHandler);
 
       assert.strictEqual(inv.shouldCaptureContent(), true);
 
       inv.stop();
+    });
+
+    it('should snapshot capture mode at invocation start while new invocations pick up env changes', () => {
+      const origEnv = process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
+      try {
+        delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
+        const invBefore = new CustomInvocation('before-env', handler);
+        assert.strictEqual(invBefore.shouldCaptureContent(), false);
+
+        process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = 'SPAN_ONLY';
+        // In-flight invocation keeps its starting capture mode.
+        assert.strictEqual(invBefore.shouldCaptureContent(), false);
+
+        // New invocation on the same handler observes the updated env var.
+        const invAfter = new CustomInvocation('after-env', handler);
+        assert.strictEqual(invAfter.shouldCaptureContent(), true);
+
+        invBefore.stop();
+        invAfter.stop();
+      } finally {
+        if (origEnv !== undefined) {
+          process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = origEnv;
+        } else {
+          delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
+        }
+      }
     });
   });
 

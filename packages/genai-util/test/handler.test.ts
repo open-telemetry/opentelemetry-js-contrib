@@ -20,11 +20,14 @@ import {
 } from '@opentelemetry/sdk-metrics';
 import {
   ATTR_GEN_AI_TOKEN_MODALITY,
+  ATTR_GEN_AI_REQUEST_STREAM,
   GEN_AI_SCHEMA_URL,
   GEN_AI_TOKEN_MODALITY_VALUE_AUDIO,
   GEN_AI_TOKEN_MODALITY_VALUE_IMAGE,
   GEN_AI_TOKEN_MODALITY_VALUE_TEXT,
-  GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
+  METRIC_GEN_AI_CLIENT_INFERENCE_DURATION,
   METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
@@ -88,7 +91,7 @@ function counterPoints(
 ): Array<[Attributes, number]> {
   assert.ok(metric?.dataPointType === DataPointType.SUM);
   const modalityOf = (attributes: Attributes) =>
-    String(attributes[ATTR_GEN_AI_TOKEN_MODALITY]);
+    String(attributes[ATTR_GEN_AI_TOKEN_MODALITY] ?? '');
   return metric.dataPoints
     .map(({ attributes, value }): [Attributes, number] => [attributes, value])
     .sort(([a], [b]) => modalityOf(a).localeCompare(modalityOf(b)));
@@ -111,7 +114,7 @@ describe('TelemetryHandler', () => {
     assert.ok(handler.getTracer());
     assert.ok(handler.getMeter());
     assert.strictEqual(handler.getDiag(), diag);
-    assert.strictEqual(handler.getContentCaptureMode(), 'none');
+    assert.strictEqual(handler.getContentCaptureMode(), 'no_content');
   });
 
   it('should initialize with custom options', () => {
@@ -127,7 +130,7 @@ describe('TelemetryHandler', () => {
       tracerProvider: ctx.tracerProvider,
       meterProvider: ctx.meterProvider,
       diag: customDiag,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     assert.ok(handler.getTracer());
@@ -241,7 +244,7 @@ describe('TelemetryHandler', () => {
       );
     });
 
-    it('should split the usage counters by modality', async () => {
+    it('should split the usage counters by modality, omit zero counts, and omit modality on reasoning tokens', async () => {
       const handler = createHandler({ meterProvider: ctx.meterProvider });
       handler.recordInferenceTokenUsage(
         {
@@ -268,14 +271,12 @@ describe('TelemetryHandler', () => {
           [withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 100],
         ]
       );
+      // Zero modality counts (audio: 0) must not be emitted on usage counters.
       assert.deepStrictEqual(
         counterPoints(
           metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS)
         ),
-        [
-          [withModality(GEN_AI_TOKEN_MODALITY_VALUE_AUDIO), 0],
-          [withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 40],
-        ]
+        [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 40]]
       );
       assert.deepStrictEqual(
         counterPoints(
@@ -296,17 +297,18 @@ describe('TelemetryHandler', () => {
           [withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 20],
         ]
       );
+      // Reasoning tokens do not define `gen_ai.token.modality`.
       assert.deepStrictEqual(
         counterPoints(
           metrics.get(
             METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
           )
         ),
-        [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 300]]
+        [[attributes, 300]]
       );
     });
 
-    it('should record 0 with unknown modality for unreported subset tokens when token usage is present', async () => {
+    it('should omit unreported subset token usage counters when token usage is present', async () => {
       const handler = createHandler({ meterProvider: ctx.meterProvider });
       handler.recordInferenceTokenUsage(
         {
@@ -339,21 +341,21 @@ describe('TelemetryHandler', () => {
       );
 
       // cacheReadTokens, cacheWriteTokens, and reasoningTokens were not reported:
-      // should record 0 under unknown modality per semantic conventions
+      // usage counters MUST only record strictly positive contributions.
       for (const name of [
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
         METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
       ]) {
-        assert.deepStrictEqual(
-          counterPoints(metrics.get(name)),
-          [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN), 0]],
-          `Expected 0 with unknown modality for unreported counter ${name}`
+        assert.strictEqual(
+          metrics.get(name),
+          undefined,
+          `Expected no measurement for unreported counter ${name}`
         );
       }
     });
 
-    it('should record explicit 0 for subset tokens under reported modality', async () => {
+    it('should omit explicit 0 counts from usage counters', async () => {
       const handler = createHandler({ meterProvider: ctx.meterProvider });
       handler.recordInferenceTokenUsage(
         {
@@ -371,40 +373,24 @@ describe('TelemetryHandler', () => {
       );
 
       const metrics = await collectMetricsByName(ctx.metricReader);
-      assert.deepStrictEqual(
-        counterPoints(
-          metrics.get(
-            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS
-          )
-        ),
-        [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 0]]
-      );
-      assert.deepStrictEqual(
-        counterPoints(
-          metrics.get(
-            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS
-          )
-        ),
-        [
-          [withModality(GEN_AI_TOKEN_MODALITY_VALUE_IMAGE), 0],
-          [withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 0],
-        ]
-      );
-      assert.deepStrictEqual(
-        counterPoints(
-          metrics.get(
-            METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS
-          )
-        ),
-        [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_TEXT), 0]]
-      );
+      for (const name of [
+        METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
+        METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
+        METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
+      ]) {
+        assert.strictEqual(
+          metrics.get(name),
+          undefined,
+          `Expected no measurement for zero-valued counter ${name}`
+        );
+      }
     });
 
     for (const testCase of [
       { label: 'undefined', usage: undefined },
       { label: 'empty object ({})', usage: {} },
     ]) {
-      it(`should record 0 on histograms and unknown modality on counters when usage is ${testCase.label}`, async () => {
+      it(`should record 0 on histograms and omit usage counters when usage is ${testCase.label}`, async () => {
         const handler = createHandler({ meterProvider: ctx.meterProvider });
         handler.recordInferenceTokenUsage(testCase.usage, attributes);
 
@@ -430,54 +416,147 @@ describe('TelemetryHandler', () => {
           METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
           METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
         ]) {
-          const points = counterPoints(metrics.get(name));
           assert.strictEqual(
-            points.length,
-            1,
-            `Expected exactly 1 data point for ${name}, got ${points.length}`
-          );
-          assert.deepStrictEqual(
-            points,
-            [[withModality(GEN_AI_TOKEN_MODALITY_VALUE_UNKNOWN), 0]],
-            `Expected ${name} to record only unknown modality with count 0`
+            metrics.get(name),
+            undefined,
+            `Expected no measurement for ${name} when usage is ${testCase.label}`
           );
         }
       });
     }
+
+    it('should record inference duration, embeddings duration, and embeddings token usage metrics', async () => {
+      const handler = createHandler({ meterProvider: ctx.meterProvider });
+      const embAttrs: Attributes = {
+        'gen_ai.operation.name': 'embeddings',
+        'gen_ai.provider.name': 'openai',
+      };
+
+      handler.recordInferenceDuration(0.25, attributes);
+      handler.recordEmbeddingsDuration(0.15, embAttrs);
+      handler.recordEmbeddingsTokenUsage(42, embAttrs);
+      handler.recordEmbeddingsTokenUsage(undefined, embAttrs);
+      handler.recordEmbeddingsTokenUsage(-5, embAttrs);
+
+      const metrics = await collectMetricsByName(ctx.metricReader);
+      assert.deepStrictEqual(
+        histogramPoints(metrics.get(METRIC_GEN_AI_CLIENT_INFERENCE_DURATION)),
+        [{ attributes, count: 1, sum: 0.25 }]
+      );
+      assert.deepStrictEqual(
+        histogramPoints(metrics.get(METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION)),
+        [{ attributes: embAttrs, count: 1, sum: 0.15 }]
+      );
+      // 42 + 0 (from undefined); -5 is skipped.
+      assert.deepStrictEqual(
+        histogramPoints(
+          metrics.get(METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS)
+        ),
+        [{ attributes: embAttrs, count: 2, sum: 42 }]
+      );
+    });
   });
 
-  it('should resolve content capture mode with correct priority', () => {
-    // 1. Explicit contentCaptureMode in options
-    const handlerExplicit = createHandler({
-      contentCaptureMode: 'span_only',
-      config: { captureMessageContent: 'none' },
-    });
-    assert.strictEqual(handlerExplicit.getContentCaptureMode(), 'span_only');
+  it('should resolve content capture mode with explicit config taking precedence over dynamic env', () => {
+    const origEnv = process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
+    try {
+      delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
 
-    // 2. Config captureMessageContent fallback
-    const handlerConfig = createHandler({
-      config: { captureMessageContent: 'span_only' },
-    });
-    assert.strictEqual(handlerConfig.getContentCaptureMode(), 'span_only');
+      const warnings: string[] = [];
+      const customDiag: DiagLogger = {
+        verbose: () => {},
+        debug: () => {},
+        info: () => {},
+        warn: (msg: string) => warnings.push(msg),
+        error: () => {},
+      };
 
-    // 3. Environment variable fallback
-    process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT =
-      'span_only';
-    const handlerEnv = createHandler();
-    assert.strictEqual(handlerEnv.getContentCaptureMode(), 'span_only');
-    delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT;
+      // 1. Handler without explicit captureContent dynamically follows env var (case-insensitive)
+      const handlerFromEnv = createHandler({ diag: customDiag });
+      assert.strictEqual(handlerFromEnv.getContentCaptureMode(), 'no_content');
+      assert.strictEqual(handlerFromEnv.shouldCaptureContent(), false);
+
+      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = 'SPAN_ONLY';
+      assert.strictEqual(handlerFromEnv.getContentCaptureMode(), 'span_only');
+      assert.strictEqual(handlerFromEnv.shouldCaptureContent(), true);
+
+      // 2. Explicit config overrides env var (e.g. per-instrumentation opt-out/opt-in)
+      const handlerOptOut = createHandler({
+        diag: customDiag,
+        config: { captureContent: 'no_content' },
+      });
+      assert.strictEqual(handlerOptOut.getContentCaptureMode(), 'no_content');
+      assert.strictEqual(handlerOptOut.shouldCaptureContent(), false);
+
+      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = 'NO_CONTENT';
+      assert.strictEqual(handlerFromEnv.getContentCaptureMode(), 'no_content');
+      const handlerOptIn = createHandler({
+        diag: customDiag,
+        config: { captureContent: 'span_only' },
+      });
+      assert.strictEqual(handlerOptIn.getContentCaptureMode(), 'span_only');
+      assert.strictEqual(handlerOptIn.shouldCaptureContent(), true);
+
+      // 3. Clearing or blanking env falls back to default no_content without warning
+      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = '   ';
+      assert.strictEqual(handlerFromEnv.getContentCaptureMode(), 'no_content');
+      assert.strictEqual(handlerOptIn.getContentCaptureMode(), 'span_only');
+      assert.strictEqual(warnings.length, 0);
+
+      // 4. Invalid env value fails closed, logs once per distinct invalid value through handler diag
+      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = 'invalid';
+      assert.strictEqual(handlerFromEnv.getContentCaptureMode(), 'no_content');
+      assert.strictEqual(handlerFromEnv.shouldCaptureContent(), false);
+      assert.strictEqual(handlerFromEnv.getContentCaptureMode(), 'no_content');
+      assert.strictEqual(warnings.length, 1);
+
+      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = 'another-bad';
+      assert.strictEqual(handlerFromEnv.getContentCaptureMode(), 'no_content');
+      assert.strictEqual(warnings.length, 2);
+
+      // 5. Invalid explicit config fails closed even if env var is SPAN_ONLY
+      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = 'SPAN_ONLY';
+      const handlerInvalidConfig = createHandler({
+        diag: customDiag,
+        config: {
+          captureContent: 'invalid-config' as unknown as 'no_content',
+        },
+      });
+      assert.strictEqual(
+        handlerInvalidConfig.getContentCaptureMode(),
+        'no_content'
+      );
+      assert.strictEqual(warnings.length, 3);
+    } finally {
+      if (origEnv !== undefined) {
+        process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = origEnv;
+      } else {
+        delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
+      }
+    }
   });
 
   it('should determine whether to capture content based on mode', () => {
-    // 1. Defaults to false when mode is none
-    const handlerDefault = createHandler();
-    assert.strictEqual(handlerDefault.shouldCaptureContent(), false);
+    const origEnv = process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
+    try {
+      delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
 
-    // 2. True when capture mode is span_only
-    const handlerSpanOnly = createHandler({
-      contentCaptureMode: 'span_only',
-    });
-    assert.strictEqual(handlerSpanOnly.shouldCaptureContent(), true);
+      // 1. Defaults to false when mode is no_content
+      const handlerDefault = createHandler();
+      assert.strictEqual(handlerDefault.shouldCaptureContent(), false);
+
+      // 2. True when capture mode is span_only
+      const handlerSpanOnly = createHandler({
+        config: { captureContent: 'span_only' },
+      });
+      assert.strictEqual(handlerSpanOnly.shouldCaptureContent(), true);
+    } finally {
+      if (origEnv !== undefined) {
+        process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = origEnv;
+      } else {
+        delete process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT;
+      }
+    }
   });
 
   it('should start inference, embedding, and tool invocations with appropriate span kinds', () => {
@@ -505,10 +584,21 @@ describe('TelemetryHandler', () => {
     });
     tool.stop();
 
-    const spans = ctx.memoryExporter.getFinishedSpans();
-    assert.strictEqual(spans.length, 3);
+    const localAgent = handler.startLocalAgent({
+      agentName: 'LocalAgent',
+    });
+    localAgent.stop();
 
-    const [infSpan, embSpan, toolSpan] = spans;
+    const remoteAgent = handler.startRemoteAgent({
+      providerName: 'openai',
+      agentName: 'RemoteAgent',
+    });
+    remoteAgent.stop();
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 5);
+
+    const [infSpan, embSpan, toolSpan, localAgentSpan, remoteAgentSpan] = spans;
     assert.strictEqual(infSpan.name, 'chat gpt-4o');
     assert.strictEqual(infSpan.kind, SpanKind.CLIENT);
 
@@ -517,6 +607,12 @@ describe('TelemetryHandler', () => {
 
     assert.strictEqual(toolSpan.name, 'execute_tool calculator');
     assert.strictEqual(toolSpan.kind, SpanKind.INTERNAL);
+
+    assert.strictEqual(localAgentSpan.name, 'invoke_agent LocalAgent');
+    assert.strictEqual(localAgentSpan.kind, SpanKind.INTERNAL);
+
+    assert.strictEqual(remoteAgentSpan.name, 'invoke_agent RemoteAgent');
+    assert.strictEqual(remoteAgentSpan.kind, SpanKind.CLIENT);
   });
 
   it('should nest invocations started inside another invocation context', () => {
@@ -575,5 +671,35 @@ describe('TelemetryHandler', () => {
     } finally {
       context.disable();
     }
+  });
+
+  it('should delegate wrapAsyncStream to the wrapAsyncStream function', async () => {
+    const handler = new TelemetryHandler({
+      instrumentationName: 'test',
+      instrumentationVersion: '1.2.3',
+      tracerProvider: ctx.tracerProvider,
+    });
+    const invocation = handler.startInference({ providerName: 'openai' });
+
+    async function* gen() {
+      yield 'chunk1';
+      yield 'chunk2';
+    }
+
+    const wrapped = handler.wrapAsyncStream(gen(), { invocation });
+    const chunks: string[] = [];
+    for await (const c of wrapped) {
+      chunks.push(c);
+    }
+
+    assert.deepStrictEqual(chunks, ['chunk1', 'chunk2']);
+
+    // The wrapper owns the tail of the invocation: draining the stream stops it,
+    // so the span is ended and exported without the caller calling stop().
+    assert.strictEqual(invocation.isEnded(), true);
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(spans[0].attributes[ATTR_GEN_AI_REQUEST_STREAM], true);
   });
 });

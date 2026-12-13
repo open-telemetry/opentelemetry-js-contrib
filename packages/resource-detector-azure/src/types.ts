@@ -5,6 +5,7 @@
 
 export const AZURE_APP_SERVICE_STAMP_RESOURCE_ATTRIBUTE =
   'azure.app.service.stamp';
+export const AZURE_RESOURCE_GROUP_NAME_ATTRIBUTE = 'azure.resource_group.name';
 export const CLOUD_RESOURCE_ID_RESOURCE_ATTRIBUTE = 'cloud.resource_id';
 export const REGION_NAME = 'REGION_NAME';
 export const WEBSITE_HOME_STAMPNAME = 'WEBSITE_HOME_STAMPNAME';
@@ -39,6 +40,8 @@ export const CONTAINER_APP_PORT = 'CONTAINER_APP_PORT';
 // The native AKS ConfigMap is 'aks-cluster-metadata' in 'kube-public' namespace
 // with a single key 'clusterResourceId'
 export const AKS_CLUSTER_RESOURCE_ID = 'CLUSTER_RESOURCE_ID';
+export const K8S_POD_NAME = 'K8S_POD_NAME';
+export const K8S_POD_UID = 'K8S_POD_UID';
 
 // AKS ConfigMap file path (mounted from aks-cluster-metadata ConfigMap in kube-public)
 export const AKS_METADATA_FILE_PATH = '/etc/kubernetes/aks-cluster-metadata';

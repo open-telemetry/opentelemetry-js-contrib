@@ -10,6 +10,7 @@ import {
   type AttributeValue,
   type Attributes,
   type Context,
+  type DiagLogger,
   type HrTime,
   type Span,
   type SpanKind,
@@ -24,7 +25,7 @@ import {
 import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
 import type { TelemetryHandler } from '../handler';
 import { getErrorType } from '../utils';
-import { InvocationError } from '../types';
+import { type ContentCaptureMode, type InvocationError } from '../types';
 
 /**
  * Options shared by all GenAI invocations.
@@ -129,6 +130,7 @@ export abstract class BaseInvocation {
   protected readonly _span: Span;
   protected readonly _context: Context;
   protected readonly _handler: TelemetryHandler;
+  protected readonly _contentCaptureMode: ContentCaptureMode;
   protected readonly _startTime: HrTime;
   protected _isEnded = false;
   protected _metricAttributes: Attributes;
@@ -146,6 +148,7 @@ export abstract class BaseInvocation {
     options: BaseInvocationOptions
   ) {
     this._handler = handler;
+    this._contentCaptureMode = handler.getContentCaptureMode();
     this._startTime = timeInputToHrTime(options.startTime ?? hrTime());
     this._metricAttributes = { ...options.metricAttributes };
 
@@ -170,15 +173,30 @@ export abstract class BaseInvocation {
   }
 
   /**
-   * Return whether message content (prompts, completions, tool calls) should be
-   * captured for this invocation.
+   * Return whether content (prompts, completions, system instructions, tool
+   * definitions, tool calls, etc.) should be captured for this invocation.
    *
-   * Delegates to the handler, which enables capture when the content capture mode is
-   * not `'none'`. Subclasses should gate the recording of any sensitive content on this
-   * value.
+   * Uses the content capture mode snapshotted from the handler when this
+   * invocation started, so in-flight invocations remain consistent even if
+   * environment or configuration changes before the invocation ends.
    */
   public shouldCaptureContent(): boolean {
-    return this._handler.shouldCaptureContent();
+    return this._contentCaptureMode !== 'no_content';
+  }
+
+  /**
+   * Return the invocation context for explicit callback-based parentage.
+   * This does not require a registered context manager or activate the context.
+   */
+  public getContext(): Context {
+    return this._context;
+  }
+
+  /**
+   * Return the diagnostic logger configured on this invocation's handler.
+   */
+  public getDiag(): DiagLogger {
+    return this._handler.getDiag();
   }
 
   /**
@@ -412,7 +430,7 @@ export abstract class BaseInvocation {
    * event defined (embeddings, tool and agent operations) emit nothing.
    *
    * NOTE: Currently a no-op placeholder. Will be implemented with the OpenTelemetry Logs & Events API
-   * once `@opentelemetry/api-logs` and EventLogger reach stability in OpenTelemetry JavaScript.
+   * once `@opentelemetry/api` and EventLogger reach stability in OpenTelemetry JavaScript.
    */
   protected _emitContentEvent(_endTime?: HrTime): void {}
 
