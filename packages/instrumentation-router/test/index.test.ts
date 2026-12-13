@@ -312,6 +312,67 @@ describe('Router instrumentation', () => {
     });
   });
 
+  describe('Control-flow values passed to next', () => {
+    const startServer = async (router: Router) => {
+      const srv = http.createServer((req, res) => {
+        router(req, res, () => {
+          if (!res.headersSent) {
+            res.statusCode = 404;
+            res.end('not found');
+          }
+        });
+      });
+      await new Promise<void>(resolve => srv.listen(0, resolve));
+      return srv;
+    };
+
+    const exceptionEvents = () =>
+      memoryExporter
+        .getFinishedSpans()
+        .flatMap(span => span.events)
+        .filter(event => event.name === 'exception');
+
+    it("should not record next('route') as an exception", async () => {
+      const router = new Router();
+      router.get(
+        '/skip',
+        (_req, _res, next) => next('route'),
+        (_req, res) => res.end('skipped')
+      );
+      router.get('/skip', (_req, res) => res.end('ok'));
+
+      const srv = await startServer(router);
+      try {
+        assert.strictEqual(await request('/skip', srv), 'ok');
+        assert.ok(memoryExporter.getFinishedSpans().length > 0);
+        assert.strictEqual(exceptionEvents().length, 0);
+      } finally {
+        srv.close();
+      }
+    });
+
+    it("should not record next('router') as an exception", async () => {
+      const router = new Router();
+      router.get('/exit', (_req, _res, next) => next('router'));
+
+      const srv = await startServer(router);
+      try {
+        assert.strictEqual(await request('/exit', srv), 'not found');
+        assert.ok(memoryExporter.getFinishedSpans().length > 0);
+        assert.strictEqual(exceptionEvents().length, 0);
+      } finally {
+        srv.close();
+      }
+    });
+
+    it('should still record real errors passed to next', async () => {
+      assert.strictEqual(await request('/err'), 'Server error: Oops!');
+      const events = exceptionEvents();
+      assert.strictEqual(events.length, 1);
+      assert.strictEqual(events[0].attributes?.['exception.message'], 'Oops');
+    });
+  });
+
   describe('Disabling instrumentation', () => {
     it('should not create new spans', async () => {
       plugin.disable();
