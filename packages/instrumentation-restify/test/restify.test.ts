@@ -534,6 +534,65 @@ describe('Restify Instrumentation', () => {
       }
     });
 
+    it('should record a sync throw only while the span is open', async () => {
+      const diagMessages: any[][] = [];
+      diag.setLogger(
+        {
+          verbose() {},
+          debug() {},
+          info() {},
+          warn(...args: any[]) {
+            diagMessages.push(args);
+          },
+          error(...args: any[]) {
+            diagMessages.push(args);
+          },
+        },
+        DiagLogLevel.WARN
+      );
+
+      const nextThenThrow: restify.RequestHandler = (req, res, next) => {
+        res.send(200);
+        next();
+        throw new AppError('NOK');
+      };
+      const testLocalServer = restify.createServer({
+        handleUncaughtExceptions: true,
+      });
+      testLocalServer.on('uncaughtException', (req, res) => {
+        if (!res.headersSent) res.send(500);
+      });
+      testLocalServer.get('/throwing', throwError);
+      testLocalServer.get('/next-then-throw', nextThenThrow);
+      await new Promise<void>(resolve => testLocalServer.listen(0, resolve));
+      const testLocalPort = testLocalServer.address().port;
+
+      try {
+        await httpRequest.get(`http://localhost:${testLocalPort}/throwing`);
+        await httpRequest.get(
+          `http://localhost:${testLocalPort}/next-then-throw`
+        );
+        const exceptions = memoryExporter
+          .getFinishedSpans()
+          .map(span => [
+            span.attributes['restify.name'],
+            span.events.filter(e => e.name === 'exception').length,
+          ]);
+        assert.deepStrictEqual(exceptions, [
+          ['throwError', 1],
+          ['nextThenThrow', 0],
+        ]);
+        assert.strictEqual(
+          diagMessages.length,
+          0,
+          `unexpected diag messages: ${JSON.stringify(diagMessages)}`
+        );
+      } finally {
+        diag.disable();
+        testLocalServer.close();
+      }
+    });
+
     it('should create spans even if there is no parent', async () => {
       const res = await httpRequest.get(`http://localhost:${port}/route/bar`);
       assert.strictEqual(memoryExporter.getFinishedSpans().length, 3);
