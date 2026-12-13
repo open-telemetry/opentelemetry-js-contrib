@@ -18,7 +18,7 @@ import {
   CLOUD_PROVIDER_VALUE_AWS,
   CLOUD_PLATFORM_VALUE_AWS_EKS,
 } from '../semconv';
-import * as https from 'https';
+import type * as https from 'https';
 import * as fs from 'fs';
 import * as util from 'util';
 import { diag } from '@opentelemetry/api';
@@ -210,7 +210,9 @@ export class AwsEksDetector implements ResourceDetector {
         reject(new Error('EKS metadata api request timed out.'));
       }, 2000);
 
-      const req = https.request(options, res => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const httpsModule = require('https') as typeof https;
+      const req = httpsModule.request(options, res => {
         clearTimeout(timeoutId);
         const { statusCode } = res;
         res.setEncoding(this.UTF8_UNICODE);

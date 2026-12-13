@@ -31,8 +31,9 @@ import { NormalizedOptions, SocketEvent } from './internal-types';
 import { getNormalizedArgs, STABLE_IPC_TRANSPORT_VALUE } from './utils';
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
-import { Socket } from 'net';
-import { TLSSocket } from 'tls';
+import type { Socket } from 'net';
+import type * as tls from 'tls';
+import type { TLSSocket } from 'tls';
 import type * as net from 'net';
 
 export class NetInstrumentation extends InstrumentationBase {
@@ -71,10 +72,13 @@ export class NetInstrumentation extends InstrumentationBase {
       return function patchedConnect(this: Socket, ...args: unknown[]) {
         const options = getNormalizedArgs(args);
 
-        const span =
-          this instanceof TLSSocket
-            ? plugin._startTLSSpan(options, this)
-            : plugin._startSpan(options, this);
+        const isTlsSocket =
+          (this as { encrypted?: boolean }).encrypted === true &&
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          this instanceof (require('tls') as typeof tls).TLSSocket;
+        const span = isTlsSocket
+          ? plugin._startTLSSpan(options, this as tls.TLSSocket)
+          : plugin._startSpan(options, this);
 
         return safeExecuteInTheMiddle(
           () => original.apply(this, args),
