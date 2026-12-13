@@ -16,6 +16,10 @@ import {
   createCacheWriteInputTokenUsageCounter,
   createClientInvokeAgentDurationHistogram,
   createDurationHistogram,
+  createEmbeddingsDurationHistogram,
+  createEmbeddingsInputTokenOperationHistogram,
+  createExecuteToolDurationHistogram,
+  createInferenceDurationHistogram,
   createInputTokenOperationHistogram,
   createInputTokenUsageCounter,
   createInvokeAgentDurationHistogram,
@@ -28,14 +32,21 @@ import {
   createTimePerOutputChunkHistogram,
 } from '../src/metrics';
 import {
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
+  METRIC_GEN_AI_CLIENT_INFERENCE_DURATION,
   METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS,
+  METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK,
+  METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_READ_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_CACHE_WRITE_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INVOKE_AGENT_DURATION,
+  METRIC_GEN_AI_CLIENT_OPERATION_DURATION,
+  METRIC_GEN_AI_EXECUTE_TOOL_DURATION,
   METRIC_GEN_AI_INVOKE_AGENT_DURATION,
   METRIC_GEN_AI_INVOKE_AGENT_INFERENCE_CALLS,
   METRIC_GEN_AI_INVOKE_AGENT_TOOL_CALLS,
@@ -68,22 +79,50 @@ describe('GenAI Metrics Helpers', () => {
     );
   }
 
-  it('should create duration histogram', () => {
-    const meter = meterProvider.getMeter('test-meter');
-    const durationHistogram = createDurationHistogram(meter);
+  const EXPECTED_DURATION_BUCKETS = [
+    0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60,
+  ];
+  const EXPECTED_AGENT_DURATION_BUCKETS = [
+    0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200,
+    21600, 43200, 86400,
+  ];
 
-    assert.ok(durationHistogram);
+  it('should create operation, inference, embeddings, and execute_tool duration histograms', async () => {
+    const meter = meterProvider.getMeter('test-meter');
+    createDurationHistogram(meter).record(0.5);
+    createInferenceDurationHistogram(meter).record(0.5);
+    createEmbeddingsDurationHistogram(meter).record(0.5);
+    createExecuteToolDurationHistogram(meter).record(0.5);
+
+    const metrics = await collectMetrics();
+    for (const name of [
+      METRIC_GEN_AI_CLIENT_OPERATION_DURATION,
+      METRIC_GEN_AI_CLIENT_INFERENCE_DURATION,
+      METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+      METRIC_GEN_AI_EXECUTE_TOOL_DURATION,
+    ]) {
+      const metric = metrics.get(name);
+      assert.ok(metric?.dataPointType === DataPointType.HISTOGRAM, name);
+      assert.strictEqual(metric.descriptor.unit, 's', name);
+      assert.deepStrictEqual(
+        metric.dataPoints[0].value.buckets.boundaries,
+        EXPECTED_DURATION_BUCKETS,
+        name
+      );
+    }
   });
 
   it('should create token operation histograms', async () => {
     const meter = meterProvider.getMeter('test-meter');
     createInputTokenOperationHistogram(meter).record(10);
     createOutputTokenOperationHistogram(meter).record(20);
+    createEmbeddingsInputTokenOperationHistogram(meter).record(30);
 
     const metrics = await collectMetrics();
     for (const name of [
       METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS,
       METRIC_GEN_AI_CLIENT_INFERENCE_OPERATION_OUTPUT_TOKENS,
+      METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
     ]) {
       const metric = metrics.get(name);
       assert.ok(metric?.dataPointType === DataPointType.HISTOGRAM, name);
@@ -123,18 +162,25 @@ describe('GenAI Metrics Helpers', () => {
     }
   });
 
-  it('should create time to first chunk histogram', () => {
+  it('should create streaming latency histograms', async () => {
     const meter = meterProvider.getMeter('test-meter');
-    const ttftHistogram = createTimeToFirstChunkHistogram(meter);
+    createTimeToFirstChunkHistogram(meter).record(0.1);
+    createTimePerOutputChunkHistogram(meter).record(0.02);
 
-    assert.ok(ttftHistogram);
-  });
-
-  it('should create time per output chunk histogram', () => {
-    const meter = meterProvider.getMeter('test-meter');
-    const histogram = createTimePerOutputChunkHistogram(meter);
-
-    assert.ok(histogram);
+    const metrics = await collectMetrics();
+    for (const name of [
+      METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK,
+      METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK,
+    ]) {
+      const metric = metrics.get(name);
+      assert.ok(metric?.dataPointType === DataPointType.HISTOGRAM, name);
+      assert.strictEqual(metric.descriptor.unit, 's', name);
+      assert.deepStrictEqual(
+        metric.dataPoints[0].value.buckets.boundaries,
+        EXPECTED_DURATION_BUCKETS,
+        name
+      );
+    }
   });
 
   it('should create agent invocation histograms', async () => {
@@ -153,10 +199,7 @@ describe('GenAI Metrics Helpers', () => {
     assert.strictEqual(invokeAgentDuration.descriptor.unit, 's');
     assert.deepStrictEqual(
       invokeAgentDuration.dataPoints[0].value.buckets.boundaries,
-      [
-        0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6, 51.2, 102.4, 204.8,
-        409.6, 900, 1800, 3600, 7200, 14400, 43200, 86400,
-      ]
+      EXPECTED_AGENT_DURATION_BUCKETS
     );
 
     const inferenceCalls = metrics.get(
@@ -188,10 +231,7 @@ describe('GenAI Metrics Helpers', () => {
     assert.strictEqual(clientInvokeAgentDuration.descriptor.unit, 's');
     assert.deepStrictEqual(
       clientInvokeAgentDuration.dataPoints[0].value.buckets.boundaries,
-      [
-        0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24,
-        20.48, 40.96, 81.92,
-      ]
+      EXPECTED_AGENT_DURATION_BUCKETS
     );
   });
 });
