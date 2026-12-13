@@ -300,12 +300,16 @@ export class ExpressInstrumentation extends InstrumentationBase<ExpressInstrumen
             const nextContext = parentSpan
               ? trace.setSpan(activeContext, parentSpan)
               : activeContext;
-            return context.bind(nextContext, callback).apply(this, arguments);
+            return context.with(nextContext, () =>
+              callback.apply(this, arguments)
+            );
           };
         }
 
         try {
-          return context.bind(currentContext, original).apply(this, arguments);
+          return context.with(currentContext, () =>
+            original.apply(this, arguments)
+          );
         } catch (anyError) {
           const [error, message] = asErrorAndMessage(anyError);
           span.recordException(error);
