@@ -84,10 +84,14 @@ export function addSqlCommenterComment(
 
   const activeContext = trace.setSpan(context.active(), span);
   const headers: { [key: string]: string } = {};
-  if (propagator) {
-    propagator.inject(activeContext, headers, defaultTextMapSetter);
-  } else {
-    propagation.inject(activeContext, headers, defaultTextMapSetter);
+  try {
+    if (propagator) {
+      propagator.inject(activeContext, headers, defaultTextMapSetter);
+    } else {
+      propagation.inject(activeContext, headers, defaultTextMapSetter);
+    }
+  } catch {
+    return query;
   }
 
   const keys = Object.keys(headers);

@@ -190,6 +190,26 @@ describe('addSqlCommenterComment', () => {
     );
   });
 
+  it('returns query unchanged when propagator.inject throws', () => {
+    const span = trace.wrapSpanContext({
+      traceId: 'd4cda95b652f4a1592b449d5929fda1b',
+      spanId: '6e0c63257de34c92',
+      traceFlags: TraceFlags.SAMPLED,
+    });
+    const throwingPropagator: TextMapPropagator = {
+      inject: () => {
+        throw new Error('inject failed');
+      },
+      extract: ctx => ctx,
+      fields: () => [],
+    };
+
+    assert.strictEqual(
+      addSqlCommenterComment(span, 'SELECT 1;', throwingPropagator),
+      'SELECT 1;'
+    );
+  });
+
   it('injects from the active context including baggage', () => {
     let activeCtx = context.active();
     const syncContextManager = {
