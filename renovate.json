@@ -27,7 +27,7 @@
       "schedule": ["before 3am on Monday"]
     },
     {
-      "matchCategories": ["ci", "docker"],
+      "matchCategories": ["ci"],
       "matchUpdateTypes": ["major"],
       "dependencyDashboardCategory": "Infra",
       "schedule": ["before 3am on Monday"]
