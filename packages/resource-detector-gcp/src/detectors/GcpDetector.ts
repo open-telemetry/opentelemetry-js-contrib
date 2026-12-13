@@ -129,9 +129,8 @@ async function cloudRunResource(): Promise<Resource> {
   return await faasResource(
     CLOUD_PLATFORM_VALUE_GCP_CLOUD_RUN,
     faasName,
-    'run.googleapis.com',
-    'services',
-    { [ATTR_FAAS_VERSION]: faasVersion }
+    { [ATTR_FAAS_VERSION]: faasVersion },
+    'services'
   );
 }
 
@@ -153,9 +152,8 @@ async function cloudRunJobResource(): Promise<Resource> {
   return await faasResource(
     CLOUD_PLATFORM_VALUE_GCP_CLOUD_RUN,
     faasName,
-    'run.googleapis.com',
-    'jobs',
-    extraAttrs
+    extraAttrs,
+    'jobs'
   );
 }
 
@@ -165,21 +163,21 @@ async function cloudFunctionsResource(): Promise<Resource> {
     faas.faasVersion(),
   ]);
 
+  // Omit cloud.resource_id: K_SERVICE can be normalized and differ from the deployed function name.
   return await faasResource(
     CLOUD_PLATFORM_VALUE_GCP_CLOUD_FUNCTIONS,
     faasName,
-    'cloudfunctions.googleapis.com',
-    'functions',
-    { [ATTR_FAAS_VERSION]: faasVersion }
+    {
+      [ATTR_FAAS_VERSION]: faasVersion,
+    }
   );
 }
 
 async function faasResource(
   cloudPlatform: string,
   faasName: string,
-  serviceHost: string,
-  resourceCollection: string,
-  extraAttrs: GcpResourceAttributes
+  extraAttrs: GcpResourceAttributes,
+  cloudRunCollection?: 'services' | 'jobs'
 ): Promise<Resource> {
   const [faasInstance, faasCloudRegion, projectId] = await Promise.all([
     faas.faasInstance(),
@@ -195,9 +193,9 @@ async function faasResource(
     ...extraAttrs,
   };
 
-  if (projectId && faasCloudRegion && faasName) {
+  if (cloudRunCollection && projectId && faasCloudRegion && faasName) {
     attrs[ATTR_CLOUD_RESOURCE_ID] =
-      `//${serviceHost}/projects/${projectId}/locations/${faasCloudRegion}/${resourceCollection}/${faasName}`;
+      `//run.googleapis.com/projects/${projectId}/locations/${faasCloudRegion}/${cloudRunCollection}/${faasName}`;
   }
 
   return await makeResource(attrs, projectId);

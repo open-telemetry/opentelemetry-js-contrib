@@ -306,12 +306,35 @@ describe('gcpDetector', () => {
       'cloud.platform': 'gcp_cloud_functions',
       'cloud.provider': 'gcp',
       'cloud.region': 'us-east4',
-      'cloud.resource_id':
-        '//cloudfunctions.googleapis.com/projects/fake-project-id/locations/us-east4/functions/fake-service',
       'faas.instance': '12345',
       'faas.name': 'fake-service',
       'faas.version': 'fake-revision',
     });
+  });
+
+  it('omits cloud.resource_id for Cloud Functions with normalized K_SERVICE', async () => {
+    envStub.FUNCTION_TARGET = 'my_Function';
+    envStub.K_CONFIGURATION = 'my-function';
+    envStub.K_SERVICE = 'my-function';
+    envStub.K_REVISION = 'my-function-00001-abc';
+    metadataStub.instance
+      .withArgs('id')
+      .resolves(12345)
+
+      .withArgs('region')
+      .resolves('projects/233510669999/regions/us-east4');
+
+    const resource = await detectAndWait();
+    assert.deepStrictEqual(resource.attributes, {
+      'cloud.account.id': 'fake-project-id',
+      'cloud.platform': 'gcp_cloud_functions',
+      'cloud.provider': 'gcp',
+      'cloud.region': 'us-east4',
+      'faas.instance': '12345',
+      'faas.name': 'my-function',
+      'faas.version': 'my-function-00001-abc',
+    });
+    assert.strictEqual(resource.attributes['cloud.resource_id'], undefined);
   });
 
   it('omits cloud.resource_id when project ID, region, or name is empty', async () => {

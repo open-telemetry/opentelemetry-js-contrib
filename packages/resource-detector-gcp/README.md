@@ -39,7 +39,7 @@ This package implements Semantic Convention [Version 1.40.0](https://github.com/
 | cloud.platform                        | The GCP platform where the application is running.                                         |
 | cloud.provider                        | The cloud provider. In this context, it's always `gcp`                                     |
 | cloud.region                          | Value of `region` from GCP Metadata instance (parsed from full path).                      |
-| cloud.resource_id                     | Full resource name URI on Cloud Run (services and jobs) and Cloud Functions.               |
+| cloud.resource_id                     | Full resource name URI on Cloud Run (services and jobs).                                   |
 | faas.instance                         | Value of `id` from GCP Metadata instance.                                                  |
 | faas.name                             | Value of Environment Variable `K_SERVICE` (or `CLOUD_RUN_JOB` for Cloud Run jobs).         |
 | faas.version                          | Value of Environment Variable `K_REVISION` (Cloud Run services and Cloud Functions).       |
