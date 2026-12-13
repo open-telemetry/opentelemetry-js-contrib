@@ -9,7 +9,6 @@ import * as metadata from '../../src/metadata';
 
 import * as gce from '../../src/detectors/gce';
 import * as assert from 'assert';
-import { BigNumber } from 'bignumber.js';
 
 describe('GCE', () => {
   let metadataStub: sinon.SinonStubbedInstance<typeof metadata>;
@@ -49,20 +48,11 @@ describe('GCE', () => {
   });
 
   describe('detects host id', () => {
-    it('as a number', async () => {
-      metadataStub.instance.withArgs('id').resolves(12345);
+    it('as a string', async () => {
+      metadataStub.instance.withArgs('id').resolves('12345');
 
       const hostId = await gce.hostId();
       assert.strictEqual(hostId, '12345');
-    });
-
-    it('as a BigNumber', async () => {
-      metadataStub.instance
-        .withArgs('id')
-        .resolves(new BigNumber('2459451723172637654'));
-
-      const hostId = await gce.hostId();
-      assert.strictEqual(hostId, '2459451723172637654');
     });
   });
 

@@ -43,7 +43,7 @@ describe('gcpDetector', () => {
       envStub.KUBERNETES_SERVICE_HOST = 'fake-service-host';
       metadataStub.instance
         .withArgs('id')
-        .resolves(12345)
+        .resolves('12345')
 
         .withArgs('attributes/cluster-name')
         .resolves('fake-cluster-name');
@@ -84,7 +84,7 @@ describe('gcpDetector', () => {
     beforeEach(() => {
       metadataStub.instance
         .withArgs('id')
-        .resolves(12345)
+        .resolves('12345')
 
         .withArgs('machine-type')
         .resolves('fake-machine-type')
@@ -195,7 +195,7 @@ describe('gcpDetector', () => {
     envStub.K_REVISION = 'fake-revision';
     metadataStub.instance
       .withArgs('id')
-      .resolves(12345)
+      .resolves('12345')
 
       .withArgs('region')
       .resolves('projects/233510669999/regions/us-east4');
@@ -218,7 +218,7 @@ describe('gcpDetector', () => {
     envStub.K_REVISION = 'fake-revision';
     metadataStub.instance
       .withArgs('id')
-      .resolves(12345)
+      .resolves('12345')
 
       .withArgs('region')
       .resolves('projects/233510669999/regions/us-east4');

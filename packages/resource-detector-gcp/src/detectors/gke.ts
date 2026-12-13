@@ -33,7 +33,7 @@ export async function hostId(): Promise<string> {
  * true before calling this, or it may throw exceptions.
  */
 export async function clusterName(): Promise<string> {
-  return metadata.instance<string>(CLUSTER_NAME_METADATA_ATTR);
+  return metadata.instance(CLUSTER_NAME_METADATA_ATTR);
 }
 
 /**
@@ -44,7 +44,7 @@ export async function availabilityZoneOrRegion(): Promise<{
   type: 'zone' | 'region';
   value: string;
 }> {
-  const clusterLocation = await metadata.instance<string>(
+  const clusterLocation = await metadata.instance(
     CLUSTER_LOCATION_METADATA_ATTR
   );
   switch (countChar(clusterLocation, '-')) {

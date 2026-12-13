@@ -48,10 +48,7 @@ export async function faasVersion(): Promise<string> {
  * exceptions.
  */
 export async function faasInstance(): Promise<string> {
-  // May be a bignumber.js BigNumber which can just be converted with toString(). See
-  // https://github.com/googleapis/gcp-metadata#take-care-with-large-number-valued-properties
-  const id = await metadata.instance<number | object>(ID_METADATA_ATTR);
-  return id.toString();
+  return metadata.instance(ID_METADATA_ATTR);
 }
 
 /**
@@ -60,7 +57,7 @@ export async function faasInstance(): Promise<string> {
  * or it may throw exceptions.
  */
 export async function faasCloudRegion(): Promise<string> {
-  const region = await metadata.instance<string>(REGION_METADATA_ATTR);
+  const region = await metadata.instance(REGION_METADATA_ATTR);
   return region.slice(region.lastIndexOf('/') + 1);
 }
 

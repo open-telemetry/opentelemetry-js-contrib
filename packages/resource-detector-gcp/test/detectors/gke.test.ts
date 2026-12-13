@@ -34,7 +34,7 @@ describe('GKE', () => {
   });
 
   it('detects host id', async () => {
-    metadataStub.instance.withArgs('id').resolves(12345);
+    metadataStub.instance.withArgs('id').resolves('12345');
 
     const hostId = await gke.hostId();
     assert.strictEqual(hostId, '12345');

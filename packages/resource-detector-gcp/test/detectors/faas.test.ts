@@ -9,7 +9,6 @@ import * as metadata from '../../src/metadata';
 
 import * as faas from '../../src/detectors/faas';
 import * as assert from 'assert';
-import { BigNumber } from 'bignumber.js';
 
 describe('FaaS (Cloud Run/Functions)', () => {
   let metadataStub: sinon.SinonStubbedInstance<typeof metadata>;
@@ -56,20 +55,11 @@ describe('FaaS (Cloud Run/Functions)', () => {
   });
 
   describe('detects FaaS id', () => {
-    it('as a number', async () => {
-      metadataStub.instance.withArgs('id').resolves(12345);
+    it('as a string', async () => {
+      metadataStub.instance.withArgs('id').resolves('12345');
 
       const faasInstance = await faas.faasInstance();
       assert.strictEqual(faasInstance, '12345');
-    });
-
-    it('as a BigNumber', async () => {
-      metadataStub.instance
-        .withArgs('id')
-        .resolves(new BigNumber('2459451723172637654'));
-
-      const faasInstance = await faas.faasInstance();
-      assert.strictEqual(faasInstance, '2459451723172637654');
     });
   });
 

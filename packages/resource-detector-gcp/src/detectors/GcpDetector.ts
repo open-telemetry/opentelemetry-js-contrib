@@ -210,7 +210,7 @@ async function gceResource(): Promise<Resource> {
 }
 
 async function makeResource(attrs: GcpResourceAttributes): Promise<Resource> {
-  const project = await metadata.project<string>('project-id');
+  const project = await metadata.project('project-id');
 
   return resourceFromAttributes({
     [ATTR_CLOUD_PROVIDER]: CLOUD_PROVIDER_VALUE_GCP,

@@ -26,7 +26,7 @@ const CREATED_BY_MIG_RE =
 
 export async function onGce(): Promise<boolean> {
   try {
-    await metadata.instance<string>(MACHINE_TYPE_METADATA_ATTR);
+    await metadata.instance(MACHINE_TYPE_METADATA_ATTR);
     return true;
   } catch (err) {
     diag.debug(
@@ -43,7 +43,7 @@ export async function onGce(): Promise<boolean> {
  * onGce()} is true before calling this, or it may throw exceptions.
  */
 export async function hostType(): Promise<string> {
-  return metadata.instance<string>(MACHINE_TYPE_METADATA_ATTR);
+  return metadata.instance(MACHINE_TYPE_METADATA_ATTR);
 }
 
 /**
@@ -51,10 +51,7 @@ export async function hostType(): Promise<string> {
  * is true before calling this, or it may throw exceptions.
  */
 export async function hostId(): Promise<string> {
-  // May be a bignumber.js BigNumber which can just be converted with toString(). See
-  // https://github.com/googleapis/gcp-metadata#take-care-with-large-number-valued-properties
-  const id = await metadata.instance<number | object>(ID_METADATA_ATTR);
-  return id.toString();
+  return metadata.instance(ID_METADATA_ATTR);
 }
 
 /**
@@ -62,7 +59,7 @@ export async function hostId(): Promise<string> {
  * is true before calling this, or it may throw exceptions.
  */
 export async function hostName(): Promise<string> {
-  return metadata.instance<string>(HOST_NAME_METADATA_ATTR);
+  return metadata.instance(HOST_NAME_METADATA_ATTR);
 }
 
 /**
@@ -71,9 +68,7 @@ export async function hostName(): Promise<string> {
  */
 export async function instanceHostname(): Promise<string | undefined> {
   try {
-    const hostname = await metadata.instance<string>(
-      INSTANCE_HOSTNAME_METADATA_ATTR
-    );
+    const hostname = await metadata.instance(INSTANCE_HOSTNAME_METADATA_ATTR);
     return hostname || undefined;
   } catch (err) {
     diag.debug(
@@ -101,7 +96,7 @@ export async function managedInstanceGroup(): Promise<
 > {
   let createdBy: string | undefined;
   try {
-    createdBy = await metadata.instance<string>(CREATED_BY_METADATA_ATTR);
+    createdBy = await metadata.instance(CREATED_BY_METADATA_ATTR);
   } catch (err) {
     diag.debug(
       'Could not fetch metadata attribute %s, assuming not in a MIG. Error was %s',
@@ -133,7 +128,7 @@ export async function availabilityZoneAndRegion(): Promise<{
   zone: string;
   region: string;
 }> {
-  const fullZone = await metadata.instance<string>(ZONE_METADATA_ATTR);
+  const fullZone = await metadata.instance(ZONE_METADATA_ATTR);
 
   // Format described in
   // https://cloud.google.com/compute/docs/metadata/default-metadata-values#vm_instance_metadata
