@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/instrumentation-amqplib",
-  "version": "0.72.0",
+  "version": "0.73.1",
   "description": "OpenTelemetry instrumentation for the `amqplib` messaging client for RabbitMQ",
   "keywords": [
     "amqplib",
@@ -63,14 +63,14 @@
   },
   "dependencies": {
     "@opentelemetry/core": "^3.0.0",
-    "@opentelemetry/instrumentation": "^0.301.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
     "@opentelemetry/semantic-conventions": "^1.33.0"
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/contrib-test-utils": "^0.72.0",
+    "@opentelemetry/contrib-test-utils": "^0.73.1",
     "@types/amqplib": "^0.10.7",
-    "@types/lodash": "4.17.24",
+    "@types/lodash": "4.17.27",
     "amqplib": "^2.0.1",
     "lodash": "4.18.1"
   },

@@ -18,7 +18,7 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -46,7 +46,7 @@ jobs:
       - name: Compile (Delta)
         run: npm run compile:ci:affected
       - name: Upload Build Artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compile-cache-${{ github.run_number }}
           path: .nx
@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -104,7 +104,7 @@ jobs:
           - "26"
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -118,7 +118,7 @@ jobs:
         run: npm ci --ignore-scripts
         timeout-minutes: 10
       - name: Download Build Artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compile-cache-${{ github.run_number }}
           path: .nx
@@ -146,7 +146,20 @@ jobs:
         if: ${{ matrix.node == '24' }}
         run: npm run test:browser:ci:affected
       - name: Start Test Services (Delta)
-        run: npm run test-services:start:affected
+        run: |
+          for attempt in 1 2 3; do
+            if npm run test-services:start:affected; then
+              break
+            fi
+
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+
+            echo "Failed to start test services, retrying in 5 seconds..."
+            npm run test-services:stop || true
+            sleep 5
+          done
       - name: Unit tests (Nodejs - Delta)
         run: npm run test:ci:affected
       - name: Stop Test Services (Delta)
@@ -164,7 +177,7 @@ jobs:
           - "24"
           - "26"
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -177,7 +190,7 @@ jobs:
       - run: npm ci --ignore-scripts
         timeout-minutes: 10
       - name: Download Build Artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compile-cache-${{ github.run_number }}
           path: .nx
@@ -202,14 +215,27 @@ jobs:
       - name: Rebuild deps
         run: npm rebuild
       - name: Start Test Services (Delta)
-        run: npm run test-services:start:affected
+        run: |
+          for attempt in 1 2 3; do
+            if npm run test-services:start:affected; then
+              break
+            fi
+
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+
+            echo "Failed to start test services, retrying in 5 seconds..."
+            npm run test-services:stop || true
+            sleep 5
+          done
       - name: Test All Versions (Delta)
         run: npm run test-all-versions:ci:affected
       - name: Stop Test Services (Delta)
         if: always()
         run: npm run test-services:stop
       - name: Upload Test Artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tests-coverage-cache-${{ github.run_number }}-${{ matrix.node }}
           include-hidden-files: true
@@ -225,7 +251,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -238,17 +264,17 @@ jobs:
 
       # Note: Keep these in sync with the node versions from `test-all-versions` job.
       - name: Download Test Artifacts (22)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tests-coverage-cache-${{ github.run_number }}-22
           path: .
       - name: Download Test Artifacts (24)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tests-coverage-cache-${{ github.run_number }}-24
           path: .
       - name: Download Test Artifacts (26)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tests-coverage-cache-${{ github.run_number }}-26
           path: .

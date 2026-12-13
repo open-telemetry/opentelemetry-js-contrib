@@ -18,12 +18,12 @@ import {
 } from '@opentelemetry/semantic-conventions';
 import type { NestFactory } from '@nestjs/core/nest-factory.js';
 import type { RouterExecutionContext } from '@nestjs/core/router/router-execution-context.js';
-import type { Controller } from '@nestjs/common/interfaces';
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
+import { redactUrl } from './redact-url';
 import { AttributeNames, NestType } from './enums';
 
-const supportedVersions = ['>=4.0.0 <12'];
+const supportedVersions = ['>=4.0.0 <12', '>=12.0.1 <13'];
 
 export class NestInstrumentation extends InstrumentationBase {
   static readonly COMPONENT = '@nestjs/core';
@@ -142,7 +142,7 @@ function createWrapCreateHandler(
   ) {
     return function createHandlerWithTrace(
       this: RouterExecutionContext,
-      instance: Controller,
+      instance: Parameters<RouterExecutionContext['create']>[0],
       callback: (...args: any[]) => unknown
     ) {
       arguments[1] = createWrapHandler(tracer, moduleVersion, callback);
@@ -172,7 +172,11 @@ function createWrapCreateHandler(
           [AttributeNames.CALLBACK]: callbackName,
         };
         attributes[ATTR_HTTP_REQUEST_METHOD] = req.method;
-        attributes[ATTR_URL_FULL] = req.originalUrl || req.url;
+        // Redact credentials and sensitive query string values (e.g. signatures)
+        // as recommended by the semantic conventions.
+        const url = req.originalUrl || req.url;
+        attributes[ATTR_URL_FULL] =
+          typeof url === 'string' ? redactUrl(url) : url;
         const span = tracer.startSpan(spanName, { attributes });
         const spanContext = api.trace.setSpan(api.context.active(), span);
 

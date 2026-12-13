@@ -1,6 +1,28 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.78.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-lambda-v0.78.0...instrumentation-aws-lambda-v0.78.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* force new release PR ([#3958](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3958)) ([5162dd4](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/5162dd49b61417f248effb352ac61b2c216ffee8))
+
+## [0.78.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-lambda-v0.77.1...instrumentation-aws-lambda-v0.78.0) (2026-12-02)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#3954](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3954)) ([880fbd1](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/880fbd149b6a50425bb9751fa03647481563605c))
+
+## [0.77.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-lambda-v0.77.0...instrumentation-aws-lambda-v0.77.1) (2026-11-12)
+
+
+### Bug Fixes
+
+* **instrumentation-aws-lambda:** force flush logger provider on invocation completion ([#3714](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3714)) ([c9ddfed](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/c9ddfed6ee4cd1ca0e9430485b5b73289400f436))
+* **instrumentation-aws-lambda:** redact sensitive URL query parameters ([#3904](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3904)) ([0ec846f](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/0ec846f2e44f258e8a7b2d5a1b9e845b4832651f))
+
 ## [0.77.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-lambda-v0.76.0...instrumentation-aws-lambda-v0.77.0) (2026-11-05)
 
 
