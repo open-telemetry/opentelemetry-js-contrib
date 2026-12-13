@@ -10,7 +10,7 @@
  */
 
 import { diag } from '@opentelemetry/api';
-import * as metadata from 'gcp-metadata';
+import * as metadata from '../metadata';
 
 const MACHINE_TYPE_METADATA_ATTR = 'machine-type';
 const ID_METADATA_ATTR = 'id';

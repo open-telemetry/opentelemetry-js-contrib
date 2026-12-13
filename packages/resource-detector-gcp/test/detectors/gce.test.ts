@@ -5,7 +5,7 @@
  */
 
 import * as sinon from 'sinon';
-import * as metadata from 'gcp-metadata';
+import * as metadata from '../../src/metadata';
 
 import * as gce from '../../src/detectors/gce';
 import * as assert from 'assert';

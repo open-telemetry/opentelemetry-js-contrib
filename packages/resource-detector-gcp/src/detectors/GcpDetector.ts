@@ -41,7 +41,7 @@ import {
   ResourceDetector,
   resourceFromAttributes,
 } from '@opentelemetry/resources';
-import * as metadata from 'gcp-metadata';
+import * as metadata from '../metadata';
 import * as faas from './faas';
 import * as gae from './gae';
 import * as gce from './gce';

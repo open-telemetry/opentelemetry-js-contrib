@@ -9,7 +9,7 @@
  * https://github.com/GoogleCloudPlatform/opentelemetry-operations-go/blob/v1.8.0/detectors/gcp/app_engine.go
  */
 
-import * as metadata from 'gcp-metadata';
+import * as metadata from '../metadata';
 import * as gce from './gce';
 import * as faas from './faas';
 

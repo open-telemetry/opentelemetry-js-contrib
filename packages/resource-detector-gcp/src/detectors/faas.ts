@@ -9,7 +9,7 @@
  * https://github.com/GoogleCloudPlatform/opentelemetry-operations-go/blob/v1.8.0/detectors/gcp/faas.go
  */
 
-import * as metadata from 'gcp-metadata';
+import * as metadata from '../metadata';
 
 const ID_METADATA_ATTR = 'id';
 const CLOUD_RUN_CONFIG_ENV = 'K_CONFIGURATION';

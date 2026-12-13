@@ -9,7 +9,7 @@
  * https://github.com/GoogleCloudPlatform/opentelemetry-operations-go/blob/v1.8.0/detectors/gcp/gke.go
  */
 
-import * as metadata from 'gcp-metadata';
+import * as metadata from '../metadata';
 import * as gce from './gce';
 
 const KUBERNETES_SERVICE_HOST_ENV = 'KUBERNETES_SERVICE_HOST';

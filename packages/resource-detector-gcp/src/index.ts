@@ -6,4 +6,4 @@
 export { gcpDetector } from './detectors';
 
 // Internal - used for tests only
-export { resetIsAvailableCache } from 'gcp-metadata';
+export { resetIsAvailableCache } from './metadata';

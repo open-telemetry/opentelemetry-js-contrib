@@ -5,7 +5,7 @@
  */
 
 import * as sinon from 'sinon';
-import * as metadata from 'gcp-metadata';
+import * as metadata from '../../src/metadata';
 
 import { gcpDetector } from '../../src/';
 import { detectResources, Resource } from '@opentelemetry/resources';
