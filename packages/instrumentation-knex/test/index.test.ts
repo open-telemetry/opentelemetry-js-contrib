@@ -832,6 +832,8 @@ describe('utils: getName', () => {
       getName('mydb', 'raw', undefined, 'postgresql', '127.0.0.1:5432'),
       'raw mydb'
     );
+  });
+});
 describe('utils: extractTableName', () => {
   it('should only return string table names', () => {
     assert.strictEqual(
