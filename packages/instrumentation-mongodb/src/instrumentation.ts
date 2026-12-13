@@ -62,9 +62,17 @@ const DEFAULT_CONFIG: MongoDBInstrumentationConfig = {
 const COLLECTION_COMMANDS = new Set([
   'aggregate',
   'count',
+  'create',
   'createindexes',
+  'delete',
   'distinct',
+  'drop',
+  'dropindexes',
+  'find',
   'findandmodify',
+  'insert',
+  'listindexes',
+  'update',
 ]);
 
 /** mongodb instrumentation plugin for OpenTelemetry */

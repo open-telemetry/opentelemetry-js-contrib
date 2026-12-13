@@ -501,6 +501,21 @@ describe('collection name for commands sent to the $cmd namespace', () => {
       assert.strictEqual(count['db.collection.name'], 'logs');
     });
 
+    it('should resolve the collection for raw find, insert, update and delete', () => {
+      const commands: Array<[string, Record<string, unknown>]> = [
+        ['find', { find: 'users', filter: {} }],
+        ['insert', { insert: 'users', documents: [{ a: 1 }] }],
+        ['update', { update: 'users', updates: [{ q: {}, u: {} }] }],
+        ['delete', { delete: 'users', deletes: [{ q: {}, limit: 1 }] }],
+      ];
+
+      for (const [operation, command] of commands) {
+        const attributes = getV4Attributes(cmdNs, command, operation);
+        assert.strictEqual(attributes['db.collection.name'], 'users');
+        assert.strictEqual(getSpanName(attributes), `${operation} users`);
+      }
+    });
+
     it('should not report $cmd for database-level commands', () => {
       const attributes = getV4Attributes(
         cmdNs,
