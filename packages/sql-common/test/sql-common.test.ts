@@ -169,6 +169,27 @@ describe('addSqlCommenterComment', () => {
     );
   });
 
+  it('encodes propagator keys and sorts serialized pairs', () => {
+    const span = trace.wrapSpanContext({
+      traceId: 'd4cda95b652f4a1592b449d5929fda1b',
+      spanId: '6e0c63257de34c92',
+      traceFlags: TraceFlags.SAMPLED,
+    });
+    const customPropagator: TextMapPropagator = {
+      inject: (_ctx, carrier, setter) => {
+        setter.set(carrier, 'service*/SELECT 2;--', 'val');
+        setter.set(carrier, 'a-key', 'first');
+      },
+      extract: ctx => ctx,
+      fields: () => ['service*/SELECT 2;--', 'a-key'],
+    };
+
+    assert.strictEqual(
+      addSqlCommenterComment(span, 'SELECT 1;', customPropagator),
+      "SELECT 1; /*a-key='first',service%2A%2FSELECT%202%3B--='val'*/"
+    );
+  });
+
   it('injects from the active context including baggage', () => {
     let activeCtx = context.active();
     const syncContextManager = {

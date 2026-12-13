@@ -90,18 +90,20 @@ export function addSqlCommenterComment(
     propagation.inject(activeContext, headers, defaultTextMapSetter);
   }
 
-  // sqlcommenter spec requires keys in the comment to be sorted lexicographically
-  const sortedKeys = Object.keys(headers).sort();
+  const keys = Object.keys(headers);
 
-  if (sortedKeys.length === 0) {
+  if (keys.length === 0) {
     return query;
   }
 
-  const commentString = sortedKeys
+  // sqlcommenter spec requires keys and values to be URL-encoded and pairs sorted lexicographically
+  const commentString = keys
     .map(key => {
+      const encodedKey = fixedEncodeURIComponent(key);
       const encodedValue = fixedEncodeURIComponent(headers[key]);
-      return `${key}='${encodedValue}'`;
+      return `${encodedKey}='${encodedValue}'`;
     })
+    .sort()
     .join(',');
 
   return `${query} /*${commentString}*/`;
