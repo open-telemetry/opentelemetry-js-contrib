@@ -168,6 +168,7 @@ describe('redactUrl', () => {
       'many "&"': 'https://example.com/?' + '&'.repeat(n),
       'many "+" in a key': 'https://example.com/?' + '+'.repeat(n) + '=1',
       'many pairs': 'https://example.com/?' + 'sig=1&'.repeat(n / 6),
+      'many valueless keys': 'https://example.com/?' + 'flag&'.repeat(n / 5),
     };
     for (const [name, input] of Object.entries(inputs)) {
       it(`handles ${name} in linear time`, () => {

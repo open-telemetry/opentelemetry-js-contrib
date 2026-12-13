@@ -58,7 +58,7 @@ import {
   ResponseHeadersMessage,
 } from './internal-types';
 import { UndiciInstrumentationConfig, UndiciRequest } from './types';
-import { redactQueryString, redactUrl } from './redact-url';
+import { redactQueryString, STR_REDACTED } from './redact-url';
 
 interface InstrumentationRecord {
   span: Span;
@@ -259,21 +259,41 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
       // Skip instrumenting this request.
       return;
     }
+    if (requestUrl.username || requestUrl.password) {
+      requestUrl.username = STR_REDACTED;
+      requestUrl.password = STR_REDACTED;
+    }
+
+    let urlFull = requestUrl.href;
+    let redactedQuery: string | undefined;
+    if (requestUrl.search) {
+      // `url.query` is the query component without the leading '?'
+      const rawQuery = requestUrl.search.slice(1);
+      redactedQuery = redactQueryString(rawQuery);
+      if (redactedQuery !== rawQuery) {
+        const queryStart = urlFull.indexOf('?');
+        const hashStart = urlFull.indexOf('#', queryStart);
+        urlFull =
+          hashStart === -1
+            ? urlFull.slice(0, queryStart + 1) + redactedQuery
+            : urlFull.slice(0, queryStart + 1) +
+              redactedQuery +
+              urlFull.slice(hashStart);
+      }
+    }
+
     const urlScheme = requestUrl.protocol.replace(':', '');
     const requestMethod = this.getRequestMethod(request.method);
     const attributes: Attributes = {
       [ATTR_HTTP_REQUEST_METHOD]: requestMethod,
       [ATTR_HTTP_REQUEST_METHOD_ORIGINAL]: request.method,
-      [ATTR_URL_FULL]: redactUrl(requestUrl.toString()),
+      [ATTR_URL_FULL]: urlFull,
       [ATTR_URL_PATH]: requestUrl.pathname,
       [ATTR_URL_SCHEME]: urlScheme,
     };
 
-    if (requestUrl.search) {
-      // `url.query` is the query component without the leading '?'
-      attributes[ATTR_URL_QUERY] = redactQueryString(
-        requestUrl.search.slice(1)
-      );
+    if (redactedQuery !== undefined) {
+      attributes[ATTR_URL_QUERY] = redactedQuery;
     }
 
     const schemePorts: Record<string, string> = { https: '443', http: '80' };
