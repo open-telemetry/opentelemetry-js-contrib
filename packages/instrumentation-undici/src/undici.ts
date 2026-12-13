@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import * as diagch from 'diagnostics_channel';
+import { performance } from 'perf_hooks';
 import { URL } from 'url';
 
 import {
@@ -15,7 +16,6 @@ import {
   Attributes,
   context,
   Histogram,
-  HrTime,
   INVALID_SPAN_CONTEXT,
   propagation,
   Span,
@@ -24,11 +24,6 @@ import {
   trace,
   ValueType,
 } from '@opentelemetry/api';
-import {
-  hrTime,
-  hrTimeDuration,
-  hrTimeToMilliseconds,
-} from '@opentelemetry/core';
 import {
   ATTR_ERROR_TYPE,
   ATTR_HTTP_REQUEST_METHOD,
@@ -63,8 +58,40 @@ import { redactQueryString, redactUrl } from './redact-url';
 interface InstrumentationRecord {
   span: Span;
   attributes: Attributes;
-  startTime: HrTime;
+  startTime: number;
 }
+
+const KNOWN_METHODS = new Set([
+  'CONNECT',
+  'OPTIONS',
+  'HEAD',
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'TRACE',
+  // QUERY from https://datatracker.ietf.org/doc/draft-ietf-httpbis-safe-method-w-body/
+  'QUERY',
+]);
+
+const SCHEME_PORTS: Record<string, number> = {
+  https: 443,
+  http: 80,
+};
+
+const METRICS_ATTRIBUTE_KEYS = [
+  ATTR_HTTP_RESPONSE_STATUS_CODE,
+  ATTR_HTTP_REQUEST_METHOD,
+  ATTR_SERVER_ADDRESS,
+  ATTR_SERVER_PORT,
+  ATTR_URL_SCHEME,
+  ATTR_ERROR_TYPE,
+  ATTR_NETWORK_PROTOCOL_VERSION,
+] as const;
+
+const SPAN_STATUS_UNSET = { code: SpanStatusCode.UNSET };
+const SPAN_STATUS_ERROR = { code: SpanStatusCode.ERROR };
 
 // A combination of https://github.com/elastic/apm-agent-nodejs and
 // https://github.com/gadget-inc/opentelemetry-instrumentations/blob/main/packages/opentelemetry-instrumentation-undici/src/index.ts
@@ -227,6 +254,56 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
     return result;
   }
 
+  private getUserAgentHeader(request: UndiciRequest): string | undefined {
+    const headers = request.headers;
+    if (Array.isArray(headers)) {
+      let lastValue: string | string[] | undefined;
+      for (let i = 0; i < headers.length; i += 2) {
+        const key = headers[i];
+        if (
+          typeof key === 'string' &&
+          key.length === 10 &&
+          key.toLowerCase() === 'user-agent'
+        ) {
+          lastValue = headers[i + 1];
+        }
+      }
+      if (lastValue !== undefined) {
+        return Array.isArray(lastValue)
+          ? lastValue[lastValue.length - 1]
+          : lastValue;
+      }
+      return undefined;
+    }
+
+    if (typeof headers === 'string') {
+      let lastValue: string | undefined;
+      let start = 0;
+      const len = headers.length;
+      while (start < len) {
+        let end = headers.indexOf('\r\n', start);
+        if (end === -1) {
+          end = len;
+        }
+        if (end > start) {
+          const colonIndex = headers.indexOf(':', start);
+          if (
+            colonIndex !== -1 &&
+            colonIndex < end &&
+            colonIndex - start === 10 &&
+            headers.slice(start, colonIndex).toLowerCase() === 'user-agent'
+          ) {
+            lastValue = headers.slice(colonIndex + 1, end).trim();
+          }
+        }
+        start = end + 2;
+      }
+      return lastValue;
+    }
+
+    return undefined;
+  }
+
   // This is the 1st message we receive for each request (fired after request creation). Here we will
   // create the span and populate some atttributes, then link the span to the request for further
   // span processing
@@ -236,21 +313,22 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
     // - ignored by config
     // - method is 'CONNECT'
     const config = this.getConfig();
-    const enabled = config.enabled !== false;
-    const shouldIgnoreReq = safeExecuteInTheMiddle(
-      () =>
-        !enabled ||
-        request.method === 'CONNECT' ||
-        config.ignoreRequestHook?.(request),
-      e => e && this._diag.error('caught ignoreRequestHook error: ', e),
-      true
-    );
-
-    if (shouldIgnoreReq) {
+    if (config.enabled === false || request.method === 'CONNECT') {
       return;
     }
 
-    const startTime = hrTime();
+    if (config.ignoreRequestHook) {
+      const shouldIgnoreReq = safeExecuteInTheMiddle(
+        () => config.ignoreRequestHook!(request),
+        e => e && this._diag.error('caught ignoreRequestHook error: ', e),
+        true
+      );
+      if (shouldIgnoreReq) {
+        return;
+      }
+    }
+
+    const startTime = performance.now();
     let requestUrl;
     try {
       requestUrl = new URL(request.path, request.origin);
@@ -276,39 +354,34 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
       );
     }
 
-    const schemePorts: Record<string, string> = { https: '443', http: '80' };
     const serverAddress = requestUrl.hostname;
-    const serverPort = requestUrl.port || schemePorts[urlScheme];
+    const serverPort = requestUrl.port
+      ? Number(requestUrl.port)
+      : SCHEME_PORTS[urlScheme];
 
     attributes[ATTR_SERVER_ADDRESS] = serverAddress;
-    if (serverPort && !isNaN(Number(serverPort))) {
-      attributes[ATTR_SERVER_PORT] = Number(serverPort);
+    if (typeof serverPort === 'number' && !Number.isNaN(serverPort)) {
+      attributes[ATTR_SERVER_PORT] = serverPort;
     }
 
     // Get user agent from headers
-    const headersMap = this.parseRequestHeaders(request);
-    const userAgentValues = headersMap.get('user-agent');
-
-    if (userAgentValues) {
-      // NOTE: having multiple user agents is not expected so
-      // we're going to take last one like `curl` does
-      // ref: https://curl.se/docs/manpage.html#-A
-      const userAgent = Array.isArray(userAgentValues)
-        ? userAgentValues[userAgentValues.length - 1]
-        : userAgentValues;
+    const userAgent = this.getUserAgentHeader(request);
+    if (userAgent) {
       attributes[ATTR_USER_AGENT_ORIGINAL] = userAgent;
     }
 
     // Get attributes from the hook if present
-    const hookAttributes = safeExecuteInTheMiddle(
-      () => config.startSpanHook?.(request),
-      e => e && this._diag.error('caught startSpanHook error: ', e),
-      true
-    );
-    if (hookAttributes) {
-      Object.entries(hookAttributes).forEach(([key, val]) => {
-        attributes[key] = val;
-      });
+    if (config.startSpanHook) {
+      const hookAttributes = safeExecuteInTheMiddle(
+        () => config.startSpanHook!(request),
+        e => e && this._diag.error('caught startSpanHook error: ', e),
+        true
+      );
+      if (hookAttributes) {
+        for (const key of Object.keys(hookAttributes)) {
+          attributes[key] = hookAttributes[key];
+        }
+      }
     }
 
     // Check if parent span is required via config and:
@@ -336,15 +409,17 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
     }
 
     // Execute the request hook if defined
-    safeExecuteInTheMiddle(
-      () => config.requestHook?.(span, request),
-      e => e && this._diag.error('caught requestHook error: ', e),
-      true
-    );
+    if (config.requestHook) {
+      safeExecuteInTheMiddle(
+        () => config.requestHook!(span, request),
+        e => e && this._diag.error('caught requestHook error: ', e),
+        true
+      );
+    }
 
     // Context propagation goes last so no hook can tamper
     // the propagation headers
-    const requestContext = trace.setSpan(context.active(), span);
+    const requestContext = trace.setSpan(activeCtx, span);
     const addedHeaders: Record<string, string> = {};
     propagation.inject(requestContext, addedHeaders);
 
@@ -432,11 +507,13 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
     const config = this.getConfig();
 
     // Execute the response hook if defined
-    safeExecuteInTheMiddle(
-      () => config.responseHook?.(span, { request, response }),
-      e => e && this._diag.error('caught responseHook error: ', e),
-      true
-    );
+    if (config.responseHook) {
+      safeExecuteInTheMiddle(
+        () => config.responseHook!(span, { request, response }),
+        e => e && this._diag.error('caught responseHook error: ', e),
+        true
+      );
+    }
 
     if (config.headersToSpanAttributes?.responseHeaders) {
       const headersToAttribs = new Set();
@@ -460,9 +537,7 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
     }
 
     span.setAttributes(spanAttributes);
-    span.setStatus({
-      code: isError ? SpanStatusCode.ERROR : SpanStatusCode.UNSET,
-    });
+    span.setStatus(isError ? SPAN_STATUS_ERROR : SPAN_STATUS_UNSET);
     record.attributes = Object.assign(attributes, spanAttributes);
   }
 
@@ -531,28 +606,19 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
     this.recordRequestDuration(attributes, startTime);
   }
 
-  private recordRequestDuration(attributes: Attributes, startTime: HrTime) {
+  private recordRequestDuration(attributes: Attributes, startTime: number) {
     // Time to record metrics
     const metricsAttributes: Attributes = {};
     // Get the attribs already in span attributes
-    const keysToCopy = [
-      ATTR_HTTP_RESPONSE_STATUS_CODE,
-      ATTR_HTTP_REQUEST_METHOD,
-      ATTR_SERVER_ADDRESS,
-      ATTR_SERVER_PORT,
-      ATTR_URL_SCHEME,
-      ATTR_ERROR_TYPE,
-      ATTR_NETWORK_PROTOCOL_VERSION,
-    ];
-    keysToCopy.forEach(key => {
+    for (let i = 0; i < METRICS_ATTRIBUTE_KEYS.length; i++) {
+      const key = METRICS_ATTRIBUTE_KEYS[i];
       if (key in attributes) {
         metricsAttributes[key] = attributes[key];
       }
-    });
+    }
 
     // Take the duration and record it
-    const durationSeconds =
-      hrTimeToMilliseconds(hrTimeDuration(startTime, hrTime())) / 1000;
+    const durationSeconds = (performance.now() - startTime) / 1000;
     this._httpClientDurationHistogram.record(
       durationSeconds,
       metricsAttributes
@@ -560,22 +626,13 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
   }
 
   private getRequestMethod(original: string): string {
-    const knownMethods = {
-      CONNECT: true,
-      OPTIONS: true,
-      HEAD: true,
-      GET: true,
-      POST: true,
-      PUT: true,
-      PATCH: true,
-      DELETE: true,
-      TRACE: true,
-      // QUERY from https://datatracker.ietf.org/doc/draft-ietf-httpbis-safe-method-w-body/
-      QUERY: true,
-    };
+    if (KNOWN_METHODS.has(original)) {
+      return original;
+    }
 
-    if (original.toUpperCase() in knownMethods) {
-      return original.toUpperCase();
+    const upper = original.toUpperCase();
+    if (KNOWN_METHODS.has(upper)) {
+      return upper;
     }
 
     return '_OTHER';
