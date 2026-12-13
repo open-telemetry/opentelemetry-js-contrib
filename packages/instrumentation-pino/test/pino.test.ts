@@ -217,6 +217,56 @@ describe('PinoInstrumentation', () => {
       });
     });
 
+    it('formats traceFlags for 0, 1, and fallback values with default and custom log keys', () => {
+      const traceId = 'd4cda95b652f4a1592b449d5929fda1b';
+      const spanId = '6e0c63257de34c92';
+      const customLogKeys = {
+        traceId: 'traceId',
+        spanId: 'spanId',
+        traceFlags: 'traceFlags',
+      };
+      const cases = [
+        { traceFlags: 0, expected: '00' },
+        { traceFlags: 1, expected: '01' },
+        { traceFlags: 2, expected: '02' },
+      ];
+
+      for (const { traceFlags, expected } of cases) {
+        const span = trace.wrapSpanContext({
+          traceId,
+          spanId,
+          traceFlags,
+        });
+
+        instrumentation.setConfig({});
+        context.with(trace.setSpan(context.active(), span), () => {
+          writeSpy.resetHistory();
+          logger.info('a message');
+
+          sinon.assert.calledOnce(writeSpy);
+          const record = JSON.parse(writeSpy.firstCall.args[0].toString());
+          assert.strictEqual(record['trace_id'], traceId);
+          assert.strictEqual(record['span_id'], spanId);
+          assert.strictEqual(record['trace_flags'], expected);
+        });
+
+        instrumentation.setConfig({ logKeys: customLogKeys });
+        context.with(trace.setSpan(context.active(), span), () => {
+          writeSpy.resetHistory();
+          logger.info('a message');
+
+          sinon.assert.calledOnce(writeSpy);
+          const record = JSON.parse(writeSpy.firstCall.args[0].toString());
+          assert.strictEqual(record['traceId'], traceId);
+          assert.strictEqual(record['spanId'], spanId);
+          assert.strictEqual(record['traceFlags'], expected);
+          assert.strictEqual(record['trace_id'], undefined);
+          assert.strictEqual(record['span_id'], undefined);
+          assert.strictEqual(record['trace_flags'], undefined);
+        });
+      }
+    });
+
     it('calls the logHook', () => {
       instrumentation.setConfig({
         logHook: (_span, record, level) => {
