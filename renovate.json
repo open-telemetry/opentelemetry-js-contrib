@@ -26,7 +26,7 @@
     },
     {
       "matchUpdateTypes": ["major"],
-      "matchCategories": ["ci"],
+      "matchCategories": ["ci", "docker"],
       "dependencyDashboardCategory": "Infra",
       "schedule": ["before 3am on Monday"]
     },
@@ -39,7 +39,6 @@
       "description": "Wait 3 years for automated major docker updates",
       "matchUpdateTypes": ["major"],
       "matchCategories": ["docker"],
-      "dependencyDashboardCategory": "Infra",
       "minimumReleaseAge": "1095 days",
     },
     {
