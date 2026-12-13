@@ -11,12 +11,12 @@
     {
       "matchUpdateTypes": ["major"],
       "matchCategories": ["js"],
-      "dependencyDashboardCategory": "{{categories}}",
+      "dependencyDashboardCategory": "JavaScript",
     },
     {
       "matchUpdateTypes": ["minor"],
       "matchCategories": ["js"],
-      "dependencyDashboardCategory": "{{categories}}",
+      "dependencyDashboardCategory": "JavaScript",
       "dependencyDashboardApproval": true
     },
     {
@@ -26,7 +26,7 @@
     },
     {
       "matchCategories": ["ci"],
-      "dependencyDashboardCategory": "{{categories}}",
+      "dependencyDashboardCategory": "Infra",
       "schedule": ["before 3am on Monday"]
     },
     {
