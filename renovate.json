@@ -9,8 +9,14 @@
       "matchPackageNames": ["!prettier"]
     },
     {
+      "matchUpdateTypes": ["major"],
+      "matchCategories": ["js"],
+      "dependencyDashboardCategory": "JavaScript",
+    },
+    {
       "matchUpdateTypes": ["minor"],
       "matchCategories": ["js"],
+      "dependencyDashboardCategory": "JavaScript",
       "dependencyDashboardApproval": true
     },
     {
@@ -21,6 +27,7 @@
     {
       "matchUpdateTypes": ["major"],
       "matchCategories": ["ci"],
+      "dependencyDashboardCategory": "Infra",
       "schedule": ["before 3am on Monday"]
     },
     {

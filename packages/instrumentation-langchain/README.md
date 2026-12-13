@@ -3,7 +3,8 @@
 [![NPM Published Version][npm-img]][npm-url]
 [![Apache License][license-image]][license-image]
 
-This module provides automatic instrumentation for composed workflows and tool execution in
+This module provides automatic instrumentation for local agent invocations in
+[`langchain`](https://www.npmjs.com/package/langchain), composed workflows and tool execution in
 [`@langchain/core`](https://www.npmjs.com/package/@langchain/core), and application-defined
 workflows in [`@langchain/langgraph`](https://www.npmjs.com/package/@langchain/langgraph).
 
@@ -17,6 +18,7 @@ npm install --save @opentelemetry/instrumentation-langchain
 
 ## Supported Versions
 
+- [`langchain`](https://www.npmjs.com/package/langchain) versions `>=1.0.0 <2` for `createAgent().invoke()`
 - [`@langchain/core`](https://www.npmjs.com/package/@langchain/core) versions `>=1.0.0 <2`
 - [`@langchain/langgraph`](https://www.npmjs.com/package/@langchain/langgraph) versions `>=1.0.0 <2`,
   with a Core version satisfying the graph SDK's peer dependencies.
@@ -30,8 +32,8 @@ const { LangChainInstrumentation } = require('@opentelemetry/instrumentation-lan
 const sdk = new NodeSDK({
   instrumentations: [
     new LangChainInstrumentation({
-      // Configuration options
-      captureMessageContent: 'none', // Use 'span_only' to capture prompt/completion content
+      // Optional: set captureContent to 'span_only' or 'no_content' to override
+      // OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT for this instrumentation.
     }),
   ],
 });
@@ -135,7 +137,7 @@ from the final ToolMessage on early 1.x releases. Available IDs and the first no
 `metadata.session_id`, `metadata.thread_id` or `metadata.conversation_id` are
 recorded without copying arbitrary metadata.
 
-`captureMessageContent: 'span_only'` also enables `gen_ai.tool.call.arguments`
+`captureContent: 'span_only'` also enables `gen_ai.tool.call.arguments`
 and `gen_ai.tool.call.result`. Argument strings are JSON-decoded when possible,
 preserving scalar and array types inside `{"input": value}`. Plain-text arguments
 retain their text. JSON-object result strings are decoded, while other result
@@ -183,6 +185,31 @@ skipped runs are ignored even if their run IDs or callback managers are reused.
 Runnable `.asTool()` adapters
 that emit only chain callbacks do not gain tool spans from this slice.
 
+### Local agent invocation
+
+`createAgent(...).invoke(state, config)` creates one `INTERNAL` `invoke_agent`
+span, named `invoke_agent {name}` when the agent has a name. Like the
+[donated LangChain tracer](https://github.com/open-telemetry/donation-openinference/blob/6cdd644d79fccf50aedcb614187f924ddfcafb7b/js/packages/openinference-instrumentation-langchain/src/tracer.ts),
+this observes SDK start, end, and error callbacks. Only callbacks for the
+agent's own graph run drive its span. Tool calls nest beneath it, and provider
+instrumentation remains responsible for model calls.
+
+When `createAgent` is given a description, the span records it as
+`gen_ai.agent.description` even when message capture is off. The system prompt
+is not used as a fallback.
+
+With `captureContent: 'span_only'`, the span records messages explicitly
+passed in `state.messages`. It records the final assistant message only when
+the same message was observed in a model completion callback for that run.
+Custom state fields, retained replies, and unverified output are omitted. No message
+content is captured by default. The shared `genai-util` local agent handler
+records the span and `gen_ai.invoke_agent.duration`. This requires the
+workspace build of `genai-util` containing `TelemetryHandler.startLocalAgent`,
+which is not in the published `0.5.0` release.
+
+Agent streaming, prebuilt `createReactAgent`, token aggregation, and failures
+before the graph start callback are not instrumented by this integration.
+
 ### LangGraph workflows
 
 Application-defined compiled graphs create `INTERNAL` `invoke_workflow` spans
@@ -217,9 +244,9 @@ diagnostic is emitted.
 
 Only application graph boundaries are reported, including nested subgraphs.
 Internal node/writer sequences and graphs created by `createAgent` or
-`createReactAgent` are not reported as workflows. Their actual agent operations
-remain outside this migration. Factory tracking identifies these objects rather
-than guessing from names.
+`createReactAgent` are not reported as workflows. Only the public `createAgent`
+invocation described above is reported as an agent. Factory tracking identifies
+these objects rather than guessing from names.
 
 Prebuilt `createReactAgent` model pipelines and inline agent-name adapters are
 also excluded. The private model node is tracked only while constructing its
@@ -260,21 +287,20 @@ telemetry, or native Web Stream reader/pipe interception is added.
 
 | Option                  | Type      | Default | Description                            |
 |-------------------------|-----------|---------|----------------------------------------|
-| `captureMessageContent` | `'span_only' \| 'none'` | `'none'` | Capture workflow messages and tool arguments/results on spans, or disable capture. |
+| `captureContent` | `'span_only' \| 'no_content'` | `'no_content'` | Override content capture for this instrumentation (`'span_only'` or `'no_content'`). Omit to inherit `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`. |
 
-`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only|none` overrides the
-constructor option. Environment values are trimmed and case-insensitive; unset,
-empty or whitespace-only values leave the constructor option in effect. The
-environment is read only at construction: later `setConfig` calls take precedence,
-and omitting `captureMessageContent` resets it to `'none'`.
+When `captureContent` is omitted (or cleared via `setConfig({})`),
+`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY|NO_CONTENT` is evaluated
+dynamically for new invocations via `@opentelemetry/genai-util` (trimmed and
+case-insensitive, defaulting to `'no_content'` when unset or blank). Explicitly
+setting `captureContent` in the constructor or `setConfig` overrides the
+environment variable for this instrumentation.
 
-The option accepts only the canonical strings `'span_only'` and `'none'`.
-Booleans and boolean-like strings (`true`/`false`), aliases, and other invalid
-values are not supported. Invalid configuration or non-empty environment
-overrides produce content-free warnings and disable capture, even when the
-previous or constructor setting enabled it. This replaces the earlier
-experimental boolean option. Content can contain sensitive data; enable capture
-deliberately.
+Only `'span_only'` and `'no_content'` are supported. Booleans, boolean-like
+strings (`true`/`false`), legacy aliases (`none`/`span`), and other invalid
+values produce content-free warnings and disable capture, even when the
+environment variable is set to `'SPAN_ONLY'`. Content can contain sensitive
+data; enable capture deliberately.
 
 Workflow spans use the standard OpenTelemetry tracer, span and context APIs
 directly, with the instrumentation-owned tracer (including `setTracerProvider`).
@@ -297,6 +323,10 @@ Internal-adapter tracking hooks remain installed while disabled so adapters
 created during that time can still be recognized after re-enabling. These hooks
 do not emit telemetry and wrap the current method without removing wrappers
 installed by other code.
+
+Agent config tracking also stays installed because LangChain can copy
+`mergeConfigs` when it loads. The hook uses the merged config's identity to
+recognize the agent's own graph call. It does not emit the config as telemetry.
 
 The existing workflow implementation remains unchanged. Its adoption of a
 shared workflow API is deferred until that API is ready.
@@ -384,9 +414,9 @@ Tool spans additionally use `gen_ai.tool.name`, `gen_ai.tool.description`,
 by `@opentelemetry/genai-util`. The late ToolMessage call-ID mapping also uses
 that package's shared `ATTR_GEN_AI_TOOL_CALL_ID` constant.
 
-### Tool and graph conformance
+### Tool, graph, and agent conformance
 
-The tool and graph scenarios use the upstream
+The tool, graph, and agent scenarios use the upstream
 [semantic-conventions-conformance runner](https://github.com/open-telemetry/semantic-conventions-conformance/tree/main/tools/gen-ai/runner),
 not a package-specific validation framework. Install that runner and its
 pinned Weaver executable, build this package, then run:
@@ -396,7 +426,7 @@ npm run test:conformance --workspace @opentelemetry/instrumentation-langchain
 ```
 
 The scenario registry is pinned in `test/conformance/conformance.yaml`.
-The scenarios execute real offline tools and graphs and export spans and metrics through
+The scenarios execute real offline tools, graphs, and agents and export spans and metrics through
 OTLP/gRPC to Weaver. They cover capture disabled, capture enabled and execution
 failure, graph streaming, and tool results whose JSON serialization is not an object. Reports are
 written under the package's ignored `coverage` directory.
@@ -428,4 +458,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-langchain
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-langchain.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-langchain.svg

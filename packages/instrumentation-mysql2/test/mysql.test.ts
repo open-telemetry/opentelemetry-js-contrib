@@ -29,12 +29,7 @@ instrumentation.enable();
 instrumentation.disable();
 
 import type { Connection, Pool, PoolCluster, RowDataPacket } from 'mysql2';
-import {
-  createConnection,
-  createPool,
-  createPoolCluster,
-  format,
-} from 'mysql2';
+import { createConnection, createPool, createPoolCluster } from 'mysql2';
 import type {
   Connection as ConnectionAsync,
   createConnection as createConnectionAsync,
@@ -219,10 +214,7 @@ describe('mysql2', () => {
           query.on('end', () => {
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans[0].name, 'SELECT');
-            assert.strictEqual(
-              spans[0].attributes[ATTR_DB_QUERY_TEXT],
-              query.sql
-            );
+            assert.strictEqual(spans[0].attributes[ATTR_DB_QUERY_TEXT], sql);
             done();
           });
         });
@@ -284,7 +276,7 @@ describe('mysql2', () => {
               assert.strictEqual(res[0].solution, 2);
               const spans = memoryExporter.getFinishedSpans();
               assert.strictEqual(spans.length, 1);
-              assertSpan(spans[0], sql, [1]);
+              assertSpan(spans[0], sql);
               done();
             }
           );
@@ -301,7 +293,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -317,7 +309,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 1);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -333,7 +325,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 1);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -347,7 +339,7 @@ describe('mysql2', () => {
             assert.ok(err);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, undefined, err!.message);
+            assertSpan(spans[0], sql, err!.message);
             done();
           });
         });
@@ -474,7 +466,7 @@ describe('mysql2', () => {
               assert.strictEqual(res[0].solution, 2);
               const spans = memoryExporter.getFinishedSpans();
               assert.strictEqual(spans.length, 1);
-              assertSpan(spans[0], sql, [1]);
+              assertSpan(spans[0], sql);
               done();
             }
           );
@@ -491,7 +483,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -507,7 +499,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -523,7 +515,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -537,7 +529,7 @@ describe('mysql2', () => {
             assert.ok(err);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, undefined, err!.message);
+            assertSpan(spans[0], sql, err!.message);
             done();
           });
         });
@@ -635,7 +627,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -651,7 +643,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -667,7 +659,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 1);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -683,7 +675,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 1);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -697,7 +689,7 @@ describe('mysql2', () => {
             assert.ok(err);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, undefined, err!.message);
+            assertSpan(spans[0], sql, err!.message);
             done();
           });
         });
@@ -869,7 +861,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -885,7 +877,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -901,7 +893,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, [1]);
+            assertSpan(spans[0], sql);
             done();
           });
         });
@@ -915,7 +907,7 @@ describe('mysql2', () => {
             assert.ok(err);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], sql, undefined, err!.message);
+            assertSpan(spans[0], sql, err!.message);
             done();
           });
         });
@@ -981,7 +973,7 @@ describe('mysql2', () => {
                 assert.strictEqual(res[0].solution, 2);
                 const spans = memoryExporter.getFinishedSpans();
                 assert.strictEqual(spans.length, 1);
-                assertSpan(spans[0], sql, [1]);
+                assertSpan(spans[0], sql);
                 done();
               }
             );
@@ -1004,7 +996,7 @@ describe('mysql2', () => {
                 assert.strictEqual(res[0].solution, 2);
                 const spans = memoryExporter.getFinishedSpans();
                 assert.strictEqual(spans.length, 1);
-                assertSpan(spans[0], sql, [1]);
+                assertSpan(spans[0], sql);
                 done();
               }
             );
@@ -1027,7 +1019,7 @@ describe('mysql2', () => {
                 assert.strictEqual(res[0].solution, 1);
                 const spans = memoryExporter.getFinishedSpans();
                 assert.strictEqual(spans.length, 1);
-                assertSpan(spans[0], sql, [1]);
+                assertSpan(spans[0], sql);
                 done();
               }
             );
@@ -1047,7 +1039,7 @@ describe('mysql2', () => {
               assert.strictEqual(res[0].solution, 1);
               const spans = memoryExporter.getFinishedSpans();
               assert.strictEqual(spans.length, 1);
-              assertSpan(spans[0], sql, [1]);
+              assertSpan(spans[0], sql);
               done();
             });
           });
@@ -1064,7 +1056,7 @@ describe('mysql2', () => {
               assert.ok(err);
               const spans = memoryExporter.getFinishedSpans();
               assert.strictEqual(spans.length, 1);
-              assertSpan(spans[0], sql, undefined, err!.message);
+              assertSpan(spans[0], sql, err!.message);
               done();
             });
           });
@@ -1387,12 +1379,11 @@ describe('mysql2', () => {
           });
         });
       });
-      it('should return query with values, if values are present and maskStatement is false', done => {
+      it('should not add values to the query, if values are present and maskStatement is false', done => {
         instrumentation.setConfig({
           maskStatement: false,
         });
         const query = 'SELECT ?+? as solution';
-        const queryWithValues = 'SELECT 1+1 as solution';
         const span = provider.getTracer('default').startSpan('test span');
         context.with(trace.setSpan(context.active(), span), () => {
           connection.query(query, [1, 1], (err, res: RowDataPacket[]) => {
@@ -1401,7 +1392,7 @@ describe('mysql2', () => {
             assert.strictEqual(res[0].solution, 2);
             const spans = memoryExporter.getFinishedSpans();
             assert.strictEqual(spans.length, 1);
-            assertSpan(spans[0], queryWithValues);
+            assertSpan(spans[0], query);
             done();
           });
         });
@@ -1514,7 +1505,7 @@ describe('mysql2', () => {
         });
         const spans = memoryExporter.getFinishedSpans();
         assert.strictEqual(spans.length, 1);
-        assertSpan(spans[0], sql, undefined, err!.message);
+        assertSpan(spans[0], sql, err!.message);
       });
     });
 
@@ -1545,25 +1536,20 @@ describe('mysql2', () => {
           assert.strictEqual(rows[0].solution, 2);
           const spans = memoryExporter.getFinishedSpans();
           assert.strictEqual(spans.length, 1);
-          assertSpan(spans[0], sql, [1]);
+          assertSpan(spans[0], sql);
         });
       });
     });
   });
 });
 
-function assertSpan(
-  span: ReadableSpan,
-  sql: string,
-  values?: any,
-  errorMessage?: string
-) {
+function assertSpan(span: ReadableSpan, sql: string, errorMessage?: string) {
   assert.strictEqual(
     span.attributes[ATTR_DB_SYSTEM_NAME],
     DB_SYSTEM_NAME_VALUE_MYSQL
   );
   assert.strictEqual(span.attributes[ATTR_DB_NAMESPACE], database);
-  assert.strictEqual(span.attributes[ATTR_DB_QUERY_TEXT], format(sql, values));
+  assert.strictEqual(span.attributes[ATTR_DB_QUERY_TEXT], sql);
   assert.strictEqual(span.attributes[ATTR_SERVER_ADDRESS], host);
   assert.strictEqual(span.attributes[ATTR_SERVER_PORT], port);
 
