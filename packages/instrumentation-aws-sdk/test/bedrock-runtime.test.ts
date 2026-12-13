@@ -984,6 +984,34 @@ describe('Bedrock', () => {
         expect(attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(5);
       });
     }
+
+    // With `stream: true`, Cohere Command deltas carry top-level text.
+    it('recordCohereAttributes accumulates top-level text deltas', () => {
+      const attributes: Record<string, unknown> = {};
+      const span: any = {
+        setAttribute: (key: string, value: unknown) => {
+          attributes[key] = value;
+        },
+      };
+      const streamedText = { length: 0 };
+
+      for (const chunk of [
+        { is_finished: false, text: 'Hello, ' },
+        { is_finished: false, text: 'how are ' },
+        { is_finished: false, text: 'you today?' },
+        // the end-of-stream marker is not generated text
+        { is_finished: true, finish_reason: 'COMPLETE', text: '<EOS_TOKEN>' },
+      ]) {
+        (BedrockRuntimeServiceExtension as any).recordCohereAttributes(
+          chunk,
+          span,
+          streamedText
+        );
+      }
+
+      // 'Hello, how are you today?' is 25 characters
+      expect(attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(5);
+    });
   });
 
   function getInvokeModelWithResponseStreamSpans(): ReadableSpan[] {

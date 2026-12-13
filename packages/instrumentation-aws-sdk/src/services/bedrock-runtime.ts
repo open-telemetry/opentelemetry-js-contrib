@@ -812,7 +812,10 @@ export class BedrockRuntimeServiceExtension implements ServiceExtension {
       parsedChunk,
       span,
       streamedText,
-      parsedChunk.generations?.[0]?.text
+      parsedChunk.generations?.[0]?.text ??
+        (parsedChunk.is_finished || parsedChunk.text === '<EOS_TOKEN>'
+          ? undefined
+          : parsedChunk.text)
     );
     if (parsedChunk.generations?.[0]?.finish_reason !== undefined) {
       span.setAttribute(ATTR_GEN_AI_RESPONSE_FINISH_REASONS, [
