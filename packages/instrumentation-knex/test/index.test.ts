@@ -145,11 +145,11 @@ describe('Knex instrumentation', () => {
         extractTableName({ _single: { table: () => {} } }),
         undefined
       );
-      const result = await client
-        .select('*')
-        .from(function (this: Knex.QueryBuilder) {
-          this.select('title').from('testTable1').as('p');
-        });
+      const result = await client.select('*').from(function (
+        this: Knex.QueryBuilder
+      ) {
+        this.select('title').from('testTable1').as('p');
+      });
 
       assert.deepEqual(result, [{ title: 'test1' }]);
       const [span] = memoryExporter.getFinishedSpans().slice(-1);
