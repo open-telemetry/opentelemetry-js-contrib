@@ -10,7 +10,9 @@ import {
   InstrumentationNodeModuleFile,
   isWrapped,
   safeExecuteInTheMiddle,
+  readDeclarativeConfig,
 } from '@opentelemetry/instrumentation';
+import type { ConfigProvider } from '@opentelemetry/api-config';
 import { addSqlCommenterComment } from '@opentelemetry/sql-common';
 import type * as mysqlTypes from 'mysql2';
 import { MySQL2InstrumentationConfig } from './types';
@@ -34,6 +36,26 @@ const supportedVersions = ['>=1.4.2 <4'];
 export class MySQL2Instrumentation extends InstrumentationBase<MySQL2InstrumentationConfig> {
   constructor(config: MySQL2InstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
+  }
+
+  /** Merges settings from declarative config into the current config. */
+  setConfigProvider(configProvider: ConfigProvider): void {
+    const config = readDeclarativeConfig({
+      configProvider,
+      instrumentationName: this.instrumentationName,
+      currentConfig: this.getConfig() as Record<string, unknown>,
+      diag: this._diag,
+      reader: (own): Partial<MySQL2InstrumentationConfig> => ({
+        maskStatement: own.getBoolean('mask_statement'),
+        addSqlCommenterCommentToQueries: own.getBoolean(
+          'add_sql_commenter_comment_to_queries'
+        ),
+      }),
+    });
+
+    if (Object.keys(config).length > 0) {
+      this.setConfig({ ...this.getConfig(), ...config });
+    }
   }
 
   protected init() {
