@@ -170,38 +170,54 @@ function safeDecodeURI(value: string): string {
   }
 }
 
-const SOCKET_SCHEME_RE = /^socket:/i;
+const SOCKET_SCHEME_RE = /^socket:\//i;
 const SCHEME_AUTHORITY_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+function parsePortString(value: string | null): number | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) {
+    return undefined;
+  }
+  const parsed = Number(trimmed);
+  return parsed >= 1 && parsed <= 65535 ? parsed : undefined;
+}
 
 function parsePoolConnectionString(
   connectionString?: string
 ): ParsedConnectionString | undefined {
-  if (typeof connectionString !== 'string' || !connectionString) {
+  if (typeof connectionString !== 'string') {
     return undefined;
   }
 
-  const isSocket = SOCKET_SCHEME_RE.test(connectionString);
-  if (!isSocket && !SCHEME_AUTHORITY_RE.test(connectionString)) {
+  const trimmed = connectionString.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  const isSocket = SOCKET_SCHEME_RE.test(trimmed);
+  if (!isSocket && !SCHEME_AUTHORITY_RE.test(trimmed)) {
     return undefined;
   }
 
   let url: URL;
   let hasDummyHost = false;
   try {
-    url = new URL(connectionString);
+    url = new URL(trimmed);
   } catch {
-    const emptyHostIdx = connectionString.indexOf('@/');
+    const emptyHostIdx = trimmed.indexOf('@/');
+    // Fail closed if '@' appears more than once (including in query/hash)
+    // to prevent unescaped credential fragments from being parsed as host/db.
     if (
       isSocket ||
       emptyHostIdx === -1 ||
-      connectionString.indexOf('@') !== emptyHostIdx ||
-      connectionString.lastIndexOf('@') !== emptyHostIdx
+      trimmed.indexOf('@') !== emptyHostIdx ||
+      trimmed.lastIndexOf('@') !== emptyHostIdx
     ) {
       return undefined;
     }
     try {
       url = new URL(
-        `${connectionString.slice(0, emptyHostIdx)}@___DUMMY___/${connectionString.slice(emptyHostIdx + 2)}`
+        `${trimmed.slice(0, emptyHostIdx)}@___DUMMY___/${trimmed.slice(emptyHostIdx + 2)}`
       );
       hasDummyHost = true;
     } catch {
@@ -209,8 +225,8 @@ function parsePoolConnectionString(
     }
   }
 
-  const rawPort = url.searchParams.get('port') || url.port;
-  const port = rawPort ? getPort(Number(rawPort)) : undefined;
+  const port =
+    parsePortString(url.searchParams.get('port')) ?? parsePortString(url.port);
 
   const queryUser = url.searchParams.get('user');
   const user =
@@ -218,9 +234,24 @@ function parsePoolConnectionString(
     (url.username ? safeDecodeURIComponent(url.username) : undefined);
 
   if (url.protocol === 'socket:') {
-    const host = url.pathname ? safeDecodeURI(url.pathname) : undefined;
+    if (
+      !url.pathname.startsWith('/') ||
+      url.hostname ||
+      url.pathname.includes('@')
+    ) {
+      return undefined;
+    }
+    const host = safeDecodeURI(url.pathname);
     const database = url.searchParams.get('db') || undefined;
     return { host, port, database, user };
+  }
+
+  const rawDatabase = url.pathname.slice(1);
+  // Reject malformed unescaped credentials (e.g., user:1234/secret@host or
+  // user:1234#secret@host) where new URL() succeeds by treating part of the
+  // password as the path or fragment.
+  if (rawDatabase.includes('@') || url.hash.includes('@')) {
+    return undefined;
   }
 
   const queryHost = url.searchParams.get('host');
@@ -230,7 +261,6 @@ function parsePoolConnectionString(
       ? safeDecodeURIComponent(url.hostname)
       : undefined);
 
-  const rawDatabase = url.pathname.slice(1);
   const database = rawDatabase ? safeDecodeURI(rawDatabase) : undefined;
 
   return { host, port, database, user };
