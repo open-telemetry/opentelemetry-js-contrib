@@ -147,24 +147,79 @@ export function getSemanticAttributesFromConnection(
   return attributes;
 }
 
+interface ParsedConnectionString {
+  host?: string;
+  port?: number;
+  database?: string;
+  user?: string;
+}
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+const EMPTY_HOST_AUTHORITY_RE = /@\/(?![^?#]*@)/;
+
+function parsePoolConnectionString(
+  connectionString?: string
+): ParsedConnectionString | undefined {
+  if (typeof connectionString !== 'string' || !connectionString) {
+    return undefined;
+  }
+
+  let url: URL;
+  let hasDummyHost = false;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    if (!EMPTY_HOST_AUTHORITY_RE.test(connectionString)) {
+      return undefined;
+    }
+    try {
+      url = new URL(
+        connectionString.replace(EMPTY_HOST_AUTHORITY_RE, '@___DUMMY___/')
+      );
+      hasDummyHost = true;
+    } catch {
+      return undefined;
+    }
+  }
+
+  const queryHost = url.searchParams.get('host');
+  const host =
+    queryHost ||
+    (!hasDummyHost && url.hostname
+      ? safeDecodeURIComponent(url.hostname)
+      : undefined);
+
+  const rawPort = url.searchParams.get('port') || url.port;
+  const port = rawPort ? getPort(Number(rawPort)) : undefined;
+
+  const rawDatabase = url.pathname.slice(1);
+  const database = rawDatabase
+    ? safeDecodeURIComponent(rawDatabase)
+    : undefined;
+
+  const user = url.username ? safeDecodeURIComponent(url.username) : undefined;
+
+  return { host, port, database, user };
+}
+
 export function getSemanticAttributesFromPoolConnection(
   params: PgPoolOptionsParams
 ) {
-  let url: URL | undefined;
-  try {
-    url = params.connectionString
-      ? new URL(params.connectionString)
-      : undefined;
-  } catch (e) {
-    url = undefined;
-  }
+  const parsed = parsePoolConnectionString(params.connectionString);
   const attributes: Attributes = {
     [AttributeNames.IDLE_TIMEOUT_MILLIS]: params.idleTimeoutMillis,
     [AttributeNames.MAX_CLIENT]: params.maxClient,
     [ATTR_DB_SYSTEM_NAME]: DB_SYSTEM_NAME_VALUE_POSTGRESQL,
-    [ATTR_DB_NAMESPACE]: url?.pathname.slice(1) ?? params.database,
-    [ATTR_SERVER_ADDRESS]: url?.hostname ?? params.host,
-    [ATTR_SERVER_PORT]: Number(url?.port) || getPort(params.port),
+    [ATTR_DB_NAMESPACE]: parsed?.database ?? params.database,
+    [ATTR_SERVER_ADDRESS]: parsed?.host ?? params.host,
+    [ATTR_SERVER_PORT]: parsed?.port ?? getPort(params.port),
   };
 
   return attributes;
@@ -173,20 +228,13 @@ export function getSemanticAttributesFromPoolConnection(
 export function getConnectionInfoFromPoolConnection(
   params: PgPoolOptionsParams
 ): PgConnectionHookInformation['connection'] {
-  let url: URL | undefined;
-  try {
-    url = params.connectionString
-      ? new URL(params.connectionString)
-      : undefined;
-  } catch (e) {
-    url = undefined;
-  }
+  const parsed = parsePoolConnectionString(params.connectionString);
 
   return {
-    database: url?.pathname.slice(1) ?? params.database,
-    host: url?.hostname ?? params.host,
-    port: Number(url?.port) || getPort(params.port),
-    user: (url && decodeURIComponent(url.username)) || params.user,
+    database: parsed?.database ?? params.database,
+    host: parsed?.host ?? params.host,
+    port: parsed?.port ?? getPort(params.port),
+    user: parsed?.user ?? params.user,
   };
 }
 
@@ -340,10 +388,15 @@ export function patchCallback(
 }
 
 export function getPoolName(pool: PgPoolOptionsParams): string {
+  const parsed = parsePoolConnectionString(pool?.connectionString);
+  const host = parsed?.host || pool?.host;
+  const port = parsed?.port ?? pool?.port;
+  const database = parsed?.database || pool?.database;
+
   let poolName = '';
-  poolName += (pool?.host ? `${pool.host}` : 'unknown_host') + ':';
-  poolName += (pool?.port ? `${pool.port}` : 'unknown_port') + '/';
-  poolName += pool?.database ? `${pool.database}` : 'unknown_database';
+  poolName += (host ? `${host}` : 'unknown_host') + ':';
+  poolName += (port ? `${port}` : 'unknown_port') + '/';
+  poolName += database ? `${database}` : 'unknown_database';
 
   return poolName.trim();
 }
