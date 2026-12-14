@@ -57,6 +57,7 @@ import {
   mergeTokenUsageDetails,
   inferMissingModalityCounts,
 } from '../utils';
+import { CONTENT_CAPTURE_MODE } from '../environment-variables';
 import type { TelemetryHandler } from '../handler';
 import { BaseInvocation } from './base';
 
@@ -376,7 +377,7 @@ export class InferenceInvocation extends BaseInvocation {
       this.setUsageAttributes(this._usage);
     }
 
-    if (this._contentCaptureMode !== 'span_only') {
+    if (this._contentCaptureMode !== CONTENT_CAPTURE_MODE.SPAN_ONLY) {
       return;
     }
 

@@ -18,6 +18,7 @@ import {
   type TracerProvider,
 } from '@opentelemetry/api';
 import {
+  CONTENT_CAPTURE_MODE,
   getContentCaptureMode,
   parseContentCaptureMode,
 } from './environment-variables';
@@ -240,7 +241,7 @@ export class TelemetryHandler {
    * Return whether message content (prompts, completions, tool calls) should be captured.
    */
   public shouldCaptureContent(): boolean {
-    return this._contentCaptureMode !== 'none';
+    return this._contentCaptureMode !== CONTENT_CAPTURE_MODE.NONE;
   }
 
   /**

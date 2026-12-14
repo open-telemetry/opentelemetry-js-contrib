@@ -540,6 +540,10 @@ export interface EmbeddingInvocationOptions extends CommonInvocationOptions {
 
 /**
  * Options for starting a tool execution invocation.
+ *
+ * The handler writes `transferMode` and `transferTargetName` when the span ends
+ * so `setTransfer()` can override the mode and replace or clear the target.
+ * Samplers cannot see these attributes at span creation.
  */
 export interface ToolInvocationOptions extends CommonInvocationOptions {
   /**
