@@ -6,6 +6,8 @@
 import { context, trace } from '@opentelemetry/api';
 import { getTestSpans } from '@opentelemetry/contrib-test-utils';
 import { GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT } from '@opentelemetry/genai-util';
+// BeeAI's built-in LangChain adapters (`LangChainChatModel`, `LangChainTool`)
+// require `@langchain/core` (`toBeeAIMessages()` checks `instanceof AIMessage`).
 import { AIMessage } from '@langchain/core/messages';
 import { expect } from 'expect';
 import * as sinon from 'sinon';
@@ -29,6 +31,14 @@ import {
 describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
   const { getMetricReader } = setupBeeAITestSuite();
 
+  // `beeai-framework` ships first-party LangChain adapters (`LangChainChatModel`,
+  // `LangChainEmbeddingModel`, `LangChainTool`) that extend BeeAI's base classes
+  // and delegate directly to `@langchain/core`. Because this instrumentation
+  // patches those base prototypes, it explicitly skips emitting spans/metrics for
+  // LangChain adapters so `@opentelemetry/instrumentation-langchain` (or provider
+  // SDK instrumentations) owns them without duplicate spans or non-standard
+  // `gen_ai.provider.name: "langchain"` telemetry, while still propagating parent
+  // context and attributing call counts to any enclosing BeeAI agent.
   describe('LangChain adapter boundary ownership', () => {
     it('skips duplicate BeeAI spans and metrics on LangChainTool, LangChainChatModel, and LangChainEmbeddingModel while propagating parent context', async () => {
       const tracer = trace.getTracer('test-app');
