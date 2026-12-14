@@ -313,7 +313,7 @@ describe('Router instrumentation', () => {
   });
 
   describe('Control-flow values passed to next', () => {
-    const startServer = async (router: Router) => {
+    const startServer = async (router: InstanceType<typeof Router>) => {
       const srv = http.createServer((req, res) => {
         router(req, res, () => {
           if (!res.headersSent) {
