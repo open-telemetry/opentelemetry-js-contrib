@@ -155,11 +155,16 @@ export class IORedisInstrumentation extends InstrumentationBase<IORedisInstrumen
 
       const { host, port } = this.options;
 
-      let dbQueryText: string | undefined = dbStatementSerializer(
-        cmd.name,
-        cmd.args
-      );
-      if (config.serializeKeys) {
+      let dbQueryText: string | undefined;
+      try {
+        dbQueryText = dbStatementSerializer(cmd.name, cmd.args);
+      } catch (error) {
+        diag.error(
+          'ioredis instrumentation: dbStatementSerializer failed',
+          error
+        );
+      }
+      if (config.serializeKeys && dbQueryText != null) {
         try {
           dbQueryText = (
             config.maskStatementHook || defaultDbStatementMaskingHook

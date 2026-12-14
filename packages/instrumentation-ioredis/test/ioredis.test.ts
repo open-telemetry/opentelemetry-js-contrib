@@ -122,14 +122,16 @@ describe('ioredis', () => {
       };
       const readyHandler = () => {
         const endedSpans = memoryExporter.getFinishedSpans();
+        // Snapshot handshake count for version-independent span assertions.
+        const handshakeSpanCount = endedSpans.length;
         try {
           assert.strictEqual(trace.getSpan(context.active()), span);
-          // ioredis v6 defaults to RESP3 and sends a HELLO command during the
-          // handshake, producing an extra span between 'connect' and 'info'.
-          // v5: [connect, info]  v6: [connect, hello, info]
+          // Handshake commands vary across ioredis versions (e.g. v5 sends
+          // [connect, info], v6.0 adds hello, v6.1+ adds client for
+          // MAINT_NOTIFICATIONS).
           assert.ok(
-            endedSpans.length === 2 || endedSpans.length === 3,
-            `expected 2 or 3 handshake spans, got ${endedSpans.length}`
+            handshakeSpanCount >= 2,
+            `expected at least 2 handshake spans, got ${handshakeSpanCount}`
           );
           assert.strictEqual(endedSpans[0].name, 'connect');
           assert.ok(
@@ -146,29 +148,36 @@ describe('ioredis', () => {
             unsetStatus
           );
           span.end();
-          // ioredis v6 defaults to RESP3 and sends a HELLO command during the
-          // handshake, producing an extra span.
           const endedSpansAfterEnd = memoryExporter.getFinishedSpans();
-          assert.ok(
-            endedSpans.length === 3 || endedSpansAfterEnd.length === 4,
-            `expected 3 or 4 handshake spans, got ${endedSpansAfterEnd.length}`
-          );
+          assert.strictEqual(endedSpansAfterEnd.length, handshakeSpanCount + 1);
 
           assert.strictEqual(
             endedSpansAfterEnd[endedSpansAfterEnd.length - 1].name,
             'test span'
           );
-        } finally {
-          client.quit(() => {
-            assert.ok(
-              endedSpans.length === 4 || endedSpans.length === 5,
-              `expected 4 or 5 handshake spans, got ${endedSpans.length}`
+        } catch (err) {
+          // Close the client and report the error once to avoid double done().
+          client.quit(() => done(err));
+          return;
+        }
+        // Only assert post-quit spans if handshake assertions passed.
+        client.quit(() => {
+          try {
+            const endedSpansAfterQuit = memoryExporter.getFinishedSpans();
+            assert.strictEqual(
+              endedSpansAfterQuit.length,
+              handshakeSpanCount + 2
             );
 
-            assert.strictEqual(endedSpans[endedSpans.length - 1].name, 'quit');
+            assert.strictEqual(
+              endedSpansAfterQuit[endedSpansAfterQuit.length - 1].name,
+              'quit'
+            );
             done();
-          });
-        }
+          } catch (err) {
+            done(err);
+          }
+        });
       };
       const errorHandler = (err: Error) => {
         assert.ifError(err);
@@ -869,6 +878,67 @@ describe('ioredis', () => {
           dbStatementSerializer,
         };
         instrumentation.setConfig(config);
+      });
+
+      for (const useCallback of [false, true]) {
+        it(`should preserve query results when the serializer throws (${useCallback ? 'callback' : 'promise'})`, async () => {
+          const serializer = sinon
+            .stub()
+            .throws(new Error('serializer failed'));
+          instrumentation.setConfig({
+            dbStatementSerializer: serializer,
+            requireParentSpan: false,
+          });
+
+          try {
+            const result = useCallback
+              ? await new Promise((resolve, reject) => {
+                  client.get(testKeyName, (err, value) => {
+                    if (err) reject(err);
+                    else resolve(value);
+                  });
+                })
+              : await client.get(testKeyName);
+
+            assert.strictEqual(result, 'data');
+            sinon.assert.calledOnceWithExactly(serializer, 'get', [
+              testKeyName,
+            ]);
+            const spans = memoryExporter.getFinishedSpans();
+            assert.strictEqual(spans.length, 1);
+            assert.strictEqual(spans[0].name, 'get');
+            assert.strictEqual(
+              spans[0].attributes[ATTR_DB_QUERY_TEXT],
+              undefined
+            );
+            assert.strictEqual(spans[0].status.code, SpanStatusCode.UNSET);
+          } finally {
+            instrumentation.setConfig({ dbStatementSerializer });
+          }
+        });
+      }
+
+      it('should preserve Redis errors when the serializer throws', async () => {
+        instrumentation.setConfig({
+          dbStatementSerializer: () => {
+            throw new Error('serializer failed');
+          },
+          requireParentSpan: false,
+        });
+
+        try {
+          await assert.rejects(client.lpop(testKeyName), /WRONGTYPE/);
+          const spans = memoryExporter.getFinishedSpans();
+          assert.strictEqual(spans.length, 1);
+          assert.strictEqual(
+            spans[0].attributes[ATTR_DB_QUERY_TEXT],
+            undefined
+          );
+          assert.strictEqual(spans[0].status.code, SpanStatusCode.ERROR);
+          assert.match(spans[0].status.message!, /WRONGTYPE/);
+        } finally {
+          instrumentation.setConfig({ dbStatementSerializer });
+        }
       });
 
       IOREDIS_CALLBACK_OPERATIONS.forEach(command => {
