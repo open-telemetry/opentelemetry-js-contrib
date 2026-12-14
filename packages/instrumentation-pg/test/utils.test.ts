@@ -367,12 +367,35 @@ describe('utils.ts', () => {
       );
     });
 
-    it('decodes percent-encoded database names in connectionString', () => {
+    it('handles socket: URIs with pathname host and db query parameter', () => {
+      assert.strictEqual(
+        utils.getPoolName({
+          connectionString: 'socket:/var/run/postgresql?db=orders',
+        } as PgPoolOptionsParams),
+        '/var/run/postgresql:unknown_port/orders'
+      );
+
+      assert.strictEqual(
+        utils.getPoolName({
+          connectionString: 'socket:/var/run/postgresql?db=users&port=5432',
+        } as PgPoolOptionsParams),
+        '/var/run/postgresql:5432/users'
+      );
+    });
+
+    it('decodes percent-encoded database names with decodeURI matching pg-connection-string', () => {
       assert.strictEqual(
         utils.getPoolName({
           connectionString: 'postgresql://db.example.com:5432/my%20db',
         } as PgPoolOptionsParams),
         'db.example.com:5432/my db'
+      );
+
+      assert.strictEqual(
+        utils.getPoolName({
+          connectionString: 'postgresql://db.example.com:5432/my%2Fdb',
+        } as PgPoolOptionsParams),
+        'db.example.com:5432/my%2Fdb'
       );
     });
 
@@ -416,10 +439,13 @@ describe('utils.ts', () => {
       );
     });
 
-    it('does not leak credentials when malformed connectionString contains @/ in password', () => {
+    it('does not leak credentials on malformed connectionString URIs', () => {
       for (const badConnStr of [
         'postgresql://user:p@/ss@localhost:5432/mydb',
         'postgresql://user:p@/a/b@localhost:5432/mydb',
+        'postgresql://user:prefix@/SECRET_MARKER?tail@localhost:5432/mydb',
+        'postgresql://user:prefix@/SECRET_MARKER#tail@localhost:5432/mydb',
+        'postgresql:/user:SECRET_MARKER@db.example.com:5432/mydb',
       ]) {
         const result = utils.getPoolName({
           connectionString: badConnStr,
@@ -428,6 +454,7 @@ describe('utils.ts', () => {
           result,
           'unknown_host:unknown_port/unknown_database'
         );
+        assert.ok(!result.includes('SECRET_MARKER'));
         assert.ok(!result.includes('p@'));
         assert.ok(!result.includes('ss'));
       }

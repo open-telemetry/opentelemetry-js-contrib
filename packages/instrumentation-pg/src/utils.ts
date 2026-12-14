@@ -162,7 +162,16 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
-const EMPTY_HOST_AUTHORITY_RE = /@\/(?![^?#]*@)/;
+function safeDecodeURI(value: string): string {
+  try {
+    return decodeURI(value);
+  } catch {
+    return value;
+  }
+}
+
+const SOCKET_SCHEME_RE = /^socket:/i;
+const SCHEME_AUTHORITY_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 
 function parsePoolConnectionString(
   connectionString?: string
@@ -171,22 +180,47 @@ function parsePoolConnectionString(
     return undefined;
   }
 
+  const isSocket = SOCKET_SCHEME_RE.test(connectionString);
+  if (!isSocket && !SCHEME_AUTHORITY_RE.test(connectionString)) {
+    return undefined;
+  }
+
   let url: URL;
   let hasDummyHost = false;
   try {
     url = new URL(connectionString);
   } catch {
-    if (!EMPTY_HOST_AUTHORITY_RE.test(connectionString)) {
+    const emptyHostIdx = connectionString.indexOf('@/');
+    if (
+      isSocket ||
+      emptyHostIdx === -1 ||
+      connectionString.indexOf('@') !== emptyHostIdx ||
+      connectionString.lastIndexOf('@') !== emptyHostIdx
+    ) {
       return undefined;
     }
     try {
       url = new URL(
-        connectionString.replace(EMPTY_HOST_AUTHORITY_RE, '@___DUMMY___/')
+        `${connectionString.slice(0, emptyHostIdx)}@___DUMMY___/${connectionString.slice(emptyHostIdx + 2)}`
       );
       hasDummyHost = true;
     } catch {
       return undefined;
     }
+  }
+
+  const rawPort = url.searchParams.get('port') || url.port;
+  const port = rawPort ? getPort(Number(rawPort)) : undefined;
+
+  const queryUser = url.searchParams.get('user');
+  const user =
+    queryUser ||
+    (url.username ? safeDecodeURIComponent(url.username) : undefined);
+
+  if (url.protocol === 'socket:') {
+    const host = url.pathname ? safeDecodeURI(url.pathname) : undefined;
+    const database = url.searchParams.get('db') || undefined;
+    return { host, port, database, user };
   }
 
   const queryHost = url.searchParams.get('host');
@@ -196,15 +230,8 @@ function parsePoolConnectionString(
       ? safeDecodeURIComponent(url.hostname)
       : undefined);
 
-  const rawPort = url.searchParams.get('port') || url.port;
-  const port = rawPort ? getPort(Number(rawPort)) : undefined;
-
   const rawDatabase = url.pathname.slice(1);
-  const database = rawDatabase
-    ? safeDecodeURIComponent(rawDatabase)
-    : undefined;
-
-  const user = url.username ? safeDecodeURIComponent(url.username) : undefined;
+  const database = rawDatabase ? safeDecodeURI(rawDatabase) : undefined;
 
   return { host, port, database, user };
 }
