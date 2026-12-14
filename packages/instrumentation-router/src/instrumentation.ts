@@ -224,9 +224,11 @@ export class RouterInstrumentation extends InstrumentationBase {
       }
 
       const activeContext = api.context.active();
+      // With no parent span, drop the layer span (now ended) from the context so the
+      // next layer starts as a sibling instead of a child of an ended span
       const nextContext = parentSpan
         ? api.trace.setSpan(activeContext, parentSpan)
-        : activeContext;
+        : api.trace.deleteSpan(activeContext);
 
       return api.context.with(nextContext, next, undefined, err);
     };

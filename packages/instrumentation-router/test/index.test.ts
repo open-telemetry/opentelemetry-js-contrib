@@ -193,6 +193,19 @@ describe('Router instrumentation', () => {
         spans.announceRude,
       ]);
     });
+    
+    it('should not nest sibling spans when there is no parent span', async () => {
+      assert.strictEqual(await request('/hello/nobody'), 'How rude!');
+      const finished = memoryExporter.getFinishedSpans();
+      assert.strictEqual(finished.length, 3);
+      finished.forEach((span, idx) => {
+        assert.strictEqual(
+          span.parentSpanContext?.spanId,
+          undefined,
+          `span[${idx}] should be a root span`
+        );
+      });
+    });
 
     it('should gather full route for nested routers', async () => {
       assert.strictEqual(await request('/deep/hello/world'), 'Hello, world!');
