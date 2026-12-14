@@ -63,6 +63,41 @@ PostgreSQL instrumentation has few options available to choose from. You can set
 | `addSqlCommenterCommentToQueries` | `boolean` | If true, adds [sqlcommenter](https://github.com/open-telemetry/opentelemetry-sqlcommenter) specification compliant comment to queries with tracing context (default false). _NOTE: A comment will not be added to queries that already contain `--` or `/* ... */` in them, even if these are not actually part of comments_ |
 | `ignoreConnectSpans` | `boolean` | If true, `pg.connect` and `pg-pool.connect` spans will not be created. Query spans and pool metrics are still recorded (default false) |
 
+## Declarative Configuration
+
+**Note: declarative configuration is under development and may change.**
+
+This instrumentation reads the `instrumentation/development` section of a
+[declarative configuration](https://opentelemetry.io/docs/specs/otel/configuration/) file.
+Properties set in the file take precedence over the same option passed in code.
+Options not listed here, including every function-valued option, are in-code only.
+
+Its properties live under `instrumentation/development.js.@opentelemetry/instrumentation-pg`:
+
+| Config property | Type | Instrumentation option |
+| --------------- | ---- | ---------------------- |
+| `enhanced_database_reporting` | boolean | `enhancedDatabaseReporting` |
+| `require_parent_span` | boolean | `requireParentSpan` |
+| `add_sql_commenter_comment_to_queries` | boolean | `addSqlCommenterCommentToQueries` |
+| `ignore_connect_spans` | boolean | `ignoreConnectSpans` |
+| `enable_trace_context_propagation` | boolean | `enableTraceContextPropagation` |
+
+For example:
+
+```yaml
+file_format: "1.1"
+
+instrumentation/development:
+  js:
+    "@opentelemetry/instrumentation-pg":
+      require_parent_span: true
+      ignore_connect_spans: true
+```
+
+A property with a value of the wrong type is ignored with a warning, leaving the
+in-code value in place. A property this instrumentation does not support is also
+reported with a warning.
+
 ## Semantic Conventions
 
 The `@opentelemetry/instrumentation-pg` versions 0.72.0 and later emit the stable v1.34.0+ semantic conventions.
