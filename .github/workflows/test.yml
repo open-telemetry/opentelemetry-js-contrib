@@ -25,7 +25,7 @@ jobs:
       # Use the same Node.js version used for `release-please` workflow.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
       - name: Install
         run: npm ci --ignore-scripts
         timeout-minutes: 10
@@ -72,7 +72,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: |
             package-lock.json
-          node-version: 24
+          node-version-file: .nvmrc
       - name: Install
         run: npm ci --ignore-scripts
         timeout-minutes: 10
@@ -113,7 +113,7 @@ jobs:
       # a compatible Node.js version even to restore the cached results
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
       - name: Install
         run: npm ci --ignore-scripts
         timeout-minutes: 10
@@ -186,7 +186,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: |
             package-lock.json
-          node-version: 24
+          node-version-file: .nvmrc
       - run: npm ci --ignore-scripts
         timeout-minutes: 10
       - name: Download Build Artifacts
@@ -257,7 +257,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
       - name: Install
         run: npm ci --ignore-scripts
         timeout-minutes: 10
