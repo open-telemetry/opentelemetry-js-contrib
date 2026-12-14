@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { promisify } from 'util';
 import {
   Context,
   Span,
@@ -49,7 +50,20 @@ import {
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
 
-const supportedVersions = ['>=2.0.0 <3'];
+const supportedVersions = ['>=2.1.1 <3'];
+
+/**
+ * `ibmmq` builds its `*Promise` exports with `util.promisify` when the module
+ * loads, so they keep the unwrapped callback verbs. Each pair is the promise
+ * export and the callback verb it is rebuilt from.
+ */
+const PROMISE_EXPORTS = [
+  ['ConnPromise', 'Conn'],
+  ['ConnxPromise', 'Connx'],
+  ['OpenPromise', 'Open'],
+  ['PutPromise', 'Put'],
+  ['Put1Promise', 'Put1'],
+] as const;
 
 export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentationConfig> {
   constructor(config: IbmMqInstrumentationConfig = {}) {
@@ -162,6 +176,18 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
       this._wrap(anyExports, 'Ctl', this.getCtlPatch.bind(this));
     }
 
+    // Rebuild the promise exports on top of the wrapped verbs above.
+    for (const [promiseName, verbName] of PROMISE_EXPORTS) {
+      if (
+        typeof anyExports[promiseName] === 'function' &&
+        !isWrapped(anyExports[promiseName])
+      ) {
+        this._wrap(anyExports, promiseName, () =>
+          promisify(anyExports[verbName])
+        );
+      }
+    }
+
     return module;
   }
 
@@ -183,6 +209,7 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
       'Put1Sync',
       'Get',
       'Ctl',
+      ...PROMISE_EXPORTS.map(([promiseName]) => promiseName),
     ] as const) {
       if (isWrapped(anyExports[name])) {
         this._unwrap(anyExports, name);
@@ -587,17 +614,31 @@ export class IbmMqInstrumentation extends InstrumentationBase<IbmMqInstrumentati
 
     if (typeof maybeCb === 'function') {
       const originalCb = maybeCb as MqCallback<unknown>;
+      let settled = false;
       const boundCb = context.bind(
         callerContext,
         (err: unknown, ...rest: unknown[]) => {
-          onSettled?.();
-          self.endSpan(span, hConn, err);
+          if (!settled) {
+            settled = true;
+            onSettled?.();
+            self.endSpan(span, hConn, err);
+          }
           return (originalCb as (...a: unknown[]) => unknown)(err, ...rest);
         }
       );
       const newArgs = args.slice(0, lastIndex);
       newArgs.push(boundCb);
-      return original.apply(thisArg, newArgs);
+      try {
+        return original.apply(thisArg, newArgs);
+      } catch (err) {
+        // `ibmmq` can throw before it calls back, e.g. on argument validation.
+        if (!settled) {
+          settled = true;
+          onSettled?.();
+          self.endSpan(span, hConn, err);
+        }
+        throw err;
+      }
     }
 
     try {

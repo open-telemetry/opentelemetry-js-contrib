@@ -58,7 +58,8 @@ export interface MQCNOLike {
  */
 export interface MQGMOLike {
   MsgHandle?: bigint;
-  Options: number;
+  /** A number, or an array of flags that `ibmmq` ORs together. */
+  Options: number | number[];
 }
 
 /**
@@ -114,6 +115,8 @@ export function isMQErrorLike(err: unknown): err is MQErrorLike {
 export interface ConnectionMeta {
   qmid?: string;
   inquiring?: boolean;
+  /** The inquiry has finished, successfully or not; it is not retried. */
+  inquired?: boolean;
 }
 
 /**

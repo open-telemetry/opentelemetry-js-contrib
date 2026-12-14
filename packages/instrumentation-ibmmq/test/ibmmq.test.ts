@@ -4,6 +4,7 @@
  */
 
 import * as assert from 'assert';
+import { promisify } from 'util';
 import {
   Context,
   SpanKind,
@@ -111,6 +112,9 @@ function createFakeMq() {
   let nextId = 0;
   let nextPutError: MQErrorLike | null = null;
   let nextGetError: MQErrorLike | null = null;
+  let nextPutThrow: Error | null = null;
+  let inqError: MQErrorLike | null = null;
+  let inqCalls = 0;
   let capturedGetCb: ((...args: unknown[]) => void) | null = null;
   let qmidFromInq = FAKE_QMID_PADDED;
 
@@ -148,7 +152,7 @@ function createFakeMq() {
     _inCB: false,
   });
 
-  return {
+  const fake = {
     MQC: {
       MQOO_INQUIRE: 0x2000,
       MQOT_Q_MGR: 6,
@@ -200,6 +204,18 @@ function createFakeMq() {
     // the reconnect-invalidation path without a real broken connection.
     __setNextPutError(err: MQErrorLike | null) {
       nextPutError = err;
+    },
+    // Test-only seam: makes the *next* Put throw before it calls back, as
+    // `ibmmq` does on argument validation.
+    __setNextPutThrow(err: Error | null) {
+      nextPutThrow = err;
+    },
+    // Test-only seams: make every queue manager inquiry fail, and count them.
+    __setInqError(err: MQErrorLike | null) {
+      inqError = err;
+    },
+    __inqCalls() {
+      return inqCalls;
     },
     // Test-only seam: the raw value the queue manager inquiry returns.
     __setQmidFromInq(value: string) {
@@ -344,8 +360,16 @@ function createFakeMq() {
     Inq(
       _hObj: unknown,
       selectors: InstanceType<typeof MQAttr>[],
-      cb: (err: null, selectors: InstanceType<typeof MQAttr>[]) => void
+      cb: (
+        err: MQErrorLike | null,
+        selectors: InstanceType<typeof MQAttr>[]
+      ) => void
     ) {
+      inqCalls++;
+      if (inqError) {
+        cb(inqError, selectors);
+        return;
+      }
       cb(
         null,
         selectors.map(sel =>
@@ -361,6 +385,11 @@ function createFakeMq() {
       _buf: unknown,
       cb: (err: MQErrorLike | null) => void
     ) {
+      if (nextPutThrow) {
+        const thrown = nextPutThrow;
+        nextPutThrow = null;
+        throw thrown;
+      }
       const err = nextPutError;
       nextPutError = null;
       cb(err);
@@ -454,6 +483,14 @@ function createFakeMq() {
       cb?.();
     },
   };
+  // As in lib/mqi.js: built once, when the module loads, from the verbs above.
+  return Object.assign(fake, {
+    ConnPromise: promisify(fake.Conn),
+    ConnxPromise: promisify(fake.Connx),
+    OpenPromise: promisify(fake.Open),
+    PutPromise: promisify(fake.Put),
+    Put1Promise: promisify(fake.Put1),
+  });
 }
 
 describe('ibmmq instrumentation', () => {
@@ -1046,7 +1083,7 @@ describe('ibmmq instrumentation', () => {
   });
 
   describe('ibm.mq.browse', () => {
-    const getSyncAttributes = (options: number) => {
+    const getSyncAttributes = (options: number | number[]) => {
       const hConn = mq.ConnSync('TESTQM');
       const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
       mq.GetSync(hObj, {}, { Options: options }, Buffer.alloc(0));
@@ -1067,6 +1104,19 @@ describe('ibmmq instrumentation', () => {
       }
     });
 
+    it('is true when the options are an array of flags, which ibmmq ORs together', () => {
+      assert.strictEqual(
+        getSyncAttributes([mq.MQC.MQGMO_WAIT, mq.MQC.MQGMO_BROWSE_FIRST])[
+          ATTR_IBM_MQ_BROWSE
+        ],
+        true
+      );
+      assert.strictEqual(
+        getSyncAttributes([mq.MQC.MQGMO_WAIT])[ATTR_IBM_MQ_BROWSE],
+        undefined
+      );
+    });
+
     it('is not set on a destructive receive, even one using MQGMO_MSG_UNDER_CURSOR', () => {
       assert.strictEqual(
         getSyncAttributes(mq.MQC.MQGMO_WAIT | mq.MQC.MQGMO_MSG_UNDER_CURSOR)[
@@ -1084,6 +1134,122 @@ describe('ibmmq instrumentation', () => {
         getTestSpans()[0].attributes[ATTR_IBM_MQ_BROWSE],
         undefined
       );
+    });
+  });
+
+  describe('promise exports', () => {
+    // `ibmmq` builds these with util.promisify when it loads, so they keep the
+    // unwrapped verbs unless the instrumentation rebuilds them.
+    it('creates a send span for PutPromise, with the queue name resolved by OpenPromise', async () => {
+      const hConn = await mq.ConnPromise('TESTQM');
+      const od = new mq.MQOD();
+      od.ObjectName = 'TEST.ALIAS.Q';
+      const hObj = await mq.OpenPromise(hConn, od, 0);
+
+      await mq.PutPromise(hObj, {}, {}, Buffer.from('hi'));
+
+      const [span] = getTestSpans();
+      assert.strictEqual(span.name, 'send DEV.QUEUE.1');
+      assert.strictEqual(span.kind, SpanKind.PRODUCER);
+    });
+
+    it('ends the PutPromise span with the error when the put fails', async () => {
+      const hConn = await mq.ConnPromise('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+      mq.__setNextPutError(mqError('MQRC_Q_FULL', 2053, 'PUT'));
+
+      await assert.rejects(mq.PutPromise(hObj, {}, {}, Buffer.from('x')));
+
+      const [span] = getTestSpans();
+      assert.strictEqual(span.attributes[ATTR_ERROR_TYPE], 'MQRC_Q_FULL');
+      assert.strictEqual(span.status.code, SpanStatusCode.ERROR);
+    });
+
+    it('creates a send span for Put1Promise', async () => {
+      const hConn = await mq.ConnxPromise('TESTQM', {});
+      const od = new mq.MQOD();
+      od.ObjectName = 'TEST.QUEUE';
+
+      await mq.Put1Promise(hConn, od, {}, {}, Buffer.from('hi'));
+
+      const [span] = getTestSpans();
+      assert.strictEqual(span.name, 'send TEST.QUEUE');
+    });
+
+    it('stops creating spans for them after unpatch', async () => {
+      const hConn = await mq.ConnPromise('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+      (instrumentation as any).unpatch(mq);
+
+      await mq.PutPromise(hObj, {}, {}, Buffer.from('hi'));
+
+      assert.strictEqual(getTestSpans().length, 0);
+    });
+  });
+
+  describe('a verb that throws before it calls back', () => {
+    it('ends the span with the error and rethrows', () => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+      const thrown = new TypeError('Parameter must be of type MQMD');
+      mq.__setNextPutThrow(thrown);
+
+      assert.throws(
+        () => mq.Put(hObj, {}, {}, Buffer.from('x'), () => {}),
+        thrown
+      );
+
+      const [span] = getTestSpans();
+      assert.strictEqual(span.status.code, SpanStatusCode.ERROR);
+      assert.strictEqual(span.attributes[ATTR_ERROR_TYPE], 'TypeError');
+    });
+
+    it('does not end the span twice when the callback ran and then threw', () => {
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+
+      assert.throws(
+        () =>
+          mq.Put(hObj, {}, {}, Buffer.from('x'), () => {
+            throw new Error('application callback failed');
+          }),
+        /application callback failed/
+      );
+
+      const spans = getTestSpans();
+      assert.strictEqual(spans.length, 1);
+      assert.strictEqual(spans[0].status.code, SpanStatusCode.UNSET);
+    });
+  });
+
+  describe('a failed queue manager inquiry', () => {
+    it('is not repeated for every operation on the connection', () => {
+      instrumentation.setConfig({ emitQueueManagerId: true });
+      mq.__setInqError(mqError('MQRC_NOT_AUTHORIZED', 2035, 'MQINQ'));
+      const hConn = mq.ConnSync('TESTQM');
+      const hObj = { _mqQueueManager: hConn, _name: 'TEST.QUEUE' };
+
+      for (let i = 0; i < 3; i++) {
+        mq.PutSync(hObj, {}, {}, Buffer.from('x'));
+      }
+
+      assert.strictEqual(mq.__inqCalls(), 1);
+      for (const span of getTestSpans()) {
+        assert.strictEqual(
+          span.attributes[ATTR_IBM_MQ_QUEUE_MANAGER_ID],
+          undefined
+        );
+      }
+    });
+
+    it('is attempted again on a new connection', () => {
+      instrumentation.setConfig({ emitQueueManagerId: true });
+      mq.__setInqError(mqError('MQRC_NOT_AUTHORIZED', 2035, 'MQINQ'));
+
+      mq.ConnSync('TESTQM');
+      mq.ConnSync('TESTQM');
+
+      assert.strictEqual(mq.__inqCalls(), 2);
     });
   });
 

@@ -161,13 +161,16 @@ function fireQueueManagerIdInquiry(
   hConn: MQQueueManagerLike
 ): void {
   const meta = connectionMetaMap.get(hConn);
-  if (!meta || meta.inquiring) return;
+  if (!meta || meta.inquiring || meta.inquired) return;
   meta.inquiring = true;
   inquireQueueManagerId(mq, hConn, qmid => {
     const current = connectionMetaMap.get(hConn);
     if (current) {
       current.qmid = qmid;
       current.inquiring = false;
+      // A failed inquiry (e.g. MQRC_NOT_AUTHORIZED) is not retried on every
+      // message; a reconnect drops the entry, which allows a fresh attempt.
+      current.inquired = true;
     }
   });
 }
@@ -252,6 +255,18 @@ export function errorType(err: unknown): string {
   return ERROR_TYPE_VALUE_OTHER;
 }
 
+/** `ibmmq` takes MQGMO options as a number or an array of numbers ORed together. */
+function optionFlags(options: unknown): number | undefined {
+  if (typeof options === 'number') return options;
+  if (!Array.isArray(options)) return undefined;
+  let flags = 0;
+  for (const option of options) {
+    if (typeof option !== 'number') return undefined;
+    flags |= option;
+  }
+  return flags;
+}
+
 /**
  * A get that uses `MQGMO_BROWSE_FIRST`, `MQGMO_BROWSE_NEXT` or
  * `MQGMO_BROWSE_MSG_UNDER_CURSOR` reads the message and leaves it on the
@@ -262,8 +277,8 @@ export function isBrowse(
   mq: IbmMqModuleExports,
   gmo: MQGMOLike | undefined
 ): boolean {
-  const options = gmo?.Options;
-  if (typeof options !== 'number') return false;
+  const options = optionFlags(gmo?.Options);
+  if (options === undefined) return false;
   const {
     MQGMO_BROWSE_FIRST,
     MQGMO_BROWSE_NEXT,

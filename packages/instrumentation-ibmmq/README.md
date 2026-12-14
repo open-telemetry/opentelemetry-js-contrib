@@ -17,7 +17,7 @@ npm install --save @opentelemetry/instrumentation-ibmmq
 
 ### Supported Versions
 
-- [`ibmmq`](https://www.npmjs.com/package/ibmmq) versions `>=2.0.0 <3`
+- [`ibmmq`](https://www.npmjs.com/package/ibmmq) versions `>=2.1.1 <3` (the first release with the OpenTelemetry hook this instrumentation relies on)
 
 ## Usage
 
