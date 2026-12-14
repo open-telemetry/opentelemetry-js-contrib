@@ -60,8 +60,10 @@ export interface RedisInstrumentationConfig extends InstrumentationConfig {
    * `HGETALL player:?:stats`, which identifies the key pattern without
    * recording which entity was touched.
    *
-   * Commands that accept values, such as `SET`, `HSET` and `EVAL`, are not
-   * affected, and their values stay redacted either way.
+   * Commands that accept values, such as `SET` and `HSET`, are not affected,
+   * and their values stay redacted either way. `EVAL` is the exception: it
+   * already serializes its script and every argument, and masking only hides
+   * identifier shaped segments, so other values in its arguments stay visible.
    *
    * @default false
    * @see maskStatementHook

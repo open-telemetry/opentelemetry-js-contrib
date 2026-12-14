@@ -126,8 +126,10 @@ const instrumentation = new IORedisInstrumentation({
 | `set session:42 [1 other arguments]` | `set session:? [1 other arguments]` |
 
 Only commands whose arguments are keys, hash fields, patterns, numbers or fixed
-tokens are affected. Commands that accept values, such as `set`, `hset` and
-`eval`, keep their values redacted either way.
+tokens are affected. Commands that accept values, such as `set` and `hset`, keep
+their values redacted either way. `eval` is the exception: it already serializes
+its script and every argument, and masking only hides identifier shaped
+segments, so other values passed to `eval` stay visible.
 
 A segment is masked when it looks like a number, uuid, hex digest, ulid or email
 address. Segments that describe a class of keys, such as `queue:high` or

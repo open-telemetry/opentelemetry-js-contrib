@@ -105,8 +105,10 @@ const instrumentation = new RedisInstrumentation({
 | `SET session:42 [1 other arguments]` | `SET session:? [1 other arguments]` |
 
 Only commands whose arguments are keys, hash fields, patterns, numbers or fixed
-tokens are affected. Commands that accept values, such as `SET`, `HSET` and
-`EVAL`, keep their values redacted either way.
+tokens are affected. Commands that accept values, such as `SET` and `HSET`, keep
+their values redacted either way. `EVAL` is the exception: it already serializes
+its script and every argument, and masking only hides identifier shaped
+segments, so other values passed to `EVAL` stay visible.
 
 A segment is masked when it looks like a number, uuid, hex digest, ulid or email
 address. Segments that describe a class of keys, such as `queue:high` or

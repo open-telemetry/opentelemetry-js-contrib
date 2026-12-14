@@ -33,6 +33,12 @@ describe('#defaultDbStatementMaskingHook()', () => {
         statement: 'HGETALL user:{1234}:profile',
         expected: 'HGETALL user:{?}:profile',
       },
+      {
+        statement: 'HGETALL user:{tenant:1234}:profile',
+        expected: 'HGETALL user:{tenant:?}:profile',
+      },
+      { statement: 'GET {1234}profile', expected: 'GET {?}profile' },
+      { statement: 'GET {tenant}:1234', expected: 'GET {tenant}:?' },
     ].forEach(({ statement, expected }) => {
       it(`should mask ${statement}`, () => {
         assert.strictEqual(defaultDbStatementMaskingHook(statement), expected);

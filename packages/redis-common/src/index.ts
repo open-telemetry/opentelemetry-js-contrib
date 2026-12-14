@@ -135,10 +135,13 @@ const MASK = '?';
 const REDACTION_PLACEHOLDER = /\s\[\d+ other arguments\]$/;
 
 /**
- * Redis cluster hash tag, the `{1234}` in `user:{1234}:profile`. The braces are
- * meaningful to redis, so only their contents are considered for masking.
+ * Key delimiters. Colons separate the parts of a conventional key, and braces
+ * mark a redis cluster hash tag such as the `{1234}` in `user:{1234}:profile`.
+ * Splitting on both, and keeping them, masks the contents of a hash tag even
+ * when it is not a whole colon segment, as in `user:{tenant:1234}:profile` or
+ * `{1234}profile`.
  */
-const HASH_TAG = /^\{(.*)\}$/;
+const KEY_DELIMITERS = /([:{}])/;
 
 /**
  * Shapes that identify a single entity, and so make a key unique per user,
@@ -157,20 +160,19 @@ const IDENTIFIER_SHAPES = [
 const isIdentifier = (segment: string): boolean =>
   IDENTIFIER_SHAPES.some(shape => shape.test(segment));
 
-const maskSegment = (segment: string): string => {
-  const hashTag = HASH_TAG.exec(segment);
-  if (hashTag) {
-    return `{${isIdentifier(hashTag[1]) ? MASK : hashTag[1]}}`;
-  }
-  return isIdentifier(segment) ? MASK : segment;
-};
+const maskToken = (token: string): string =>
+  token
+    .split(KEY_DELIMITERS)
+    .map(part => (isIdentifier(part) ? MASK : part))
+    .join('');
 
 /**
  * Masks the parts of a serialized statement that identify a single entity,
  * keeping the parts that describe which access pattern was used.
  *
  * Redis keys are conventionally colon delimited, so each argument is split on
- * `:` and every segment that looks like an identifier is replaced with `?`.
+ * `:` and on hash tag braces, and every segment that looks like an identifier
+ * is replaced with `?`.
  * `HGETALL player:1261821:stats` becomes `HGETALL player:?:stats`, so the shape
  * of the key survives while the identity does not.
  *
@@ -191,9 +193,7 @@ export const defaultDbStatementMaskingHook: DbStatementMaskingHook =
     const masked = head
       .split(' ')
       // the first token is the command name, which is never caller data
-      .map((token, i) =>
-        i === 0 ? token : token.split(':').map(maskSegment).join(':')
-      )
+      .map((token, i) => (i === 0 ? token : maskToken(token)))
       .join(' ');
 
     return placeholder ? `${masked}${placeholder[0]}` : masked;
