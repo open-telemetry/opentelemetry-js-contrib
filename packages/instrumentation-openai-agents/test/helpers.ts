@@ -69,10 +69,10 @@ export function createProcessorTestContext(): ProcessorTestContext {
       tracerProvider,
       meterProvider,
       diag: noopDiag,
-      contentCaptureMode: mode,
+      config: { captureContent: mode },
     });
 
-  let handler = buildHandler('none');
+  let handler = buildHandler('no_content');
   const processor = new OpenAIAgentsTracingProcessor(() => handler, noopDiag);
 
   return {

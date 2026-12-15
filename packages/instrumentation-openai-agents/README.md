@@ -101,8 +101,10 @@ flowchart TD
 ```
 
 The wrappers are lifecycle safety hooks, not a second tracing implementation.
-They preserve the SDK's native callbacks and only fill gaps where a rejected
-run or stream would otherwise leave an OpenTelemetry span open.
+They preserve the SDK's native callbacks and keep runner-owned trace spans open
+until the run promise settles, so a rejection is recorded even if the SDK ends
+its trace first. Streamed runs remain open until stream completion. Nested and
+caller-managed traces retain their own lifecycle.
 
 ### What is not instrumented
 
@@ -137,9 +139,9 @@ This package intentionally does not instrument:
 
 ### Options
 
-| Option                     | Type                    | Default  | Description                                                                                                                                                                                                                                                                                                     |
-| -------------------------- | ----------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `captureMessageContent`    | `'none' \| 'span_only'` | `'none'` | Controls capturing of message content, system instructions, tool definitions, and function tool arguments/results. Set to `'span_only'` to capture them on span attributes (this may expose sensitive data). Can also be set with `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only`. Note that SDK message capture also requires the SDK's `traceIncludeSensitiveData: true` (default). |
+| Option                     | Type                          | Default        | Description                                                                                                                                                                                                                                                                                                      |
+| -------------------------- | ----------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `captureContent`           | `'no_content' \| 'span_only'` | `'no_content'` | Controls capturing of message content, system instructions, tool definitions, and function tool arguments/results. Set to `'span_only'` to capture them on span attributes (this may expose sensitive data). Can also be set with `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=span_only`. Note that SDK message capture also requires the SDK's `traceIncludeSensitiveData: true` (default). |
 | `disableOpenAITraceExport` | `boolean`               | `false`  | Replace the Agents SDK trace processors with the OpenTelemetry processor, disabling its native OpenAI trace export. By default both processors run. Set this before the Agents SDK is loaded; changing it after processor registration is ignored to avoid removing application processors.                       |
 
 The OpenAI client instrumentation remains responsible for model-call spans.
@@ -177,4 +179,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-openai-agents
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-openai-agents.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-openai-agents.svg

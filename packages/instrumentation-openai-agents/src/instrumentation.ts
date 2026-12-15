@@ -41,8 +41,8 @@ type RegistrationMode = 'add' | 'replace';
  * The SDK trace processor callbacks create the runner, agent, and tool
  * span hierarchy. Narrow wrappers around `Runner.run`, `withTrace`, and
  * `getOrCreateTrace` capture agent/tool metadata from runner lifecycle events
- * and cover rejected or streamed lifecycles where the SDK does not emit a
- * corresponding trace-end callback.
+ * and cover rejected or streamed lifecycles where the SDK ends the trace before
+ * reporting the failure or omits its trace-end callback.
  */
 export class OpenAIAgentsInstrumentation extends InstrumentationBase<OpenAIAgentsInstrumentationConfig> {
   private _processor?: OpenAIAgentsTracingProcessor;
@@ -191,6 +191,10 @@ export class OpenAIAgentsInstrumentation extends InstrumentationBase<OpenAIAgent
         this: OpenAIAgentsRunnerInstance,
         ...args: unknown[]
       ) {
+        // Trace processor callbacks remain the primary instrumentation path.
+        // The SDK can end its trace before Runner.run rejects, or skip
+        // onTraceEnd entirely. Optional task callbacks may also belong to a
+        // caller-managed withTrace() scope, so use the owning run's boundary.
         const active = context.active();
         const isNested = active.getValue(OPENAI_AGENTS_RUN_CONTEXT_KEY) != null;
         const runToken = {};
@@ -221,6 +225,7 @@ export class OpenAIAgentsInstrumentation extends InstrumentationBase<OpenAIAgent
               agents.getCurrentTrace()?.traceId,
               processor
             );
+            processor.onRunEnd(runToken);
             return result;
           } catch (error) {
             processor.onRunError(runToken, error);

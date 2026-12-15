@@ -6,11 +6,6 @@ on:
     inputs:
       npm-workspace-args:
         type: string
-  workflow_call:
-    inputs:
-      npm-workspace-args:
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -25,12 +20,12 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       # Use the same Node.js version used for `release-please` workflow.
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
       - name: Install
@@ -57,13 +52,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       # Although compilation is done in a previous step the toolkit requires
       # a compatible Node.js version even to restore the cached results
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
       - name: Install
@@ -77,7 +72,7 @@ jobs:
       - name: Build
         run: npm run compile
       # Switch to the matrix Node.js version so tests exercise every supported runtime.
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node }}
       # Post install scripts & builds are required for some deps for successful test
@@ -90,6 +85,11 @@ jobs:
         run: npm run --if-present --workspaces test-all-versions ${INPUTS_NPM_WORKSPACE_ARGS}
         env:
           INPUTS_NPM_WORKSPACE_ARGS: ${{ inputs.npm-workspace-args }}
+          # Load test-services.env so integration tests against the started
+          # Docker services (Redis, MongoDB, Postgres, etc.) actually run,
+          # matching `test-all-versions:ci:affected` in `package.json`.
+          NODE_OPTIONS: -r dotenv/config
+          DOTENV_CONFIG_PATH: ./test/test-services.env
           # `tav` resolves the versions under test straight from the registry, so it
           # will often pick up releases that are younger than the `min-release-age`
           # from `.npmrc`, which `npm install` then refuses to install.

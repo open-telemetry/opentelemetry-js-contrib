@@ -12,13 +12,14 @@ export interface OpenAIAgentsInstrumentationConfig
   /**
    * Controls capturing of prompts, completions, system instructions, tool
    * definitions, and function tool arguments and results.
-   * - `'none'`: no content captured (default).
-   * - `'span_only'`: content captured on span attributes.
    *
-   * Can also be set with the `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`
-   * environment variable (`span_only` or `none`).
+   * When specified, overrides `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` for
+   * this instrumentation. Omit (`undefined`) to inherit the environment
+   * variable, which defaults to `'no_content'`.
+   * - `'no_content'`: no content captured (default).
+   * - `'span_only'`: content captured on span attributes.
    */
-  captureMessageContent?: GenAIInstrumentationConfig['captureMessageContent'];
+  captureContent?: GenAIInstrumentationConfig['captureContent'];
 
   /**
    * Replace the OpenAI Agents SDK trace processors with the OpenTelemetry

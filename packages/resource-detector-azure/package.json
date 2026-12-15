@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/resource-detector-azure",
-  "version": "0.33.0",
+  "version": "0.34.1",
   "description": "OpenTelemetry SDK resource detector for Azure",
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.cts",
@@ -45,8 +45,8 @@
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/contrib-test-utils": "^0.72.0",
-    "@opentelemetry/instrumentation-http": "^0.301.0",
+    "@opentelemetry/contrib-test-utils": "^0.73.1",
+    "@opentelemetry/instrumentation-http": "^0.302.0",
     "@opentelemetry/sdk-trace": "^3.0.0"
   },
   "peerDependencies": {

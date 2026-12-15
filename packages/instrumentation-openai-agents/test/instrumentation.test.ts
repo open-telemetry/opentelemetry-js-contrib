@@ -188,7 +188,7 @@ describe('OpenAIAgentsInstrumentation', () => {
   });
 
   it('preserves the environment capture override across setConfig', async () => {
-    const key = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
+    const key = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT';
     const previous = process.env[key];
     process.env[key] = 'span_only';
 
@@ -198,7 +198,7 @@ describe('OpenAIAgentsInstrumentation', () => {
         spanProcessors: [new SimpleSpanProcessor({ exporter })],
       });
       const instrumentation = new OpenAIAgentsInstrumentation({
-        captureMessageContent: 'none',
+        captureContent: 'no_content',
       });
       instrumentation.setTracerProvider(provider);
       instrumentation.setConfig({ enabled: true });

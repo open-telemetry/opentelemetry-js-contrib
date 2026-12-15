@@ -30,7 +30,7 @@ const provider = new TracerProvider({
 
 export const instrumentation = new OpenAIAgentsInstrumentation({
   disableOpenAITraceExport: true,
-  captureMessageContent: 'span_only',
+  captureContent: 'span_only',
 });
 instrumentation.setTracerProvider(provider);
 

@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/instrumentation-nestjs-core",
-  "version": "0.72.1",
+  "version": "0.73.1",
   "description": "OpenTelemetry instrumentation for NestJS server side applications framework",
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.cts",
@@ -28,7 +28,7 @@
     "compile:watch": "tsc -w",
     "prepublishOnly": "npm run compile",
     "tdd": "npm test -- --watch --watch-files \"**/*.ts\"",
-    "test": "nyc --no-clean mocha --timeout 5000 'test/**/*.test.ts'",
+    "test": "nyc --no-clean mocha --import=./test/register.mjs --timeout 5000 'test/**/*.test.ts'",
     "test-all-versions": "tav",
     "version:update": "node ../../scripts/version-update.js"
   },
@@ -58,9 +58,9 @@
     "@opentelemetry/api": "^1.10.0"
   },
   "devDependencies": {
-    "@nestjs/common": "11.0.10",
-    "@nestjs/core": "11.0.10",
-    "@nestjs/platform-express": "11.0.10",
+    "@nestjs/common": "12.2.0",
+    "@nestjs/core": "12.2.0",
+    "@nestjs/platform-express": "12.2.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.0.0",
     "@opentelemetry/sdk-trace": "^3.0.0",
@@ -69,7 +69,7 @@
     "rxjs-compat": "6.6.7"
   },
   "dependencies": {
-    "@opentelemetry/instrumentation": "^0.301.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
     "@opentelemetry/semantic-conventions": "^1.30.0"
   },
   "homepage": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-nestjs-core#readme"
