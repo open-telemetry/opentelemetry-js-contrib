@@ -624,6 +624,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   }
 
   private _patchRetriever(cls: typeof VectorStoreRetriever) {
+    const inheritsInvoke = !Object.hasOwn(cls.prototype, 'invoke');
     this._patchMethod(
       cls.prototype,
       'invoke',
@@ -633,7 +634,17 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
             .reverse()
             .find(instance => instance.isEnabled());
           if (!owner) restore();
-          const invoke = () => original.apply(this, args);
+          const invoke = () => {
+            // BaseRetriever.invoke can be wrapped or unwrapped after we enable.
+            const method: typeof original = inheritsInvoke
+              ? Reflect.get(
+                  Object.getPrototypeOf(cls.prototype),
+                  'invoke',
+                  this
+                )
+              : original;
+            return method.apply(this, args);
+          };
           return owner
             ? owner._traceRetrieval(this, args[0], invoke)
             : invoke();

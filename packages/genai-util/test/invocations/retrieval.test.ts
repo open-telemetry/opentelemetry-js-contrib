@@ -71,7 +71,7 @@ describe('RetrievalInvocation', () => {
       const [span] = ctx.memoryExporter.getFinishedSpans();
       assert.deepEqual(span.attributes, {
         'gen_ai.operation.name': 'retrieval',
-        'gen_ai.retrieval.documents': '[{"id":"a","score":0},{}]',
+        'gen_ai.retrieval.documents': [{ id: 'a', score: 0 }, {}],
       });
     } finally {
       await ctx.shutdown();

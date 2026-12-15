@@ -47,7 +47,7 @@ scenarios:
           attributes:
             gen_ai.retrieval.top_k: 1
             gen_ai.retrieval.query.text: example query
-            gen_ai.retrieval.documents: '[{"id":"doc-1"}]'
+            gen_ai.retrieval.documents: [{id: doc-1}]
     metrics: [gen_ai.retrieval.duration]
     events: []
 

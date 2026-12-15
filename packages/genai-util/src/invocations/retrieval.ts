@@ -45,12 +45,10 @@ export class RetrievalInvocation extends BaseInvocation {
     if (this.shouldCaptureContent()) {
       this._span.setAttribute(
         ATTR_GEN_AI_RETRIEVAL_DOCUMENTS,
-        JSON.stringify(
-          Array.from(documents, ({ id, score }) => ({
-            id: typeof id === 'string' ? id : undefined,
-            score: Number.isFinite(score) ? score : undefined,
-          }))
-        )
+        Array.from(documents, ({ id, score }) => ({
+          ...(typeof id === 'string' && { id }),
+          ...(Number.isFinite(score) && { score }),
+        }))
       );
     }
   }
