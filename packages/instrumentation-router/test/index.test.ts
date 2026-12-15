@@ -362,4 +362,67 @@ describe('Router instrumentation', () => {
       }
     });
   });
+
+  describe('Aborted requests', () => {
+    it('should end the span of a layer that starts after the client already aborted', async () => {
+      let requestReceived!: () => void;
+      const requestReceivedPromise = new Promise<void>(resolve => {
+        requestReceived = resolve;
+      });
+      let responseClosed!: () => void;
+      const responseClosedPromise = new Promise<void>(resolve => {
+        responseClosed = resolve;
+      });
+      let release!: () => void;
+      const releasePromise = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      let secondHandlerDone!: () => void;
+      const secondHandlerDonePromise = new Promise<void>(resolve => {
+        secondHandlerDone = resolve;
+      });
+
+      const router = new Router();
+      router.get(
+        '/slow',
+        async (_req, res, next) => {
+          requestReceived();
+          res.on('close', () => responseClosed());
+          await releasePromise; // wait until the client is gone
+          next();
+        },
+        (_req, res) => {
+          res.end('late');
+          secondHandlerDone();
+        }
+      );
+
+      const srv = http.createServer((req, res) => {
+        router(req, res, () => {
+          res.statusCode = 404;
+          res.end('not found');
+        });
+      });
+      await new Promise<void>(resolve => srv.listen(0, resolve));
+      const port = (srv.address() as AddressInfo).port;
+
+      try {
+        const clientReq = http.get(`http://localhost:${port}/slow`);
+        clientReq.on('error', () => {}); // expected: socket hang up
+        await requestReceivedPromise;
+        clientReq.destroy();
+        await responseClosedPromise; // `close` has now fired on the server
+        release(); // first layer calls next(); the second layer starts late
+        await secondHandlerDonePromise;
+
+        assert.strictEqual(
+          memoryExporter.getFinishedSpans().length,
+          2,
+          'both layer spans should end even though the client aborted before the second layer started'
+        );
+      } finally {
+        srv.close();
+      }
+    });
+  });
 });
