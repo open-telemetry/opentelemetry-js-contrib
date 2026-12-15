@@ -1,3 +1,12 @@
+'@langchain/classic':
+  node: '>=22.15.0'
+  peerDependencies:
+    - '@langchain/core@^1'
+  versions:
+    include: '>=1.0.0 <2'
+    mode: max-2
+  commands: npm test -- --grep retrieval
+
 '@langchain/core':
   node: '>=20'
   # Keep companion SDKs compatible with early Core releases.

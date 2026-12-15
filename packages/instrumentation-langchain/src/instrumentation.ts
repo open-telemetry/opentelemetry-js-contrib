@@ -19,6 +19,7 @@ import {
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
   getContentCaptureMode,
   type LocalAgentInvocation,
+  type RetrievalInvocation,
   TelemetryHandler,
 } from '@opentelemetry/genai-util';
 import {
@@ -33,6 +34,8 @@ import type {
   CallbackManagerForToolRun,
 } from '@langchain/core/callbacks/manager';
 import type { StructuredTool } from '@langchain/core/tools';
+import type { VectorStoreRetriever } from '@langchain/core/vectorstores';
+import type { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
 import type * as PregelModule from '@langchain/langgraph/pregel';
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
@@ -174,6 +177,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   declare private _telemetryMeterProvider: MeterProvider | undefined;
   declare private _toolExecutors: Set<WeakRef<ToolExecutor>> | undefined;
   declare private _callbackManager: typeof CallbackManager | undefined;
+  declare private _memoryStorePrototypes: WeakSet<object> | undefined;
   declare private _getGraphConfig:
     | (typeof import('@langchain/langgraph'))['getConfig']
     | undefined;
@@ -339,6 +343,13 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
           this._callbackManager = module.CallbackManager;
         }
       ),
+      createTrackedModuleFile(
+        `${MODULE_NAME}/dist/vectorstores.${extension}`,
+        (module: { VectorStoreRetriever: typeof VectorStoreRetriever }) =>
+          this._patchRetriever(module.VectorStoreRetriever),
+        (module: { VectorStoreRetriever: typeof VectorStoreRetriever }) =>
+          this._unpatchMethod(module.VectorStoreRetriever.prototype, 'invoke')
+      ),
     ]);
     return [
       new InstrumentationNodeModuleDefinition(
@@ -347,6 +358,25 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
         undefined,
         undefined,
         files
+      ),
+      new InstrumentationNodeModuleDefinition(
+        '@langchain/classic',
+        SUPPORTED_VERSIONS,
+        undefined,
+        undefined,
+        ['cjs', 'js'].map(extension =>
+          createTrackedModuleFile(
+            `@langchain/classic/dist/vectorstores/memory.${extension}`,
+            (module: { MemoryVectorStore: typeof MemoryVectorStore }) =>
+              (this._memoryStorePrototypes ??= new WeakSet()).add(
+                module.MemoryVectorStore.prototype
+              ),
+            (module: { MemoryVectorStore: typeof MemoryVectorStore }) =>
+              this._memoryStorePrototypes?.delete(
+                module.MemoryVectorStore.prototype
+              )
+          )
+        )
       ),
       new InstrumentationNodeModuleDefinition(
         'langchain',
@@ -591,6 +621,78 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     return graph && parent.getValue(ACTIVE_GRAPH_CONTEXT) !== graph
       ? context.with(graph.setValue(ACTIVE_GRAPH_CONTEXT, graph), invoke)
       : invoke();
+  }
+
+  private _patchRetriever(cls: typeof VectorStoreRetriever) {
+    this._patchMethod(
+      cls.prototype,
+      'invoke',
+      (owners, restore) => original =>
+        function (this: VectorStoreRetriever, ...args) {
+          const owner = Array.from(owners)
+            .reverse()
+            .find(instance => instance.isEnabled());
+          if (!owner) restore();
+          const invoke = () => original.apply(this, args);
+          return owner
+            ? owner._traceRetrieval(this, args[0], invoke)
+            : invoke();
+        }
+    );
+  }
+
+  private _traceRetrieval(
+    retriever: VectorStoreRetriever,
+    query: string,
+    invoke: () => ReturnType<VectorStoreRetriever['invoke']>
+  ): ReturnType<VectorStoreRetriever['invoke']> {
+    const parent = context.active();
+    if (!this._memoryStorePrototypes || isTracingSuppressed(parent))
+      return invoke();
+    let invocation: RetrievalInvocation | undefined;
+    try {
+      // Only the concrete in-memory implementation is owned by LangChain.
+      // Never use a provider's methods or reported type name to identify it.
+      const store = ownValue(retriever, 'vectorStore');
+      if (
+        isRecord(store) &&
+        this._memoryStorePrototypes.has(Object.getPrototypeOf(store))
+      ) {
+        invocation = this._getTelemetry().startRetrieval({
+          queryText: query,
+          topK: retriever.k,
+          parentContext: parent,
+        });
+      }
+    } catch {
+      this._diag.warn('LangChain: could not start retrieval telemetry');
+    }
+    if (!invocation) return invoke();
+    const active = invocation;
+    const fail = (error: unknown) =>
+      active.fail({ errorType: this._errorType(error) });
+    let result: ReturnType<VectorStoreRetriever['invoke']>;
+    try {
+      result = active.withContext(invoke);
+    } catch (error) {
+      fail(error);
+      throw error;
+    }
+    try {
+      void result.then(documents => {
+        try {
+          active.setDocuments(documents);
+        } catch {
+          this._diag.warn('LangChain: could not extract retrieval documents');
+        } finally {
+          active.stop();
+        }
+      }, fail);
+    } catch {
+      this._diag.warn('LangChain: could not observe retrieval result');
+      active.stop();
+    }
+    return result;
   }
 
   private _patchGraphs(module: typeof PregelModule) {
@@ -1009,11 +1111,13 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     }
     const owners = new Set([this]);
     const original = target[method];
+    const inherited = !Object.hasOwn(target, method);
     const patch: WorkflowPatch = {
       owners,
       restore: () => {
         if (owners.size !== 0 || target[method] !== wrapped) return;
-        target[method] = original;
+        if (inherited) Reflect.deleteProperty(target, method);
+        else target[method] = original;
         if (patches.get(method) === patch) patches.delete(method);
       },
     };

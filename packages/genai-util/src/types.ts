@@ -536,6 +536,13 @@ export interface EmbeddingInvocationOptions extends CommonInvocationOptions {
   serverPort?: number;
 }
 
+export interface RetrievalInvocationOptions extends CommonInvocationOptions {
+  /** Maximum number of documents requested. */
+  topK?: number;
+  /** Query text, recorded only with opt-in content capture. */
+  queryText?: string;
+}
+
 /**
  * Options for starting a tool execution invocation.
  */

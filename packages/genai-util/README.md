@@ -27,7 +27,7 @@ npm install --save @opentelemetry/genai-util
   - `LocalAgentInvocation` / `RemoteAgentInvocation` (`AgentInvocation`): In-process agent, workflow, and framework entrypoint invocations (`invoke_agent`, `invoke_workflow`, `invoke_runner` with `SpanKind.INTERNAL`) and remote hosted agent invocations (`invoke_agent` with `SpanKind.CLIENT`).
   - `EmbeddingInvocation`: Text and multimodal embedding generation (`embeddings`).
   - `ToolInvocation`: Tool / function execution (`execute_tool`).
-  - `RetrievalInvocation`: RAG vector database lookups and document retrieval (`retrieval`).
+  - `RetrievalInvocation`: In-process framework document retrieval (`retrieval`).
   - `FetchResponseInvocation`: Asynchronous response polling and retrieval (`fetch_response`).
 - **Streaming Telemetry & TTFT (`wrapAsyncStream`)**:
   - Wraps SDK stream objects in-place via `[Symbol.asyncIterator]`, preserving stream identity and `instanceof`.
@@ -45,6 +45,7 @@ npm install --save @opentelemetry/genai-util
   - `gen_ai.client.inference.time_to_first_chunk` (in seconds)
   - `gen_ai.client.inference.time_per_output_chunk` (in seconds)
   - `gen_ai.execute_tool.duration` (in seconds)
+  - `gen_ai.retrieval.duration` (in seconds)
   - `gen_ai.invoke_agent.duration` (in seconds)
   - `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls` (per-invocation call count histograms)
   - `gen_ai.client.invoke_agent.duration` (in seconds)
@@ -55,10 +56,10 @@ npm install --save @opentelemetry/genai-util
 ## Usage Examples
 
 `TelemetryHandler` is exported for instrumentation integrations. Use its
-`startInference`, `startEmbedding`, `startLocalAgent`, `startRemoteAgent`, and
+`startInference`, `startEmbedding`, `startLocalAgent`, `startRemoteAgent`, `startRetrieval`, and
 `startTool` factories to create invocations rather than constructing them
 directly. Invocation types (`EmbeddingInvocation`, `InferenceInvocation`,
-`LocalAgentInvocation`, `ToolInvocation`), common request/message/config types
+`LocalAgentInvocation`, `RetrievalInvocation`, `ToolInvocation`), common request/message/config types
 (such as `GenAIInstrumentationConfig`, `ChatMessage`, `MessagePart`,
 `FinishReason`, and `TokenUsageDetails`), and selected GenAI semantic
 convention constants (attributes, operation names, provider names, finish
