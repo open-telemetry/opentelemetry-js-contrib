@@ -364,36 +364,31 @@ describe('Router instrumentation', () => {
   });
 
   describe('Aborted requests', () => {
-    it('should end the span of a layer that starts after the client already aborted', async () => {
-      let requestReceived!: () => void;
-      const requestReceivedPromise = new Promise<void>(resolve => {
-        requestReceived = resolve;
-      });
-      let responseClosed!: () => void;
-      const responseClosedPromise = new Promise<void>(resolve => {
-        responseClosed = resolve;
-      });
-      let release!: () => void;
-      const releasePromise = new Promise<void>(resolve => {
-        release = resolve;
-      });
-      let secondHandlerDone!: () => void;
-      const secondHandlerDonePromise = new Promise<void>(resolve => {
-        secondHandlerDone = resolve;
-      });
+    it('should end the span of a layer that starts after the client aborted', async () => {
+      const deferred = () => {
+        let resolve!: () => void;
+        const promise = new Promise<void>(r => {
+          resolve = r;
+        });
+        return { promise, resolve };
+      };
+      const requestReceived = deferred();
+      const responseClosed = deferred();
+      const release = deferred();
+      const secondHandlerDone = deferred();
 
       const router = new Router();
       router.get(
         '/slow',
         async (_req, res, next) => {
-          requestReceived();
-          res.on('close', () => responseClosed());
-          await releasePromise; // wait until the client is gone
+          res.on('close', responseClosed.resolve);
+          requestReceived.resolve();
+          await release.promise;
           next();
         },
         (_req, res) => {
           res.end('late');
-          secondHandlerDone();
+          secondHandlerDone.resolve();
         }
       );
 
@@ -408,18 +403,20 @@ describe('Router instrumentation', () => {
 
       try {
         const clientReq = http.get(`http://localhost:${port}/slow`);
-        clientReq.on('error', () => {}); // expected: socket hang up
-        await requestReceivedPromise;
+        clientReq.on('error', () => {}); // socket hang up is expected
+        await requestReceived.promise;
         clientReq.destroy();
-        await responseClosedPromise; // `close` has now fired on the server
-        release(); // first layer calls next(); the second layer starts late
-        await secondHandlerDonePromise;
+        // `close` has fired by the time the second layer starts
+        await responseClosed.promise;
+        release.resolve();
+        await secondHandlerDone.promise;
 
-        assert.strictEqual(
-          memoryExporter.getFinishedSpans().length,
-          2,
-          'both layer spans should end even though the client aborted before the second layer started'
-        );
+        const handler = {
+          type: 'request_handler',
+          name: ANONYMOUS,
+          route: '/slow',
+        };
+        assertSpans(memoryExporter.getFinishedSpans(), [handler, handler]);
       } finally {
         srv.close();
       }
