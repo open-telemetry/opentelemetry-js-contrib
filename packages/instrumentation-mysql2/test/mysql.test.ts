@@ -455,31 +455,43 @@ describe('mysql2', () => {
         });
       });
 
-      it('should leave an error nothing listens for to mysql2, which reports it on the connection', done => {
-        const span = provider.getTracer('default').startSpan('test span');
-        context.with(trace.setSpan(context.active(), span), () => {
-          const sql = 'SELECT ? as solution FROM missing_table';
-          const ownConnection = createConnection({
-            port,
-            user,
-            host,
-            password,
-            database,
-          });
+      describe('when nothing listens for the error of a query', () => {
+        let ownConnection: Connection | undefined;
 
-          ownConnection.on('error', err => {
-            try {
-              const spans = memoryExporter.getFinishedSpans();
-              assert.strictEqual(spans.length, 1);
-              assertSpan(spans[0], sql, [1], err.message);
-              done();
-            } catch (e) {
-              done(e);
-            } finally {
-              ownConnection.destroy();
-            }
+        afterEach(() => {
+          ownConnection?.destroy();
+          ownConnection = undefined;
+        });
+
+        it('should leave the error to mysql2, which reports it on the connection', function (done) {
+          if (semver.lt(LIB_VERSION, '3.5.0')) {
+            // Before 3.5.0, mysql2 doesn't catch the error, which escapes the driver.
+            this.skip();
+          }
+          const span = provider.getTracer('default').startSpan('test span');
+          context.with(trace.setSpan(context.active(), span), () => {
+            const sql = 'SELECT ? as solution FROM missing_table';
+            const erroring = createConnection({
+              port,
+              user,
+              host,
+              password,
+              database,
+            });
+            ownConnection = erroring;
+
+            erroring.on('error', err => {
+              try {
+                const spans = memoryExporter.getFinishedSpans();
+                assert.strictEqual(spans.length, 1);
+                assertSpan(spans[0], sql, [1], err.message);
+                done();
+              } catch (e) {
+                done(e);
+              }
+            });
+            erroring.query(sql, [1]);
           });
-          ownConnection.query(sql, [1]);
         });
       });
 
@@ -1334,6 +1346,25 @@ describe('mysql2', () => {
                 );
                 done();
               });
+            });
+          });
+        });
+
+        it('should extract data from responseHook - pool.query', done => {
+          const span = provider.getTracer('default').startSpan('test span');
+          context.with(trace.setSpan(context.active(), span), () => {
+            const sql = 'SELECT 1+1 as solution';
+            pool.query(sql, (err, res: RowDataPacket[]) => {
+              assert.ifError(err);
+              assert.strictEqual(res[0].solution, 2);
+              const spans = memoryExporter.getFinishedSpans();
+              assert.strictEqual(spans.length, 1);
+              assertSpan(spans[0], sql);
+              assert.strictEqual(
+                spans[0].attributes[queryResultAttribute],
+                JSON.stringify(res)
+              );
+              done();
             });
           });
         });

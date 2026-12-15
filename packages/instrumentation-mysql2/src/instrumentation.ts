@@ -199,12 +199,14 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
           return originalQuery.apply(this, arguments);
         }
 
+        // A query object can carry its own callback, as the ones a pool hands to a connection do.
         if (typeof (query as any).onResult === 'function') {
           thisPlugin._wrap(
             query as any,
             'onResult',
             thisPlugin._patchCallbackQuery(endSpan)
           );
+          return originalQuery.apply(this, arguments);
         }
 
         const streamableQuery: mysqlTypes.Query = originalQuery.apply(
