@@ -16,6 +16,7 @@
  * keeping existing recordings, set NOCK_BACK_MODE to 'record'.
  */
 
+import * as assert from 'assert';
 import { getTestSpans } from '@opentelemetry/contrib-test-utils';
 import {
   instrumentation,
@@ -159,9 +160,9 @@ describe('Bedrock', () => {
     { role: ConversationRole.USER, content: [{ text: weatherPrompt }] },
   ];
 
-  function withContentCapture(mode: 'none' | 'span_only') {
+  function withContentCapture(mode: 'no_content' | 'span_only') {
     beforeEach(() => {
-      instrumentation.setConfig({ captureMessageContent: mode });
+      instrumentation.setConfig({ captureContent: mode });
     });
     afterEach(() => {
       instrumentation.setConfig({});
@@ -332,7 +333,7 @@ describe('Bedrock', () => {
     });
 
     describe('without content capture', () => {
-      withContentCapture('none');
+      withContentCapture('no_content');
 
       it('records tool calls without content', async () => {
         await client.send(
@@ -398,11 +399,11 @@ describe('Bedrock', () => {
             m.dataPointType === DataPointType.HISTOGRAM ? m.dataPoints : []
           )
           .reduce((count, point) => count + point.value.count, 0);
-      expect(chunkTimings('gen_ai.client.operation.time_to_first_chunk')).toBe(
+      expect(chunkTimings('gen_ai.client.inference.time_to_first_chunk')).toBe(
         1
       );
       expect(
-        chunkTimings('gen_ai.client.operation.time_per_output_chunk')
+        chunkTimings('gen_ai.client.inference.time_per_output_chunk')
       ).toBe(chunks.length - 1);
 
       const testSpans: ReadableSpan[] = getTestSpans();
@@ -571,7 +572,7 @@ describe('Bedrock', () => {
           .getMetrics()
           .flatMap(rm => rm.scopeMetrics)
           .flatMap(sm => sm.metrics)
-          .filter(m => m.descriptor.name === 'gen_ai.client.operation.duration')
+          .filter(m => m.descriptor.name === 'gen_ai.client.inference.duration')
           .flatMap(m =>
             m.dataPointType === DataPointType.HISTOGRAM ? m.dataPoints : []
           );
@@ -652,7 +653,7 @@ describe('Bedrock', () => {
     });
 
     describe('without content capture', () => {
-      withContentCapture('none');
+      withContentCapture('no_content');
 
       it('records tool calls without content', async () => {
         const response = await client.send(
@@ -1033,7 +1034,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -1092,7 +1093,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -1145,7 +1146,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -1195,7 +1196,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -1245,7 +1246,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -1292,7 +1293,7 @@ describe('Bedrock', () => {
       const response = await client.send(command);
 
       let collectedText = '';
-      if (!response.body) return;
+      assert.ok(response.body);
       for await (const chunk of response.body) {
         if (chunk?.chunk?.bytes instanceof Uint8Array) {
           const parsed = JSON.parse(decodeChunk(chunk));
@@ -1349,7 +1350,7 @@ describe('Bedrock', () => {
       'server.port': 443,
     };
 
-    const duration = byName('gen_ai.client.operation.duration');
+    const duration = byName('gen_ai.client.inference.duration');
     expect(duration.descriptor).toMatchObject({ type: 'HISTOGRAM', unit: 's' });
     expect(duration.dataPoints[0].attributes).toEqual(attributes);
     expect((duration.dataPoints[0].value as any).sum).toBeGreaterThan(0);

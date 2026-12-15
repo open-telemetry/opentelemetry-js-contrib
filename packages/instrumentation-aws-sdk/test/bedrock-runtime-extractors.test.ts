@@ -49,7 +49,7 @@ describe('Bedrock Runtime extractors', () => {
   const handler = new TelemetryHandler({
     instrumentationName: 'bedrock-extractors-test',
     instrumentationVersion: '0.0.0',
-    config: { captureMessageContent: 'span_only' },
+    config: { captureContent: 'span_only' },
   });
 
   let model = 0;
@@ -450,8 +450,8 @@ describe('Bedrock Runtime extractors', () => {
           )
           .reduce((total, point) => total + point.value.count, 0);
       // Two text deltas: one first chunk, one interval between them.
-      expect(count('gen_ai.client.operation.time_to_first_chunk')).toBe(1);
-      expect(count('gen_ai.client.operation.time_per_output_chunk')).toBe(1);
+      expect(count('gen_ai.client.inference.time_to_first_chunk')).toBe(1);
+      expect(count('gen_ai.client.inference.time_per_output_chunk')).toBe(1);
       await meterProvider.shutdown();
     });
   });

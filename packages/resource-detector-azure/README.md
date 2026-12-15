@@ -34,6 +34,8 @@ This package implements Semantic Convention [Version 1.37.0](https://github.com/
 | Resource Attribute          | Description                                                                                                                                                                                               |
 |-----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | azure.app.service.stamp     | The specific "stamp" cluster within Azure where the App Service is running, e.g., "waws-prod-sn1-001". Value of Process Environment Variable `APP_SERVICE_ATTRIBUTE_ENV_VARS`.                            |
+| azure.resource_group.name   | The Azure resource group containing the App Service. Value of Process Environment Variable `WEBSITE_RESOURCE_GROUP`.                                                                                       |
+| cloud.account.id            | The Azure subscription ID containing the App Service. Parsed from Process Environment Variable `WEBSITE_OWNER_NAME`.                                                                                       |
 | cloud.platform              | The cloud platform. Here, it's always "azure.app_service".                                                                                                                                                |
 | cloud.provider              | The cloud service provider. In this context, it's always "azure".                                                                                                                                         |
 | cloud.region                | The Azure region where the App Service is hosted, e.g., "East US", "West Europe", etc.  Value of Process Environment Variable `REGION_NAME`.                                                              |
@@ -183,4 +185,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/resource-detector-azure
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Fresource-detector-azure.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Fresource-detector-azure.svg

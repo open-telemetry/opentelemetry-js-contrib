@@ -361,7 +361,7 @@ export class BedrockRuntimeServiceExtension implements ServiceExtension {
   // GEN_AI_SCHEMA_URL on Bedrock spans and metrics, and is rebuilt when a
   // provider or the content capture configuration changes.
   private getHandler(config: AwsSdkInstrumentationConfig): TelemetryHandler {
-    const captureMode = config.captureMessageContent;
+    const captureMode = config.captureContent;
     if (!this._handler || this._handlerCaptureMode !== captureMode) {
       this._handler = new TelemetryHandler({
         instrumentationName: PACKAGE_NAME,
@@ -369,7 +369,7 @@ export class BedrockRuntimeServiceExtension implements ServiceExtension {
         tracerProvider: this._tracerProvider,
         meterProvider: this._meterProvider,
         diag: this._diag,
-        config: { captureMessageContent: captureMode },
+        config: { captureContent: captureMode },
       });
       this._handlerCaptureMode = captureMode;
     }

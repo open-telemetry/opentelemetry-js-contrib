@@ -168,8 +168,9 @@ export class EmbeddingInvocation extends BaseInvocation {
    * Record token usage.
    *
    * Only input token usage is supported for embedding invocations. The
-   * `gen_ai.usage.input_tokens` attribute is recorded on the span when the
-   * invocation ends.
+   * `gen_ai.usage.input_tokens` attribute is recorded on the span and the
+   * `gen_ai.client.embeddings.operation.input_tokens` metric is recorded when
+   * the invocation ends.
    *
    * @param usageInputTokens - The number of input tokens used.
    */
@@ -187,8 +188,14 @@ export class EmbeddingInvocation extends BaseInvocation {
     // The invocation context is passed explicitly: metrics are recorded while the
     // invocation's context may no longer be active, and exemplars must still point
     // at the invocation span.
-    this._handler.recordOperationDuration(
+    this._handler.recordEmbeddingsDuration(
       durationSec,
+      metricAttrs,
+      this._context
+    );
+
+    this._handler.recordEmbeddingsTokenUsage(
+      this._usageInputTokens,
       metricAttrs,
       this._context
     );

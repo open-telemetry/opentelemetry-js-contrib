@@ -3,38 +3,24 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   context,
   createContextKey,
+  createNoopMeter,
   diag,
   trace,
-  SpanKind,
-  SpanStatusCode,
-  type Attributes,
   type Context,
-  type Histogram,
-  type HrTime,
   type MeterProvider,
-  type Span,
   type TracerProvider,
 } from '@opentelemetry/api';
+import { hrTime, isTracingSuppressed } from '@opentelemetry/core';
 import {
-  hrTime,
-  hrTimeDuration,
-  hrTimeToSeconds,
-  isTracingSuppressed,
-} from '@opentelemetry/core';
-import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
-import { TelemetryHandler } from '@opentelemetry/genai-util';
-import {
-  ATTR_GEN_AI_AGENT_NAME,
-  ATTR_GEN_AI_CONVERSATION_ID,
-  ATTR_GEN_AI_INPUT_MESSAGES,
-  ATTR_GEN_AI_OPERATION_NAME,
-  ATTR_GEN_AI_OUTPUT_MESSAGES,
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
-  METRIC_GEN_AI_INVOKE_AGENT_DURATION,
-} from './semconv';
+  getContentCaptureMode,
+  type LocalAgentInvocation,
+  TelemetryHandler,
+} from '@opentelemetry/genai-util';
 import {
   InstrumentationBase,
   InstrumentationNodeModuleDefinition,
@@ -51,7 +37,13 @@ import type * as PregelModule from '@langchain/langgraph/pregel';
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
 import { LangChainInstrumentationConfig } from './types';
-import { batchOutputMessages, isRecord, messages } from './content';
+import {
+  isRecord,
+  parseBatchOutputMessages,
+  parseInputMessages,
+  parseOutputMessages,
+  snapshotInputMessages,
+} from './content';
 import { addToolCallbacks, getToolContext } from './tool-callbacks';
 import { addGraphCallbacks, getGraphContext } from './graph-callbacks';
 import {
@@ -59,6 +51,7 @@ import {
   trackReactAgentFactory,
 } from './internal-react-agent';
 import {
+  getAgentGraph,
   isInternalWorkflow,
   isTrackingFactory,
   markAgentGraph,
@@ -81,8 +74,41 @@ interface WorkflowPatch {
   restore: () => void;
 }
 
+function hasEnabledOwner(
+  owners: Set<LangChainInstrumentation>,
+  restore: () => void
+): boolean {
+  for (const owner of owners) {
+    if (owner.isEnabled()) return true;
+  }
+  restore();
+  return false;
+}
+
 const workflowPatches = new WeakMap<object, Map<PropertyKey, WorkflowPatch>>();
 const graphConfigurations = new WeakMap<object, (config: unknown) => void>();
+interface AgentCall {
+  graph: object;
+  input: unknown;
+  options: object;
+  resolved?: object;
+}
+
+const agentCalls = new AsyncLocalStorage<{
+  preparing?: AgentCall;
+  delegated?: AgentCall;
+}>();
+
+interface AgentModule {
+  ReactAgent: {
+    prototype: Pick<
+      ReturnType<typeof import('langchain').createAgent>,
+      'invoke'
+    > & {
+      withConfig: (...args: never[]) => unknown;
+    };
+  };
+}
 
 interface ToolExecutor {
   _call(
@@ -97,14 +123,9 @@ function isToolExecutor(target: object): target is ToolExecutor {
 }
 
 interface WorkflowState {
-  span: Span;
-  context: Context;
-  startTime: HrTime;
-  durationHistogram: Histogram | undefined;
-  metricAttributes: Attributes;
-  capture: boolean;
+  invocation: LocalAgentInvocation;
   batch: boolean;
-  ended: boolean;
+  ending: boolean;
 }
 
 /**
@@ -148,10 +169,9 @@ function createTrackedModuleFile<T extends object>(
 }
 
 export class LangChainInstrumentation extends InstrumentationBase<LangChainInstrumentationConfig> {
-  declare private _workflowDuration: Histogram | undefined;
-  declare private _toolTelemetry: TelemetryHandler | undefined;
-  declare private _toolTracerProvider: TracerProvider | undefined;
-  declare private _toolMeterProvider: MeterProvider | undefined;
+  declare private _telemetry: TelemetryHandler | undefined;
+  declare private _telemetryTracerProvider: TracerProvider | undefined;
+  declare private _telemetryMeterProvider: MeterProvider | undefined;
   declare private _toolExecutors: Set<WeakRef<ToolExecutor>> | undefined;
   declare private _callbackManager: typeof CallbackManager | undefined;
   declare private _getGraphConfig:
@@ -160,34 +180,23 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
 
   constructor(config: LangChainInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
-    const env =
-      process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT?.trim();
-    if (env) {
-      this.setConfig({
-        ...this.getConfig(),
-        captureMessageContent: this._captureMode(env.toLowerCase()),
-      });
-    }
   }
 
   override setConfig(config: LangChainInstrumentationConfig = {}) {
-    super.setConfig({
-      ...config,
-      captureMessageContent: this._captureMode(config.captureMessageContent),
-    });
-    this._toolTelemetry = undefined;
+    super.setConfig(config);
+    this._telemetry = undefined;
   }
 
   override setTracerProvider(provider: TracerProvider) {
     super.setTracerProvider(provider);
-    this._toolTracerProvider = provider;
-    this._toolTelemetry = undefined;
+    this._telemetryTracerProvider = provider;
+    this._telemetry = undefined;
   }
 
   override setMeterProvider(provider: MeterProvider) {
     super.setMeterProvider(provider);
-    this._toolMeterProvider = provider;
-    this._toolTelemetry = undefined;
+    this._telemetryMeterProvider = provider;
+    this._telemetry = undefined;
   }
 
   override disable() {
@@ -199,55 +208,21 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     this._toolExecutors?.clear();
   }
 
-  private _getToolTelemetry(): TelemetryHandler {
-    return (this._toolTelemetry ??= new TelemetryHandler({
+  private _getTelemetry(): TelemetryHandler {
+    return (this._telemetry ??= this._createTelemetry(
+      this._telemetryMeterProvider
+    ));
+  }
+
+  private _createTelemetry(meterProvider?: MeterProvider): TelemetryHandler {
+    return new TelemetryHandler({
       instrumentationName: PACKAGE_NAME,
       instrumentationVersion: PACKAGE_VERSION,
-      tracerProvider: this._toolTracerProvider,
-      meterProvider: this._toolMeterProvider,
+      tracerProvider: this._telemetryTracerProvider,
+      meterProvider,
       diag: this._diag,
-      contentCaptureMode: this.getConfig().captureMessageContent ?? 'none',
-    }));
-  }
-
-  override _updateMetricInstruments() {
-    try {
-      this._workflowDuration = this.meter.createHistogram(
-        METRIC_GEN_AI_INVOKE_AGENT_DURATION,
-        {
-          description:
-            'The end-to-end duration of a single in-process agent, workflow, or ' +
-            'framework entrypoint invocation, from the moment the invocation starts until ' +
-            'it emits the last chunk of its final response or terminates with an error.',
-          unit: 's',
-          advice: {
-            explicitBucketBoundaries: [
-              0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6, 51.2, 102.4, 204.8,
-              409.6, 900, 1800, 3600, 7200, 14400, 43200, 86400,
-            ],
-          },
-        }
-      );
-    } catch {
-      this._workflowDuration = undefined;
-      this._diag.warn('LangChain: could not create workflow duration metric');
-    }
-  }
-
-  /**
-   * Validates the content-capture mode, defaulting to no capture and warning
-   * when an unsupported value is supplied.
-   */
-  private _captureMode(
-    value: unknown
-  ): NonNullable<LangChainInstrumentationConfig['captureMessageContent']> {
-    if (value === undefined) return 'none';
-    if (value === 'span_only' || value === 'none') return value;
-    // The base constructor calls setConfig before its component logger exists.
-    (this._diag ?? diag).warn(
-      'LangChain: invalid captureMessageContent mode; using none'
-    );
-    return 'none';
+      config: this.getConfig(),
+    });
   }
 
   protected init() {
@@ -257,6 +232,24 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
         (module: typeof Runnables) => this._patchRunnables(module),
         (module: typeof Runnables) => this._unpatchRunnables(module),
         (module: typeof Runnables) => this._trackRunnableFactories(module)
+      ),
+      createTrackedModuleFile(
+        `${MODULE_NAME}/dist/runnables/config.${extension}`,
+        () => {},
+        () => {},
+        (module: Pick<typeof Runnables, 'mergeConfigs'>) => {
+          // The CJS runnables entry point copies this export at load time.
+          if (!isTrackingFactory(module.mergeConfigs))
+            this._wrapTracking(
+              module,
+              'mergeConfigs',
+              trackFactory((result, _receiver, args) => {
+                const call = agentCalls.getStore()?.preparing;
+                if (call && args[1] === call.options && isRecord(result))
+                  call.resolved = result;
+              }, this._diag)
+            );
+        }
       ),
       createTrackedModuleFile(
         `${MODULE_NAME}/dist/runnables/history.${extension}`,
@@ -376,13 +369,39 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
           ),
           createTrackedModuleFile(
             `langchain/dist/agents/ReactAgent.${extension}`,
-            () => {},
-            () => {},
-            (module: {
-              ReactAgent: {
-                prototype: { withConfig: (...args: never[]) => unknown };
-              };
-            }) => {
+            (module: AgentModule) => {
+              this._patchMethod(
+                module.ReactAgent.prototype,
+                'invoke',
+                (owners, restore) => original =>
+                  function (this: object, ...args) {
+                    if (!hasEnabledOwner(owners, restore))
+                      return original.apply(this, args);
+                    const graph = getAgentGraph(this);
+                    if (!graph || isTracingSuppressed(context.active()))
+                      return original.apply(this, args);
+                    // Older agents forward the config, newer ones merge it with
+                    // defaults first. Give this call its own observable identity.
+                    if (args[1] != null && !isRecord(args[1]))
+                      return original.apply(this, args);
+                    const options =
+                      args[1] == null
+                        ? {}
+                        : new Proxy(args[1], {
+                            get: (target, key) =>
+                              Reflect.get(target, key, target),
+                          });
+                    args[1] = options;
+                    return agentCalls.run(
+                      { preparing: { graph, input: args[0], options } },
+                      () => original.apply(this, args)
+                    );
+                  }
+              );
+            },
+            module =>
+              this._unpatchMethod(module.ReactAgent.prototype, 'invoke'),
+            module => {
               if (
                 typeof module.ReactAgent.prototype.withConfig === 'function' &&
                 !isTrackingFactory(module.ReactAgent.prototype.withConfig)
@@ -474,6 +493,8 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
             (module: typeof PregelModule) => this._patchGraphs(module),
             (module: typeof PregelModule) => {
               this._unpatchMethod(module.Pregel.prototype, '_streamIterator');
+              this._unpatchMethod(module.Pregel.prototype, 'invoke');
+              this._unpatchMethod(module.Pregel.prototype, 'getState');
             },
             (module: typeof PregelModule) => {
               if (!isTrackingFactory(module.Pregel.prototype.withConfig))
@@ -573,6 +594,45 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   }
 
   private _patchGraphs(module: typeof PregelModule) {
+    const prototype = module.Pregel.prototype;
+    this._patchMethod(
+      prototype,
+      'getState',
+      (owners, restore) => original =>
+        new Proxy(original, {
+          apply(target, receiver, args) {
+            const invoke = () => Reflect.apply(target, receiver, args);
+            if (!hasEnabledOwner(owners, restore)) return invoke();
+            // Checkpointers receive the agent's resolved config and can reuse
+            // even that exact object for an independent graph call.
+            return agentCalls.getStore()?.preparing
+              ? agentCalls.exit(invoke)
+              : invoke();
+          },
+        })
+    );
+    this._patchMethod(
+      prototype,
+      'invoke',
+      (owners, restore) => original =>
+        new Proxy(original, {
+          apply(target, receiver, args) {
+            const invoke = () => Reflect.apply(target, receiver, args);
+            if (!hasEnabledOwner(owners, restore)) return invoke();
+            const scope = agentCalls.getStore();
+            const call = scope?.preparing;
+            if (
+              call &&
+              receiver === call.graph &&
+              args[1] &&
+              (args[1] === call.options || args[1] === call.resolved)
+            ) {
+              return agentCalls.run({ delegated: call }, invoke);
+            }
+            return scope ? agentCalls.exit(invoke) : invoke();
+          },
+        })
+    );
     // Observe the SDK's resolved configuration instead of duplicating its
     // version-dependent merging of callbacks, metadata and configurable.
     this._patchMethod(
@@ -590,12 +650,18 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
               .find(instance => instance.isEnabled());
             if (!owner) restore();
             const active = context.active();
+            const entry = agentCalls.getStore();
+            const agent =
+              entry?.delegated?.graph === receiver
+                ? entry.delegated
+                : undefined;
             if (
               !owner ||
               isTracingSuppressed(active) ||
-              isInternalWorkflow(receiver)
+              (isInternalWorkflow(receiver) && !agent)
             )
               return Reflect.apply(target, receiver, args);
+            if (agent && entry) entry.delegated = undefined;
             const manager = owner._callbackManager;
             if (!manager) {
               owner._diag.warn(
@@ -603,7 +669,9 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
               );
               return Reflect.apply(target, receiver, args);
             }
-            let state: WorkflowState | undefined;
+            let end:
+              | ((output: unknown, failure?: { error: unknown }) => void)
+              | undefined;
             try {
               const inherited = owner._getGraphConfig?.();
               const inheritedParent = getGraphContext(
@@ -640,6 +708,14 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                 const configurable = ownValue(config, 'configurable');
                 const configured = manager._configureSync(callbacks ?? []);
                 if (!configured) return;
+                const generatedMessages =
+                  agent &&
+                  getContentCaptureMode(
+                    owner.getConfig().captureContent,
+                    owner._diag
+                  ) === 'span_only'
+                    ? new WeakSet<object>()
+                    : undefined;
                 const graphCallbacks = addGraphCallbacks(
                   configured,
                   manager,
@@ -650,16 +726,31 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                     )
                       return undefined;
                     try {
-                      state = owner._startWorkflow(
+                      const parentContext = trace.getSpan(active)
+                        ? active
+                        : (parent ?? inheritedParent ?? active);
+                      const runConfig = { runName, configurable, metadata };
+                      if (agent) {
+                        const run = owner._startAgent(
+                          receiver,
+                          agent.input,
+                          runConfig,
+                          parentContext,
+                          generatedMessages
+                        );
+                        end = run.end;
+                        return run.context;
+                      }
+                      const state = owner._startWorkflow(
                         receiver,
                         input,
-                        { runName, configurable, metadata },
+                        runConfig,
                         false,
-                        trace.getSpan(active)
-                          ? active
-                          : (parent ?? inheritedParent ?? active)
+                        parentContext
                       );
-                      return state.context;
+                      end = (output, failure) =>
+                        owner._end(state, output, failure);
+                      return state.invocation.getContext();
                     } catch {
                       owner._diag.warn(
                         'LangChain: could not start graph telemetry'
@@ -667,10 +758,9 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                       return undefined;
                     }
                   },
-                  (output, failure) => {
-                    if (state) owner._end(state, output, failure);
-                  },
-                  owner._diag
+                  (output, failure) => end?.(output, failure),
+                  owner._diag,
+                  generatedMessages
                 );
                 config.callbacks = graphCallbacks;
               });
@@ -791,7 +881,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
               invocation = addToolCallbacks(
                 this.copy(),
                 manager,
-                () => currentOwner()?._getToolTelemetry(),
+                () => currentOwner()?._getTelemetry(),
                 () => currentOwner()?._diag ?? diag,
                 () =>
                   trace.getSpan(context.active())
@@ -952,6 +1042,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       | '_call'
       | 'handleToolStart'
       | '_streamIterator'
+      | 'getState'
   ) {
     const patches = workflowPatches.get(target);
     if (!patches) return;
@@ -1038,7 +1129,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     const active = state;
     let result: R;
     try {
-      result = context.with(active.context, invoke);
+      result = context.with(active.invocation.getContext(), invoke);
     } catch (error) {
       this._end(active, undefined, { error });
       throw error;
@@ -1066,51 +1157,90 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     batch: boolean,
     parent: Context
   ): WorkflowState {
-    const capture = this.getConfig().captureMessageContent === 'span_only';
-    const attributes = this._generateWorkflowAttributes(
-      target,
-      input,
-      options,
-      capture
-    );
-    const operation = GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW;
-    const name = attributes[ATTR_GEN_AI_AGENT_NAME];
-    const metricAttributes: Attributes = {
-      [ATTR_GEN_AI_OPERATION_NAME]: operation,
-    };
-    if (typeof name === 'string')
-      metricAttributes[ATTR_GEN_AI_AGENT_NAME] = name;
-    const startTime = hrTime();
-    const span = this.tracer.startSpan(
-      name ? `${operation} ${name}` : operation,
-      { kind: SpanKind.INTERNAL, attributes, startTime },
-      parent
-    );
+    let telemetry: TelemetryHandler;
+    try {
+      telemetry = this._getTelemetry();
+    } catch {
+      // Keep workflow spans when the configured meter cannot create instruments.
+      this._diag.warn('LangChain: retrying workflow telemetry without metrics');
+      telemetry = this._createTelemetry({ getMeter: createNoopMeter });
+    }
     return {
-      span,
-      context: trace.setSpan(parent, span),
-      startTime,
-      durationHistogram: this._workflowDuration,
-      metricAttributes,
-      capture,
+      invocation: telemetry.startLocalAgent({
+        operationName: GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
+        agentName:
+          this._stringConfigValue(options, 'runName') ??
+          this._stringConfigValue(target, 'name'),
+        conversationId: this._conversationId(options),
+        inputMessages: telemetry.shouldCaptureContent()
+          ? snapshotInputMessages(input, this._diag)
+          : undefined,
+        parentContext: parent,
+      }),
       batch,
-      ended: false,
+      ending: false,
     };
   }
 
-  /**
-   * Builds workflow and conversation attributes from the runnable and options,
-   * adding input messages only when content capture is enabled.
-   */
-  private _generateWorkflowAttributes(
-    target: object,
+  private _startAgent(
+    graph: object,
     input: unknown,
     options: unknown,
-    capture: boolean
-  ): Attributes {
+    parentContext: Context,
+    generatedMessages?: WeakSet<object>
+  ) {
+    const telemetry = this._getTelemetry();
+    const inputHistory = telemetry.shouldCaptureContent()
+      ? ownValue(input, 'messages')
+      : undefined;
+    const invocation = telemetry.startLocalAgent({
+      agentName: this._stringConfigValue(graph, 'name'),
+      agentDescription: this._stringConfigValue(graph, 'description'),
+      conversationId: this._conversationId(options),
+      inputMessages:
+        inputHistory != null
+          ? parseInputMessages(
+              Array.isArray(inputHistory) ? inputHistory : [inputHistory],
+              this._diag
+            )
+          : undefined,
+      parentContext,
+    });
+    return {
+      context: invocation.getContext(),
+      end: (output: unknown, failure?: { error: unknown }) => {
+        if (failure) {
+          invocation.fail({ errorType: this._errorType(failure.error) });
+          return;
+        }
+        try {
+          if (invocation.shouldCaptureContent()) {
+            // The final agent state also contains input and intermediate tool
+            // messages. Only its final answer is agent output.
+            const history = ownValue(output, 'messages');
+            const message: unknown = Array.isArray(history)
+              ? history.at(-1)
+              : undefined;
+            const last =
+              isRecord(message) && generatedMessages?.has(message)
+                ? parseOutputMessages([message], this._diag)?.[0]
+                : undefined;
+            if (last?.role === 'assistant')
+              invocation.addOutputMessages([last]);
+          }
+        } catch {
+          this._diag.warn('LangChain: could not extract agent output');
+        } finally {
+          invocation.stop();
+        }
+      },
+    };
+  }
+
+  private _conversationId(options: unknown): string | undefined {
     const configurable = this._configValue(options, 'configurable');
     const metadata = this._configValue(options, 'metadata');
-    const conversation = [
+    return [
       this._configValue(configurable, 'thread_id'),
       this._configValue(configurable, 'session_id'),
       this._configValue(configurable, 'conversation_id'),
@@ -1120,22 +1250,11 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     ].find(
       (value): value is string => typeof value === 'string' && value.length > 0
     );
-    let name = this._configValue(options, 'runName');
-    if (typeof name !== 'string' || name.trim().length === 0)
-      name = this._configValue(target, 'name');
-    const attributes: Attributes = {
-      [ATTR_GEN_AI_OPERATION_NAME]: GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
-    };
-    if (typeof name === 'string' && name.trim().length > 0)
-      attributes[ATTR_GEN_AI_AGENT_NAME] = name;
-    if (conversation !== undefined)
-      attributes[ATTR_GEN_AI_CONVERSATION_ID] = conversation;
-    if (capture) {
-      const content = messages(input, this._diag);
-      if (content !== undefined)
-        attributes[ATTR_GEN_AI_INPUT_MESSAGES] = content;
-    }
-    return attributes;
+  }
+
+  private _stringConfigValue(target: unknown, key: string): string | undefined {
+    const value = this._configValue(target, key);
+    return typeof value === 'string' && value.trim() ? value : undefined;
   }
 
   /**
@@ -1156,6 +1275,16 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     return descriptor?.value;
   }
 
+  private _errorType(error: unknown): string {
+    try {
+      const name = error instanceof Error ? error.name : undefined;
+      if (typeof name === 'string' && name) return name;
+    } catch {
+      this._diag.warn('LangChain: could not classify operation failure');
+    }
+    return '_OTHER';
+  }
+
   /**
    * Ends a workflow span once, recording failure details or opt-in output
    * content and logging telemetry errors without disrupting the application.
@@ -1165,47 +1294,27 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     output?: unknown,
     failure?: { error: unknown }
   ) {
-    if (state.ended) return;
+    if (state.ending) return;
+    state.ending = true;
+    const { invocation, batch } = state;
     // Freeze the end before content extraction or metric recording adds overhead.
     const endTime = hrTime();
-    state.ended = true;
     try {
-      if (failure) {
-        let name = '_OTHER';
-        try {
-          const errorName =
-            failure.error instanceof Error ? failure.error.name : undefined;
-          if (typeof errorName === 'string' && errorName) name = errorName;
-        } catch {
-          this._diag.warn('LangChain: could not classify operation failure');
-        }
-        state.metricAttributes[ATTR_ERROR_TYPE] = name;
-        state.span.setStatus({ code: SpanStatusCode.ERROR });
-        state.span.setAttribute(ATTR_ERROR_TYPE, name);
-      } else if (state.capture) {
-        const content = state.batch
-          ? batchOutputMessages(output, this._diag)
-          : messages(output, this._diag, 'assistant');
-        if (content !== undefined)
-          state.span.setAttribute(ATTR_GEN_AI_OUTPUT_MESSAGES, content);
+      if (!failure && invocation.shouldCaptureContent()) {
+        const messages = batch
+          ? parseBatchOutputMessages(output, this._diag)
+          : parseOutputMessages(output, this._diag);
+        if (messages) invocation.addOutputMessages(messages);
       }
     } catch {
       this._diag.warn('LangChain: could not extract operation telemetry');
-    } finally {
-      try {
-        state.durationHistogram?.record(
-          hrTimeToSeconds(hrTimeDuration(state.startTime, endTime)),
-          state.metricAttributes,
-          state.context
-        );
-      } catch {
-        this._diag.warn('LangChain: could not record workflow duration');
-      }
-      try {
-        state.span.end(endTime);
-      } catch {
-        this._diag.warn('LangChain: could not end operation telemetry');
-      }
+    }
+    try {
+      if (failure)
+        invocation.fail({ errorType: this._errorType(failure.error) }, endTime);
+      else invocation.stop(endTime);
+    } catch {
+      this._diag.warn('LangChain: could not finish workflow telemetry');
     }
   }
 }

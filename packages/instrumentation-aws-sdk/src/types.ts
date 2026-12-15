@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { Span } from '@opentelemetry/api';
+import type { ContentCaptureMode } from '@opentelemetry/genai-util';
 import { InstrumentationConfig } from '@opentelemetry/instrumentation';
 
 export type CommandInput = Record<string, any>;
@@ -83,6 +84,13 @@ export interface AwsSdkInstrumentationConfig extends InstrumentationConfig {
   dynamoDBStatementSerializer?: AwsSdkDynamoDBStatementSerializer;
 
   /**
+   * SNS phone numbers are masked in messaging destination attributes. Set this
+   * to `true` to capture the full number in
+   * `aws.sns.destination.phone_number`. The full value is personal data.
+   */
+  snsCaptureFullPhoneNumber?: boolean;
+
+  /**
    * Most aws operation use http request under the hood.
    * if http instrumentation is enabled, each aws operation will also create
    * an http/s child describing the communication with amazon servers.
@@ -104,13 +112,14 @@ export interface AwsSdkInstrumentationConfig extends InstrumentationConfig {
   sqsExtractContextPropagationFromPayload?: boolean;
 
   /**
-   * Controls capturing of GenAI message content (prompts, completions, tool
-   * calls and system instructions) for Bedrock Runtime operations.
-   * - `'none'`: no content is captured (default).
-   * - `'span_only'`: content is captured on span attributes.
+   * Controls capturing of GenAI content (prompts, completions, tool calls and
+   * system instructions) for Bedrock Runtime operations.
    *
-   * The `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` environment
-   * variable takes precedence over this option when set.
+   * When specified, overrides `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` for
+   * this instrumentation. Omit (`undefined`) to inherit the environment
+   * variable, which defaults to `'no_content'`.
+   * - `'no_content'`: no content is captured (default).
+   * - `'span_only'`: content is captured on span attributes.
    */
-  captureMessageContent?: 'none' | 'span_only';
+  captureContent?: ContentCaptureMode;
 }
