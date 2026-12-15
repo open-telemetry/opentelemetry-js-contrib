@@ -11,7 +11,13 @@
 
 import { SpanStatusCode } from '@opentelemetry/api';
 import { getTestSpans } from '@opentelemetry/contrib-test-utils';
-import { TelemetryHandler } from '@opentelemetry/genai-util';
+import {
+  ATTR_GEN_AI_OUTPUT_TYPE,
+  ATTR_GEN_AI_PROMPT_VARIABLES,
+  GEN_AI_OUTPUT_TYPE_VALUE_JSON,
+  GEN_AI_OUTPUT_TYPE_VALUE_TEXT,
+  TelemetryHandler,
+} from '@opentelemetry/genai-util';
 import {
   AggregationTemporality,
   DataPointType,
@@ -23,6 +29,7 @@ import { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { expect } from 'expect';
 import {
   extractContentBlock,
+  extractConverseRequest,
   extractInvokeModelRequest,
   isEmbeddingInvocation,
   extractInvokeModelResponse,
@@ -84,6 +91,67 @@ describe('Bedrock Runtime extractors', () => {
       // drain
     }
   }
+
+  describe('Converse request extraction', () => {
+    it('maps json_schema, json, and text output formats to gen_ai.output.type', () => {
+      expect(
+        extractConverseRequest(
+          {
+            outputConfig: {
+              textFormat: {
+                type: 'json_schema',
+                structure: { jsonSchema: { schema: '{}' } },
+              },
+            },
+          },
+          false
+        ).attributes
+      ).toEqual({ [ATTR_GEN_AI_OUTPUT_TYPE]: GEN_AI_OUTPUT_TYPE_VALUE_JSON });
+
+      expect(
+        extractConverseRequest(
+          { outputConfig: { textFormat: { type: 'json' } } },
+          false
+        ).attributes
+      ).toEqual({ [ATTR_GEN_AI_OUTPUT_TYPE]: GEN_AI_OUTPUT_TYPE_VALUE_JSON });
+
+      expect(
+        extractConverseRequest(
+          { outputConfig: { textFormat: { type: 'text' } } },
+          false
+        ).attributes
+      ).toEqual({ [ATTR_GEN_AI_OUTPUT_TYPE]: GEN_AI_OUTPUT_TYPE_VALUE_TEXT });
+    });
+
+    it('serializes promptVariables as a JSON map under gen_ai.prompt.variables when content capture is enabled', () => {
+      const input = {
+        promptVariables: {
+          user_name: { text: 'Alice' },
+          language: { text: 'French' },
+          ignored: {},
+        },
+      };
+
+      const captured = extractConverseRequest(input, true);
+      expect(captured.attributes).toEqual({
+        [ATTR_GEN_AI_PROMPT_VARIABLES]: JSON.stringify({
+          user_name: 'Alice',
+          language: 'French',
+        }),
+      });
+
+      const uncaptured = extractConverseRequest(input, false);
+      expect(uncaptured.attributes).not.toHaveProperty(
+        ATTR_GEN_AI_PROMPT_VARIABLES
+      );
+
+      const empty = extractConverseRequest(
+        { promptVariables: { empty: {} } },
+        true
+      );
+      expect(empty.attributes).not.toHaveProperty(ATTR_GEN_AI_PROMPT_VARIABLES);
+    });
+  });
 
   describe('InvokeModel token usage', () => {
     it('includes cached tokens in the input token count', () => {

@@ -351,19 +351,6 @@ export const ATTR_FAAS_INVOKED_REGION = 'faas.invoked_region' as const;
 export const ATTR_GEN_AI_OPERATION_NAME = 'gen_ai.operation.name' as const;
 
 /**
- * Represents the content type requested by the client.
- *
- * @note This attribute **SHOULD** be used when the client requests output of a specific type. The model may return zero or more outputs of this type.
- * This attribute specifies the output modality and not the actual output format. For example, if an image is requested, the actual output could be a URL pointing to an image file.
- * Additional output format details may be recorded in the future in the `gen_ai.output.{type}.*` attributes.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- *
- * @deprecated Moved to the [OpenTelemetry GenAI semantic conventions repository](https://github.com/open-telemetry/semantic-conventions-genai).
- */
-export const ATTR_GEN_AI_OUTPUT_TYPE = 'gen_ai.output.type' as const;
-
-/**
  * The Generative AI provider as identified by the client or server instrumentation.
  *
  * @note The attribute **SHOULD** be set based on the instrumentation's best

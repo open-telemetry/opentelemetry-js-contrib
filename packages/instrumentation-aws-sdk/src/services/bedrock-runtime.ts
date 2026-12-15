@@ -8,9 +8,10 @@ import {
   DiagLogger,
   diag,
   HrTime,
-  Meter,
+  MeterProvider,
   Span,
   Tracer,
+  TracerProvider,
 } from '@opentelemetry/api';
 import {
   TelemetryHandler,
@@ -70,15 +71,20 @@ type Invocation = InferenceInvocation | EmbeddingInvocation;
  * consumed.
  */
 export class BedrockRuntimeServiceExtension implements ServiceExtension {
-  private _meter?: Meter;
+  private _tracerProvider?: TracerProvider;
+  private _meterProvider?: MeterProvider;
   private _handler?: TelemetryHandler;
-  private _handlerTracer?: Tracer;
   private _handlerCaptureMode?: string;
   private _diag: DiagLogger = diag;
   private readonly _invocations = new WeakMap<NormalizedRequest, Invocation>();
 
-  updateMetricInstruments(meter: Meter) {
-    this._meter = meter;
+  setTracerProvider(tracerProvider: TracerProvider): void {
+    this._tracerProvider = tracerProvider;
+    this._handler = undefined;
+  }
+
+  setMeterProvider(meterProvider: MeterProvider): void {
+    this._meterProvider = meterProvider;
     this._handler = undefined;
   }
 
@@ -128,9 +134,9 @@ export class BedrockRuntimeServiceExtension implements ServiceExtension {
       isIncoming: false,
       isStream,
       spanAttributes,
-      startSpan: (tracer, parentContext, attributes) =>
+      startSpan: (_tracer, parentContext, attributes) =>
         this.startSpan(
-          this.getHandler(tracer, config),
+          this.getHandler(config),
           request,
           parentContext,
           attributes
@@ -158,10 +164,8 @@ export class BedrockRuntimeServiceExtension implements ServiceExtension {
       fail: (error: unknown) => {
         // The endpoint has been resolved by the time the request fails.
         recordServerAddress(invocation, request.endpoint);
-        const exception = error instanceof Error ? error : undefined;
         invocation.fail({
-          exception,
-          statusDescription: exception?.message,
+          exception: error instanceof Error ? error : undefined,
         });
       },
     };
@@ -170,7 +174,7 @@ export class BedrockRuntimeServiceExtension implements ServiceExtension {
   responseHook(
     response: NormalizedResponse,
     span: Span,
-    tracer: Tracer,
+    _tracer: Tracer,
     config: AwsSdkInstrumentationConfig,
     _startTime: HrTime
   ) {
@@ -186,7 +190,7 @@ export class BedrockRuntimeServiceExtension implements ServiceExtension {
     }
     recordServerAddress(invocation, request.endpoint);
 
-    const handler = this.getHandler(tracer, config);
+    const handler = this.getHandler(config);
     try {
       switch (request.commandName) {
         case 'Converse':
@@ -353,28 +357,20 @@ export class BedrockRuntimeServiceExtension implements ServiceExtension {
     }
   }
 
-  // The handler records metrics with the instrumentation's meter and is rebuilt
-  // when the meter, the tracer or the content capture configuration changes.
-  private getHandler(
-    tracer: Tracer,
-    config: AwsSdkInstrumentationConfig
-  ): TelemetryHandler {
+  // The handler uses the instrumentation's providers so genai-util preserves
+  // GEN_AI_SCHEMA_URL on Bedrock spans and metrics, and is rebuilt when a
+  // provider or the content capture configuration changes.
+  private getHandler(config: AwsSdkInstrumentationConfig): TelemetryHandler {
     const captureMode = config.captureMessageContent;
-    if (
-      !this._handler ||
-      this._handlerTracer !== tracer ||
-      this._handlerCaptureMode !== captureMode
-    ) {
-      const meter = this._meter;
+    if (!this._handler || this._handlerCaptureMode !== captureMode) {
       this._handler = new TelemetryHandler({
         instrumentationName: PACKAGE_NAME,
         instrumentationVersion: PACKAGE_VERSION,
-        tracerProvider: { getTracer: () => tracer },
-        meterProvider: meter ? { getMeter: () => meter } : undefined,
+        tracerProvider: this._tracerProvider,
+        meterProvider: this._meterProvider,
         diag: this._diag,
         config: { captureMessageContent: captureMode },
       });
-      this._handlerTracer = tracer;
       this._handlerCaptureMode = captureMode;
     }
     return this._handler;

@@ -199,6 +199,7 @@ describe('instrumentation-aws-sdk-v3 (client-s3)', () => {
           'MS95GTS7KXQ34X2S'
         );
         expect(span.name).toEqual('S3.PutObject');
+        expect(span.instrumentationScope.schemaUrl).toBeUndefined();
       }
     });
   });

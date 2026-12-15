@@ -3,8 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import {
+  MeterProvider,
   Span,
   SpanKind,
+  TracerProvider,
   context,
   trace,
   diag,
@@ -541,8 +543,8 @@ export class AwsInstrumentation extends InstrumentationBase<AwsSdkInstrumentatio
                       code: SpanStatusCode.ERROR,
                       message: err.message,
                     });
+                    span.recordException(err);
                   }
-                  span.recordException(err);
                   self._callUserExceptionResponseHook(
                     span,
                     normalizedRequest,
@@ -585,6 +587,16 @@ export class AwsInstrumentation extends InstrumentationBase<AwsSdkInstrumentatio
     } else {
       return originalFunction();
     }
+  }
+
+  override setTracerProvider(tracerProvider: TracerProvider): void {
+    super.setTracerProvider(tracerProvider);
+    this.servicesExtensions?.setTracerProvider(tracerProvider);
+  }
+
+  override setMeterProvider(meterProvider: MeterProvider): void {
+    super.setMeterProvider(meterProvider);
+    this.servicesExtensions?.setMeterProvider(meterProvider);
   }
 
   override _updateMetricInstruments() {

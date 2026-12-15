@@ -213,6 +213,9 @@ describe('Bedrock', () => {
         }
       );
       expect(converseSpans.length).toBe(1);
+      expect(converseSpans[0].instrumentationScope.schemaUrl).toMatch(
+        /^https:\/\/opentelemetry\.io\/schemas\//
+      );
       expect(converseSpans[0].attributes).toMatchObject({
         [ATTR_GEN_AI_PROVIDER_NAME]: GEN_AI_PROVIDER_NAME_VALUE_AWS_BEDROCK,
         [ATTR_GEN_AI_OPERATION_NAME]: GEN_AI_OPERATION_NAME_VALUE_CHAT,
@@ -322,8 +325,9 @@ describe('Bedrock', () => {
         ).rejects.toMatchObject({ name: 'ValidationException' });
 
         const span = getSpan('chat does-not-exist');
-        expect(span.status.code).toBe(SpanStatusCode.ERROR);
+        expect(span.status).toEqual({ code: SpanStatusCode.ERROR });
         expect(span.attributes['error.type']).toBe('ValidationException');
+        expect(span.events).toEqual([]);
       });
     });
 
@@ -408,6 +412,9 @@ describe('Bedrock', () => {
         }
       );
       expect(converseSpans.length).toBe(1);
+      expect(converseSpans[0].instrumentationScope.schemaUrl).toMatch(
+        /^https:\/\/opentelemetry\.io\/schemas\//
+      );
       expect(converseSpans[0].attributes).toMatchObject({
         [ATTR_GEN_AI_PROVIDER_NAME]: GEN_AI_PROVIDER_NAME_VALUE_AWS_BEDROCK,
         [ATTR_GEN_AI_OPERATION_NAME]: GEN_AI_OPERATION_NAME_VALUE_CHAT,
@@ -550,11 +557,10 @@ describe('Bedrock', () => {
         expect(span.ended).toBe(true);
         expect(span.status).toEqual({
           code: SpanStatusCode.ERROR,
-          message: 'The provided model identifier is invalid.',
         });
         expect(span.attributes['error.type']).toBe('ValidationException');
         expect(span.attributes['http.response.status_code']).toBe(400);
-        expect(span.events.map(e => e.name)).toEqual(['exception']);
+        expect(span.events).toEqual([]);
         expect(
           warnings.filter(w => w.includes(span.spanContext().spanId))
         ).toEqual([]);
@@ -1325,6 +1331,9 @@ describe('Bedrock', () => {
     await meterProvider.forceFlush();
     const [resourceMetrics] = metricExporter.getMetrics();
     expect(resourceMetrics.scopeMetrics.length).toBe(1);
+    expect(resourceMetrics.scopeMetrics[0].scope.schemaUrl).toMatch(
+      /^https:\/\/opentelemetry\.io\/schemas\//
+    );
     const metrics = resourceMetrics.scopeMetrics[0].metrics;
     const byName = (name: string) => {
       const found = metrics.filter(m => m.descriptor.name === name);

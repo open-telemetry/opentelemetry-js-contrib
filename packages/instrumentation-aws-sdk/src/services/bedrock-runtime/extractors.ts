@@ -3,21 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { Attributes } from '@opentelemetry/api';
-import type {
-  ChatMessage,
-  EmbeddingInvocation,
-  FinishReason,
-  InferenceInvocation,
-  InferenceRequestOptions,
-  MessagePart,
-  OutputMessage,
-  SystemInstructionPart,
-  TokenUsageDetails,
-} from '@opentelemetry/genai-util';
 import {
-  ATTR_AWS_BEDROCK_GUARDRAIL_ID,
   ATTR_GEN_AI_OUTPUT_TYPE,
-} from '../../semconv';
+  ATTR_GEN_AI_PROMPT_VARIABLES,
+  GEN_AI_OUTPUT_TYPE_VALUE_JSON,
+  GEN_AI_OUTPUT_TYPE_VALUE_TEXT,
+  type ChatMessage,
+  type EmbeddingInvocation,
+  type FinishReason,
+  type InferenceInvocation,
+  type InferenceRequestOptions,
+  type MessagePart,
+  type OutputMessage,
+  type SystemInstructionPart,
+  type TokenUsageDetails,
+} from '@opentelemetry/genai-util';
+import { ATTR_AWS_BEDROCK_GUARDRAIL_ID } from '../../semconv';
 
 type AnyRecord = Record<string, any>;
 
@@ -425,12 +426,13 @@ export function extractConverseRequest(
   const textFormat = isRecord(input.outputConfig)
     ? input.outputConfig.textFormat
     : undefined;
-  if (textFormat) {
-    const format = String(
-      isRecord(textFormat) ? textFormat.type : textFormat
-    ).toLowerCase();
-    if (format === 'json' || format === 'text') {
-      attributes[ATTR_GEN_AI_OUTPUT_TYPE] = format;
+  const rawFormat = isRecord(textFormat) ? textFormat.type : textFormat;
+  if (typeof rawFormat === 'string') {
+    const format = rawFormat.toLowerCase();
+    if (format === 'json_schema' || format === GEN_AI_OUTPUT_TYPE_VALUE_JSON) {
+      attributes[ATTR_GEN_AI_OUTPUT_TYPE] = GEN_AI_OUTPUT_TYPE_VALUE_JSON;
+    } else if (format === GEN_AI_OUTPUT_TYPE_VALUE_TEXT) {
+      attributes[ATTR_GEN_AI_OUTPUT_TYPE] = GEN_AI_OUTPUT_TYPE_VALUE_TEXT;
     }
   }
 
@@ -438,10 +440,14 @@ export function extractConverseRequest(
   if (!captureContent) return data;
 
   if (isRecord(input.promptVariables)) {
+    const variables: Record<string, string> = {};
     for (const [name, value] of Object.entries(input.promptVariables)) {
       if (isRecord(value) && value.text !== undefined) {
-        attributes[`gen_ai.prompt.variable.${name}`] = String(value.text);
+        variables[name] = String(value.text);
       }
+    }
+    if (Object.keys(variables).length > 0) {
+      attributes[ATTR_GEN_AI_PROMPT_VARIABLES] = JSON.stringify(variables);
     }
   }
 

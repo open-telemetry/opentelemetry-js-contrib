@@ -7,10 +7,12 @@ import {
   DiagLogger,
   HrTime,
   Meter,
+  MeterProvider,
   Span,
   SpanAttributes,
   SpanKind,
   Tracer,
+  TracerProvider,
 } from '@opentelemetry/api';
 import {
   AwsSdkInstrumentationConfig,
@@ -30,7 +32,7 @@ export interface ExtensionSpan {
   // itself once the stream is consumed.
   end: () => void;
   // fail - complete the span with an error (including its error status) and end it. Called by the
-  // middleware when the request fails, after it recorded the exception and ran the user's exception hook.
+  // middleware when the request fails, after running the user's exception hook.
   fail: (error: unknown) => void;
 }
 
@@ -79,4 +81,8 @@ export interface ServiceExtension {
   ) => any | undefined;
 
   updateMetricInstruments?: (meter: Meter) => void;
+
+  setTracerProvider?: (tracerProvider: TracerProvider) => void;
+
+  setMeterProvider?: (meterProvider: MeterProvider) => void;
 }
