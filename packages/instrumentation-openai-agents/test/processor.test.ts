@@ -84,16 +84,28 @@ describe('OpenAIAgentsTracingProcessor lifecycle & hierarchy', () => {
 
     assert.strictEqual(runSpan.name, 'invoke_runner');
     assert.strictEqual(runSpan.attributes[ATTR_GEN_AI_AGENT_NAME], undefined);
-    assert.strictEqual(runSpan.attributes[ATTR_GEN_AI_CONVERSATION_ID], 'conv-42');
+    assert.strictEqual(
+      runSpan.attributes[ATTR_GEN_AI_CONVERSATION_ID],
+      'conv-42'
+    );
     assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_AGENT_NAME], 'triage');
-    assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_CONVERSATION_ID], 'conv-42');
-    assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_OUTPUT_TYPE], undefined);
+    assert.strictEqual(
+      agentSpan.attributes[ATTR_GEN_AI_CONVERSATION_ID],
+      'conv-42'
+    );
+    assert.strictEqual(
+      agentSpan.attributes[ATTR_GEN_AI_OUTPUT_TYPE],
+      undefined
+    );
     assert.strictEqual(
       toolSpan.attributes[ATTR_GEN_AI_TOOL_NAME],
       'lookup_order'
     );
     assert.strictEqual(toolSpan.attributes[ATTR_GEN_AI_AGENT_NAME], 'triage');
-    assert.strictEqual(toolSpan.attributes[ATTR_GEN_AI_CONVERSATION_ID], 'conv-42');
+    assert.strictEqual(
+      toolSpan.attributes[ATTR_GEN_AI_CONVERSATION_ID],
+      'conv-42'
+    );
     assert.strictEqual(
       agentSpan.parentSpanContext?.spanId,
       runSpan.spanContext().spanId

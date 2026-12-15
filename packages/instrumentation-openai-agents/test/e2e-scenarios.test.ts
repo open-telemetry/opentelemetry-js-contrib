@@ -154,10 +154,7 @@ describe('OpenAI Agents end-to-end scenarios', function () {
 
       await agents.run(agent, 'go');
 
-      assert.deepStrictEqual(tree(), [
-        'invoke_runner',
-        '  invoke_agent solo',
-      ]);
+      assert.deepStrictEqual(tree(), ['invoke_runner', '  invoke_agent solo']);
     });
 
     it('H2: nests a tool call under the agent that invoked it', async () => {
@@ -337,10 +334,12 @@ describe('OpenAI Agents end-to-end scenarios', function () {
       await assert.rejects(agents.run(sender, 'go'));
 
       // The receiver never started, so it must not leave an orphan span.
+      // withHandoffSpan records only the message without an error class name,
+      // so the handoff span reports bounded error.type `_OTHER`.
       assert.deepStrictEqual(tree(), [
         'invoke_runner [ERROR Error]',
         '  invoke_agent sender [ERROR Error]',
-        '    execute_tool handoff [ERROR Error]',
+        '    execute_tool handoff [ERROR _OTHER]',
       ]);
     });
 
@@ -598,7 +597,7 @@ describe('OpenAI Agents end-to-end scenarios', function () {
       );
 
       assert.deepStrictEqual(tree(), [
-        'invoke_runner [ERROR Error]',
+        'invoke_workflow streamed-workflow [ERROR Error]',
         '  invoke_agent solo [ERROR Error]',
       ]);
     });

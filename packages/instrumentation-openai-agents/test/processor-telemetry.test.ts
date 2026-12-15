@@ -152,9 +152,15 @@ describe('OpenAIAgentsTracingProcessor telemetry, transfers & content capture', 
       agentSpan.attributes[ATTR_GEN_AI_REQUEST_MODEL],
       undefined
     );
-    assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_REQUEST_TEMPERATURE], 0.2);
+    assert.strictEqual(
+      agentSpan.attributes[ATTR_GEN_AI_REQUEST_TEMPERATURE],
+      0.2
+    );
     assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_REQUEST_TOP_P], 0.9);
-    assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_REQUEST_MAX_TOKENS], 256);
+    assert.strictEqual(
+      agentSpan.attributes[ATTR_GEN_AI_REQUEST_MAX_TOKENS],
+      256
+    );
 
     const handoffSpan = exporter
       .getFinishedSpans()
@@ -370,10 +376,19 @@ describe('OpenAIAgentsTracingProcessor telemetry, transfers & content capture', 
     });
 
     const [agentSpan] = exporter.getFinishedSpans();
-    assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_REQUEST_MODEL], 'gpt-4o');
-    assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_REQUEST_TEMPERATURE], 0.5);
+    assert.strictEqual(
+      agentSpan.attributes[ATTR_GEN_AI_REQUEST_MODEL],
+      'gpt-4o'
+    );
+    assert.strictEqual(
+      agentSpan.attributes[ATTR_GEN_AI_REQUEST_TEMPERATURE],
+      0.5
+    );
     assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_REQUEST_TOP_P], 0.8);
-    assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_REQUEST_MAX_TOKENS], 512);
+    assert.strictEqual(
+      agentSpan.attributes[ATTR_GEN_AI_REQUEST_MAX_TOKENS],
+      512
+    );
     assert.strictEqual(
       agentSpan.attributes[ATTR_GEN_AI_REQUEST_FREQUENCY_PENALTY],
       0.1
@@ -462,7 +477,12 @@ describe('OpenAIAgentsTracingProcessor telemetry, transfers & content capture', 
     );
     assert.deepStrictEqual(
       JSON.parse(String(agentSpan.attributes[ATTR_GEN_AI_OUTPUT_MESSAGES])),
-      [{ role: 'assistant', parts: [{ type: 'text', content: 'Final answer' }] }]
+      [
+        {
+          role: 'assistant',
+          parts: [{ type: 'text', content: 'Final answer' }],
+        },
+      ]
     );
   });
 
@@ -552,7 +572,10 @@ describe('OpenAIAgentsTracingProcessor telemetry, transfers & content capture', 
 
     const [toolSpanA, toolSpanB, agentSpan, lateSpan, secondRunSpan] =
       exporter.getFinishedSpans();
-    assert.strictEqual(agentSpan.attributes[ATTR_GEN_AI_TOOL_CALL_ID], undefined);
+    assert.strictEqual(
+      agentSpan.attributes[ATTR_GEN_AI_TOOL_CALL_ID],
+      undefined
+    );
     assert.strictEqual(
       agentSpan.attributes[ATTR_GEN_AI_AGENT_DESCRIPTION],
       'Routes customer requests'
@@ -578,7 +601,10 @@ describe('OpenAIAgentsTracingProcessor telemetry, transfers & content capture', 
       lateSpan.attributes[ATTR_GEN_AI_AGENT_DESCRIPTION],
       'Handles billing escalations'
     );
-    assert.strictEqual(lateSpan.attributes[ATTR_GEN_AI_REQUEST_MODEL], 'gpt-4o');
+    assert.strictEqual(
+      lateSpan.attributes[ATTR_GEN_AI_REQUEST_MODEL],
+      'gpt-4o'
+    );
     assert.ok(lateSpan.attributes[ATTR_GEN_AI_TOOL_DEFINITIONS]);
     assert.strictEqual(
       secondRunSpan.attributes[ATTR_GEN_AI_REQUEST_MODEL],

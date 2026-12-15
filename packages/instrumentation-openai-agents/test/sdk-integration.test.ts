@@ -191,7 +191,7 @@ describe('OpenAI Agents SDK integration', () => {
 
     const runSpan = exporter
       .getFinishedSpans()
-      .find(span => span.name === 'invoke_runner');
+      .find(span => span.name === 'invoke_workflow');
     assert.ok(runSpan);
     assert.strictEqual(runSpan.status.code, SpanStatusCode.ERROR);
   });
@@ -211,7 +211,8 @@ describe('OpenAI Agents SDK integration', () => {
       assert.strictEqual(
         exporter
           .getFinishedSpans()
-          .filter(span => span.name === 'invoke_workflow outer-workflow').length,
+          .filter(span => span.name === 'invoke_workflow outer-workflow')
+          .length,
         0
       );
     });

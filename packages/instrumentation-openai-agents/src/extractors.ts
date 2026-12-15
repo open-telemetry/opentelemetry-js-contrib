@@ -36,9 +36,7 @@ export interface ExtractedAgentTools {
 }
 
 export function asObject<T extends object>(value: unknown): T | undefined {
-  return value !== null && typeof value === 'object'
-    ? (value as T)
-    : undefined;
+  return value !== null && typeof value === 'object' ? (value as T) : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

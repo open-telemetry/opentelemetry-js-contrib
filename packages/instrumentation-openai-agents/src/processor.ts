@@ -5,7 +5,10 @@
 
 import { context, createContextKey } from '@opentelemetry/api';
 import type { Context, DiagLogger, TimeInput } from '@opentelemetry/api';
-import type { TelemetryHandler, ToolInvocation } from '@opentelemetry/genai-util';
+import type {
+  TelemetryHandler,
+  ToolInvocation,
+} from '@opentelemetry/genai-util';
 import { toInvocationError, toRunInvocationError } from './errors';
 import {
   extractAgentTools,
