@@ -16,7 +16,7 @@ import { DataPointType, MeterProvider } from '@opentelemetry/sdk-metrics';
 import { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
 import { FakeEmbeddings, FakeVectorStore } from '@langchain/core/utils/testing';
 import { RunnableLambda, RunnableSequence } from '@langchain/core/runnables';
-import { BaseRetriever } from '@langchain/core/retrievers';
+import type { BaseRetriever } from '@langchain/core/retrievers';
 import * as sinon from 'sinon';
 
 describe('LangChain memory retrieval', () => {
@@ -108,24 +108,28 @@ describe('LangChain memory retrieval', () => {
     const embeddings = new FakeEmbeddings();
     const memory = new MemoryVectorStore(embeddings).asRetriever();
     const other = new FakeVectorStore(embeddings).asRetriever();
-    const hook = sinon.spy(BaseRetriever.prototype, 'invoke');
-    try {
-      const options = { tags: ['lookup'] };
-      for (const retriever of [other, memory]) {
+    const options = { tags: ['lookup'] };
+    for (const retriever of [other, memory]) {
+      // Classic and the test can resolve different copies of @langchain/core.
+      const base: BaseRetriever = Object.getPrototypeOf(
+        Object.getPrototypeOf(retriever)
+      );
+      const hook = sinon.spy(base, 'invoke');
+      try {
         const result = retriever.invoke('query', options);
         assert.ok(hook.calledOn(retriever));
         assert.deepEqual(hook.lastCall.args, ['query', options]);
         assert.equal(result, hook.lastCall.returnValue);
         await result;
+        assert.equal(hook.callCount, 1);
+      } finally {
+        hook.restore();
       }
-      assert.equal(hook.callCount, 2);
-      assert.deepEqual(
-        getTestSpans().map(span => span.name),
-        ['retrieval']
-      );
-    } finally {
-      hook.restore();
     }
+    assert.deepEqual(
+      getTestSpans().map(span => span.name),
+      ['retrieval']
+    );
   });
 
   it('preserves the original error without recording its message or a result', async () => {
