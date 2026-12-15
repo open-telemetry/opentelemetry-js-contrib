@@ -121,6 +121,23 @@ describe('lru-memoizer instrumentation', () => {
         expect(loads).toBe(2);
       }
     });
+
+    it('should proxy property assignments to the original memoized function', () => {
+      const memoizedFoo = memoizer({
+        max: 10,
+        load: (_param: unknown, callback: MemoizerTestCallback) => {
+          callback(null as any, 'result');
+        },
+        hash: () => 'bar',
+      } as any) as any;
+
+      const replacement = () => ['replaced'];
+      memoizedFoo.keys = replacement;
+
+      // the assignment goes through the setter and is read back through the getter
+      expect(memoizedFoo.keys).toBe(replacement);
+      expect(memoizedFoo.keys()).toEqual(['replaced']);
+    });
   });
 
   describe('sync', () => {
