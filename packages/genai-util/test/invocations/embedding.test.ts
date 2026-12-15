@@ -10,6 +10,7 @@ import {
   ATTR_SERVER_ADDRESS,
   ATTR_SERVER_PORT,
 } from '@opentelemetry/semantic-conventions';
+import { DataPointType } from '@opentelemetry/sdk-metrics';
 import { TelemetryHandler } from '../../src/handler';
 import {
   ATTR_GEN_AI_PROVIDER_NAME,
@@ -20,7 +21,8 @@ import {
   ATTR_GEN_AI_EMBEDDINGS_DIMENSION_COUNT,
   ATTR_GEN_AI_USAGE_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
-  METRIC_GEN_AI_CLIENT_OPERATION_DURATION,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+  METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
   GEN_AI_OPERATION_NAME_VALUE_EMBEDDINGS,
 } from '../../src/semconv';
 import {
@@ -80,12 +82,20 @@ describe('EmbeddingInvocation', () => {
     const { resourceMetrics } = await ctx.metricReader.collect();
     const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
     const durationMetric = metrics.find(
-      m => m.descriptor.name === METRIC_GEN_AI_CLIENT_OPERATION_DURATION
+      m => m.descriptor.name === METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION
     );
     assert.ok(durationMetric);
+    const inputTokensMetric = metrics.find(
+      m =>
+        m.descriptor.name ===
+        METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS
+    );
+    assert.ok(inputTokensMetric?.dataPointType === DataPointType.HISTOGRAM);
+    assert.strictEqual(inputTokensMetric.dataPoints[0].value.count, 1);
+    assert.strictEqual(inputTokensMetric.dataPoints[0].value.sum, 0);
   });
 
-  it('should mark span as error and record operation duration with error type on failure', async () => {
+  it('should mark span as error and record embeddings metrics with error type on failure', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
@@ -115,26 +125,35 @@ describe('EmbeddingInvocation', () => {
 
     const { resourceMetrics } = await ctx.metricReader.collect();
     const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
-    const durationMetric = metrics.find(
-      m => m.descriptor.name === METRIC_GEN_AI_CLIENT_OPERATION_DURATION
-    );
-
-    assert.ok(durationMetric);
-    const dataPoint = durationMetric.dataPoints[0];
-    assert.strictEqual(
-      dataPoint.attributes[ATTR_GEN_AI_PROVIDER_NAME],
-      'openai'
-    );
-    assert.strictEqual(
-      dataPoint.attributes[ATTR_GEN_AI_OPERATION_NAME],
-      GEN_AI_OPERATION_NAME_VALUE_EMBEDDINGS
-    );
-    assert.strictEqual(
-      dataPoint.attributes[ATTR_GEN_AI_REQUEST_MODEL],
-      'text-embedding-3-small'
-    );
-    // The metric must report the same `error.type` as the span, not `_OTHER`.
-    assert.strictEqual(dataPoint.attributes[ATTR_ERROR_TYPE], 'Error');
+    for (const metricName of [
+      METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+      METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
+    ]) {
+      const metric = metrics.find(m => m.descriptor.name === metricName);
+      assert.ok(metric, metricName);
+      const dataPoint = metric.dataPoints[0];
+      assert.strictEqual(
+        dataPoint.attributes[ATTR_GEN_AI_PROVIDER_NAME],
+        'openai',
+        metricName
+      );
+      assert.strictEqual(
+        dataPoint.attributes[ATTR_GEN_AI_OPERATION_NAME],
+        GEN_AI_OPERATION_NAME_VALUE_EMBEDDINGS,
+        metricName
+      );
+      assert.strictEqual(
+        dataPoint.attributes[ATTR_GEN_AI_REQUEST_MODEL],
+        'text-embedding-3-small',
+        metricName
+      );
+      // The metric must report the same `error.type` as the span, not `_OTHER`.
+      assert.strictEqual(
+        dataPoint.attributes[ATTR_ERROR_TYPE],
+        'Error',
+        metricName
+      );
+    }
   });
 
   it('should format span name correctly when requestModel is omitted or provided', () => {
@@ -251,7 +270,10 @@ describe('EmbeddingInvocation', () => {
     const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
     assert.deepStrictEqual(
       metrics.map(m => m.descriptor.name).sort(),
-      [METRIC_GEN_AI_CLIENT_OPERATION_DURATION].sort()
+      [
+        METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+        METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
+      ].sort()
     );
 
     // Every metric must be recorded through `_getMetricAttributes`: one that builds its
@@ -357,7 +379,42 @@ describe('EmbeddingInvocation', () => {
       );
     });
 
-    it('should not record token metrics for embedding invocations', async () => {
+    it('should record gen_ai.client.embeddings.operation.input_tokens and no inference token metrics', async () => {
+      const handler = new TelemetryHandler({
+        instrumentationName: 'test-instrumentation',
+        instrumentationVersion: '1.0.0',
+        tracerProvider: ctx.tracerProvider,
+        meterProvider: ctx.meterProvider,
+      });
+
+      const invocation = handler.startEmbedding({
+        providerName: 'openai',
+        requestModel: 'text-embedding-3-small',
+      });
+      invocation.setUsage(100);
+      invocation.stop();
+
+      const { resourceMetrics } = await ctx.metricReader.collect();
+      const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
+      assert.deepStrictEqual(
+        metrics.map(m => m.descriptor.name).sort(),
+        [
+          METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION,
+          METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS,
+        ].sort()
+      );
+      const tokenMetric = metrics.find(
+        m =>
+          m.descriptor.name ===
+          METRIC_GEN_AI_CLIENT_EMBEDDINGS_OPERATION_INPUT_TOKENS
+      );
+      assert.ok(tokenMetric?.dataPointType === DataPointType.HISTOGRAM);
+      assert.strictEqual(tokenMetric.dataPoints.length, 1);
+      assert.strictEqual(tokenMetric.dataPoints[0].value.count, 1);
+      assert.strictEqual(tokenMetric.dataPoints[0].value.sum, 100);
+    });
+
+    it('should skip negative token counts on embeddings token histogram', async () => {
       const handler = new TelemetryHandler({
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
@@ -368,14 +425,14 @@ describe('EmbeddingInvocation', () => {
       const invocation = handler.startEmbedding({
         providerName: 'openai',
       });
-      invocation.setUsage(100);
+      invocation.setUsage(-10);
       invocation.stop();
 
       const { resourceMetrics } = await ctx.metricReader.collect();
       const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
       assert.deepStrictEqual(
         metrics.map(m => m.descriptor.name),
-        [METRIC_GEN_AI_CLIENT_OPERATION_DURATION]
+        [METRIC_GEN_AI_CLIENT_EMBEDDINGS_DURATION]
       );
     });
   });

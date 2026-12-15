@@ -3,6 +3,13 @@
 [![NPM Published Version][npm-img]][npm-url]
 [![Apache License][license-image]][license-url]
 
+> [!NOTE]
+> `@opentelemetry/auto-instrumentations-web` is deprecated.
+> Vendors and users should plan moving to [instrumentations being developed in the opentelemetry-browser repository](https://github.com/open-telemetry/opentelemetry-browser/tree/main/packages/instrumentation#readme),
+> available as individual subpath exports of `@opentelemetry/browser-instrumentation`.
+> Note that while these instrumentations cover the same browser technologies, the emitted telemetry differs significantly.
+> This is not a drop-in replacement for `getWebAutoInstrumentations`, see the replacement package's [usage example](https://github.com/open-telemetry/opentelemetry-browser/tree/main/packages/instrumentation#usage).
+
 ## Installation
 
 ```bash
@@ -69,4 +76,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-web
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Fauto-instrumentations-web.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Fauto-instrumentations-web.svg

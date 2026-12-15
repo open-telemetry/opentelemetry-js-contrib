@@ -57,7 +57,7 @@ describe('LangChain workflow regressions', () => {
             RunnableLambda.from(value => value),
           ]);
           instrumentation.setConfig({
-            captureMessageContent: capture ? 'span_only' : 'none',
+            captureContent: capture ? 'span_only' : 'no_content',
           });
           if (enabled) instrumentation.enable();
           else instrumentation.disable();
@@ -110,7 +110,7 @@ describe('LangChain workflow regressions', () => {
             ),
             RunnableLambda.from(value => value),
           ]);
-          instrumentation.setConfig({ captureMessageContent: 'none' });
+          instrumentation.setConfig({ captureContent: 'no_content' });
           if (enabled) instrumentation.enable();
           else instrumentation.disable();
           resetMemoryExporter();
@@ -128,7 +128,7 @@ describe('LangChain workflow regressions', () => {
   }
 
   it('keeps batch result roles separate from string message history', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     instrumentation.enable();
     resetMemoryExporter();
     const chain = RunnableSequence.from([
@@ -164,7 +164,7 @@ describe('LangChain workflow regressions', () => {
   });
 
   it('preserves batch order, explicit roles, nested histories and result identity', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     instrumentation.enable();
     resetMemoryExporter();
     const results = [

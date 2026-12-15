@@ -13,16 +13,19 @@
 import type { Attributes, Context, TimeInput } from '@opentelemetry/api';
 
 /**
- * Mode of capturing message content (prompts, completions, tool calls).
+ * Mode of capturing GenAI content (prompts, completions, system instructions,
+ * tool definitions, tool call arguments and results, etc.).
  *
- * NOTE: OpenTelemetry Semantic Conventions define GenAI events (such as
- * `gen_ai.client.inference.operation.details`) as Log-based Events (LogRecords
- * with an event name). Because the Logs API in OpenTelemetry JavaScript is not yet
- * stable, event-based capture modes (`event_only`, `span_and_event`) are not yet
- * supported in this library. Content capture is currently limited to `span_only`
- * (recording on span attributes) and `none`.
+ * NOTE: OpenTelemetry GenAI Semantic Conventions define four values
+ * (`NO_CONTENT`, `SPAN_ONLY`, `EVENT_ONLY`, `SPAN_AND_EVENT`), where GenAI
+ * events (such as `gen_ai.client.inference.operation.details`) are Log-based
+ * Events (LogRecords with an event name). Because the Logs API in
+ * OpenTelemetry JavaScript is not yet stable, event-based capture modes
+ * (`event_only`, `span_and_event`) are not yet supported in this library.
+ * Content capture is currently limited to `span_only` (recording on span
+ * attributes) and `no_content`.
  */
-export type ContentCaptureMode = 'none' | 'span_only';
+export type ContentCaptureMode = 'no_content' | 'span_only';
 
 /**
  * Reason why the model finished generating output.
@@ -366,8 +369,10 @@ export interface TokenUsageByModality {
  * The span attributes and the token metrics are all derived from these
  * values, so they stay consistent. Prefer billable counts when the provider
  * reports both used and billable tokens. Leave fields `undefined` when they
- * were not reported; do not default to `0`, which would skew the token
- * distributions.
+ * were not reported rather than defaulting to `0`, so unreported counts are
+ * omitted from span attributes and do not overwrite previously merged values
+ * (operation histograms default missing counts to `0` per semantic conventions,
+ * while usage counters omit both `undefined` and `0`).
  */
 export interface TokenUsageDetails {
   /**
@@ -379,9 +384,7 @@ export interface TokenUsageDetails {
    * This includes reasoning tokens.
    */
   outputTokenCount?: number;
-  /** Number of tokens used for model reasoning / thinking (`gen_ai.client.inference.usage.reasoning.output_tokens`).
-   * Reasoning tokens are always inferred as tokens with modality 'text'.
-   */
+  /** Number of tokens used for model reasoning / thinking (`gen_ai.client.inference.usage.reasoning.output_tokens`). */
   reasoningTokenCount?: number;
   /** Number of cached tokens read from prompt cache (`gen_ai.client.inference.usage.cache_read.input_tokens`).*/
   cacheReadTokenCount?: number;
@@ -603,8 +606,8 @@ interface CommonAgentInvocationOptions extends CommonInvocationOptions {
   /**
    * Tool definitions available to the agent (`gen_ai.tool.definitions`).
    *
-   * Per GenAI semantic conventions (https://github.com/open-telemetry/semantic-conventions-genai/pull/722),
-   * tool definitions are opt-in content and are only recorded when `contentCaptureMode` is `'span_only'`.
+   * Governed by the active content capture mode: recorded on the span only
+   * when span content capture is enabled (e.g. `'span_only'`).
    */
   toolDefinitions?: ToolDefinitions;
 }
@@ -659,11 +662,16 @@ export interface RemoteAgentInvocationOptions
  */
 export interface GenAIInstrumentationConfig {
   /**
-   * Controls capturing of prompt, completion, and tool call contents.
-   * - `'none'`: no content captured (default).
+   * Controls capturing of GenAI content (prompts, completions, system
+   * instructions, tool definitions, tool call arguments and results, etc.).
+   *
+   * When specified, overrides `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` for
+   * this instrumentation. Omit (`undefined`) to inherit the environment
+   * variable, which defaults to `'no_content'`.
+   * - `'no_content'`: no content captured (default).
    * - `'span_only'`: content captured on span attributes.
    */
-  captureMessageContent?: ContentCaptureMode;
+  captureContent?: ContentCaptureMode;
 }
 
 /**

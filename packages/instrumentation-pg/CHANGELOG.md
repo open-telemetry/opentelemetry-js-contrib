@@ -1,6 +1,39 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.79.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-pg-v0.79.0...instrumentation-pg-v0.79.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* force new release PR ([#3958](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3958)) ([5162dd4](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/5162dd49b61417f248effb352ac61b2c216ffee8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.0 to ^0.73.1
+
+## [0.79.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-pg-v0.78.0...instrumentation-pg-v0.79.0) (2026-12-02)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#3954](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3954)) ([880fbd1](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/880fbd149b6a50425bb9751fa03647481563605c))
+
+
+### Bug Fixes
+
+* **instrumentation-pg:** record error.type for Promise queries ([#3903](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3903)) ([4fba670](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/4fba6709f499a831c23b7b006da38a0ce1dd0baf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.72.0 to ^0.73.0
+
 ## [0.78.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-pg-v0.77.0...instrumentation-pg-v0.78.0) (2026-11-05)
 
 

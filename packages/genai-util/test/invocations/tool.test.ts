@@ -50,7 +50,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const invocation = handler.startTool({
@@ -104,7 +104,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const circularArgs: any = { a: 1 };
@@ -137,13 +137,13 @@ describe('ToolInvocation', () => {
     assert.strictEqual(span.status.code, SpanStatusCode.UNSET);
   });
 
-  it('should respect content capture mode (none vs span_only)', () => {
-    // 1. Mode: none
+  it('should respect content capture mode (no_content vs span_only)', () => {
+    // 1. Mode: no_content
     const handlerNone = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'none',
+      config: { captureContent: 'no_content' },
     });
     const invNone = handlerNone.startTool({
       toolName: 'calc',
@@ -171,7 +171,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
     const invSpan = handlerSpan.startTool({
       toolName: 'calc',
@@ -198,7 +198,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const toolInv = handler.startTool({
@@ -243,7 +243,7 @@ describe('ToolInvocation', () => {
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'span_only',
+        config: { captureContent: 'span_only' },
       });
     }
 
@@ -310,7 +310,7 @@ describe('ToolInvocation', () => {
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'none',
+        config: { captureContent: 'no_content' },
       });
       const inv = handler.startTool({ toolName: 'calculator' });
 
@@ -484,7 +484,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: samplingTracerProvider,
-      contentCaptureMode: 'span_only',
+      config: { captureContent: 'span_only' },
     });
 
     const mutableArgs = { expr: '2+2' };
@@ -509,7 +509,7 @@ describe('ToolInvocation', () => {
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
       tracerProvider: ctx.tracerProvider,
-      contentCaptureMode: 'none',
+      config: { captureContent: 'no_content' },
     });
     const noneInv = noneHandler.startTool({ toolName: 'calculator' });
     noneInv.setArguments({ expr: 'secret' });

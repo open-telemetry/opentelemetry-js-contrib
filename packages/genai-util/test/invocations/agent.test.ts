@@ -401,7 +401,7 @@ describe('AgentInvocation', () => {
       );
     });
 
-    it('should respect content capture mode (none vs span_only) for messages, system instructions, and tool definitions', () => {
+    it('should respect content capture mode (no_content vs span_only) for messages, system instructions, and tool definitions', () => {
       const inputMessages = [
         {
           role: 'user' as const,
@@ -429,12 +429,12 @@ describe('AgentInvocation', () => {
         },
       ];
 
-      // 1. Mode: none — messages, system instructions, and tool definitions are omitted
+      // 1. Mode: no_content — messages, system instructions, and tool definitions are all omitted
       const handlerNone = new TelemetryHandler({
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'none',
+        config: { captureContent: 'no_content' },
       });
       const invNone = handlerNone.startLocalAgent({
         agentName: 'WeatherAgent',
@@ -480,7 +480,7 @@ describe('AgentInvocation', () => {
         instrumentationName: 'test-instrumentation',
         instrumentationVersion: '1.0.0',
         tracerProvider: ctx.tracerProvider,
-        contentCaptureMode: 'span_only',
+        config: { captureContent: 'span_only' },
       });
       const invSpan = handlerSpan.startLocalAgent({
         agentName: 'WeatherAgent',

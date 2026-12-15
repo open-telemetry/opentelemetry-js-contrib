@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/instrumentation-host-metrics",
-  "version": "0.8.0",
+  "version": "0.9.1",
   "description": "OpenTelemetry Host Metrics instrumentation for Node.js",
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.cts",
@@ -59,7 +59,7 @@
     "@opentelemetry/sdk-metrics": "^3.0.0"
   },
   "dependencies": {
-    "@opentelemetry/instrumentation": "^0.301.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
     "systeminformation": "^5.33.19"
   },
   "homepage": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-host-metrics#readme"

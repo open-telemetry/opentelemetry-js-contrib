@@ -3,6 +3,32 @@
 [![NPM Published Version][npm-img]][npm-url]
 [![Apache License][license-image]][license-image]
 
+> [!IMPORTANT]
+> This component is **deprecated** in favor of
+> [`@opentelemetry/browser-instrumentation`](https://www.npmjs.com/package/@opentelemetry/browser-instrumentation),
+> which provides this instrumentation as the subpath export
+> `@opentelemetry/browser-instrumentation/experimental/navigation`. Browser
+> instrumentation is consolidated in the
+> [opentelemetry-browser](https://github.com/open-telemetry/opentelemetry-browser)
+> repository.
+>
+> To migrate, install `@opentelemetry/browser-instrumentation` and replace
+> `BrowserNavigationInstrumentation` with `NavigationInstrumentation`:
+>
+> ```ts
+> import { NavigationInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/navigation';
+> ```
+>
+> The emitted telemetry is unchanged: `browser.navigation` log records with the
+> same attributes. The new package registers instrumentations through the
+> browser SDK or their own `enable()` method instead of
+> `registerInstrumentations()`. See the
+> [migration guide](https://github.com/open-telemetry/opentelemetry-browser/blob/main/docs/migration-guide.md)
+> for details.
+>
+> We will stop publishing new versions of
+> `@opentelemetry/instrumentation-browser-navigation` on June 30, 2027.
+
 This module provides automatic instrumentation for browser navigation in Web applications. It emits log records via the Logs API to represent:
 
 - **Page load** (hard navigation) - Initial page loads and full page refreshes
@@ -50,7 +76,7 @@ registerInstrumentations({
     new BrowserNavigationInstrumentation({
       // Enable the instrumentation (default: true)
       enabled: true,
-      // Use Navigation API when available for better accuracy (default: true)
+      // Use Navigation API when available for better accuracy (default: false)
       useNavigationApiIfAvailable: true,
     }),
   ],
@@ -64,16 +90,16 @@ The instrumentation accepts the following configuration options:
 | Option | Type | Default | Description |
 | ------ | ---- | ------- | ----------- |
 | `enabled` | `boolean` | `true` | Enable/disable the instrumentation |
-| `useNavigationApiIfAvailable` | `boolean` | `true` | Use the Navigation API when available for better accuracy |
+| `useNavigationApiIfAvailable` | `boolean` | `false` | Use the Navigation API when available for better accuracy |
 | `sanitizeUrl` | `function` | `undefined` | Callback to sanitize URLs before adding to log records. **Replaces the default redaction** of credentials and sensitive query parameters, see [URL Sanitization](#url-sanitization) |
 | `applyCustomLogRecordData` | `function` | `undefined` | Callback to add custom attributes to log records |
 
 ## Navigation API vs Traditional APIs
 
-When `useNavigationApiIfAvailable` is `true` (default), the instrumentation will:
+By default, the instrumentation patches `history.pushState` and `history.replaceState` and listens for `popstate`. When `useNavigationApiIfAvailable` is `true`, it will:
 
 - **Use Navigation API** when available (modern browsers) for single, accurate navigation events
-- **Fall back to traditional APIs** (history patching, popstate, etc.) in older browsers
+- **Fall back to traditional APIs** (history patching and `popstate`) in older browsers
 - **Prevent duplicate events** by using only one API set at a time
 
 ## URL Sanitization
@@ -90,7 +116,7 @@ URLs often carry other application-specific secrets (session ids, tokens, OAuth 
 >
 > To keep the default redaction and only redact more, build on `defaultSanitizeUrl`, for example `url => defaultSanitizeUrl(url).replace(...)`.
 
-### Using the Default Sanitizer
+### Using `defaultSanitizeUrl`
 
 The package exports a `defaultSanitizeUrl` function that redacts credentials, the keys from the semantic conventions, and a list of other common sensitive query parameters:
 
@@ -106,7 +132,7 @@ registerInstrumentations({
 });
 ```
 
-The default sanitizer redacts:
+`defaultSanitizeUrl` redacts:
 
 - **Credentials**: `https://user:pass@example.com` → `https://REDACTED:REDACTED@example.com`
 - **Sensitive parameters**: `password`, `token`, `api_key`, `secret`, `auth`, etc., plus the keys from the semantic conventions listed above
@@ -191,5 +217,5 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-browser-navigation
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-browser-navigation.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-browser-navigation.svg
 

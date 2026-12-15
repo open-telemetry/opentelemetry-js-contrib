@@ -95,7 +95,6 @@ function buildInitialAttributes(
  * @experimental This class is experimental and subject to change.
  */
 export class ToolInvocation extends BaseInvocation {
-  private readonly _contentCaptureMode: ContentCaptureMode;
   private readonly _operationName: string;
   private _toolName: string;
   private readonly _toolType?: ToolType;
@@ -113,11 +112,11 @@ export class ToolInvocation extends BaseInvocation {
    * @param options Tool details, parent context, and initial attributes.
    */
   constructor(handler: TelemetryHandler, options: ToolInvocationOptions) {
-    const contentCaptureMode = handler.getContentCaptureMode();
     const operationName =
       options.operationName ?? GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL;
     const toolName = nonEmptyString(options.toolName) ?? UNKNOWN_TOOL_NAME;
     const spanName = `${operationName} ${toolName}`;
+    const contentCaptureMode = handler.getContentCaptureMode();
 
     // Span name follows `{gen_ai.operation.name} {gen_ai.tool.name}` (using `'unknown'`
     // when `toolName` is blank), built from the resolved operation name so overriding it
@@ -135,7 +134,6 @@ export class ToolInvocation extends BaseInvocation {
       startTime: options.startTime,
     });
 
-    this._contentCaptureMode = contentCaptureMode;
     this._operationName = operationName;
     this._toolName = toolName;
     this._toolType = options.toolType;
@@ -200,7 +198,7 @@ export class ToolInvocation extends BaseInvocation {
    *
    * Useful for callback-based SDKs where tool arguments are populated after the
    * tool span has already started. Serialized immediately onto the span when
-   * `contentCaptureMode` is `'span_only'`.
+   * span content capture is enabled (`'span_only'`).
    */
   public setArguments(args: unknown): this {
     if (
