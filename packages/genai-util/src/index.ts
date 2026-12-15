@@ -40,4 +40,10 @@ export type {
   SystemInstructionPart,
   TokenUsageDetails,
 } from './types';
-export { ATTR_GEN_AI_TOOL_CALL_ID } from './semconv';
+export {
+  ATTR_GEN_AI_OUTPUT_TYPE,
+  ATTR_GEN_AI_PROMPT_VARIABLES,
+  ATTR_GEN_AI_TOOL_CALL_ID,
+  GEN_AI_OUTPUT_TYPE_VALUE_JSON,
+  GEN_AI_OUTPUT_TYPE_VALUE_TEXT,
+} from './semconv';
