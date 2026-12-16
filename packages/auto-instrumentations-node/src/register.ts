@@ -70,11 +70,18 @@ if (flushOnCrash) {
   const timeoutMs =
     Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 5000;
 
+  // Another listener means the application handles uncaught exceptions
+  // itself and decides whether the process keeps running. Count listeners
+  // from the monitor, which runs before any of them: a listener added with
+  // `once()` is removed before the remaining listeners are called.
+  let appHandlesException = false;
+  process.on('uncaughtExceptionMonitor', () => {
+    appHandlesException = process.listenerCount('uncaughtException') > 1;
+  });
+
   let crashing = false;
   const onUncaughtException = async (error: Error): Promise<void> => {
-    // Another listener means the application handles uncaught exceptions
-    // itself and decides whether the process keeps running.
-    if (process.listenerCount('uncaughtException') > 1) {
+    if (appHandlesException) {
       return;
     }
     // An exception thrown while shutting down: give up on flushing.
