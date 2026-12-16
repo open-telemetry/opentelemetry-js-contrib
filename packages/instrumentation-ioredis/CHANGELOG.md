@@ -1,6 +1,25 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.75.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-ioredis-v0.74.1...instrumentation-ioredis-v0.75.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Bug Fixes
+
+* **instrumentation-ioredis:** contain query serializer failures ([#4010](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4010)) ([e991d7b](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/e991d7b025a38e28c1d4963ea27f15e3dd66b2d3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.74.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-ioredis-v0.74.0...instrumentation-ioredis-v0.74.1) (2026-12-03)
 
 
