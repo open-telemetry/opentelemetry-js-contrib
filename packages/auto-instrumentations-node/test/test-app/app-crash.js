@@ -13,6 +13,11 @@ if (crashMode === 'handled') {
   process.on('uncaughtException', err => {
     console.log(`app handled: ${err.message}`);
   });
+} else if (crashMode === 'handled-once') {
+  // A one-shot handler is removed before the other listeners run.
+  process.prependOnceListener('uncaughtException', err => {
+    console.log(`app handled: ${err.message}`);
+  });
 }
 
 const req = http.request({

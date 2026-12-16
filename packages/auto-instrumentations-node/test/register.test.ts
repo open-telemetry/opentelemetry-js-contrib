@@ -5,6 +5,8 @@
 
 import { execFile, PromiseWithChild } from 'child_process';
 import * as assert from 'assert';
+import * as http from 'http';
+import { AddressInfo } from 'net';
 import { promisify } from 'util';
 import { Readable } from 'stream';
 
@@ -50,14 +52,15 @@ function runWithRegister(
 // rejecting when the process exits non-zero.
 async function runToExit(
   path: string,
-  extraEnv: NodeJS.ProcessEnv
+  extraEnv: NodeJS.ProcessEnv,
+  timeout = 5000
 ): Promise<{
   code: number | null;
   signal: NodeJS.Signals | null;
   stdout: string;
   stderr: string;
 }> {
-  const runPromise = runWithRegister(path, 5000, extraEnv);
+  const runPromise = runWithRegister(path, timeout, extraEnv);
   const { child } = runPromise;
   try {
     const { stdout, stderr } = await runPromise;
@@ -208,6 +211,68 @@ describe('Register', function () {
         stdout.includes('OpenTelemetry SDK terminated'),
         `Process output was missing message indicating successful shutdown, got stdout:\n${stdout}`
       );
+    });
+
+    it('leaves the process running when the app handles uncaught exceptions with a prepended one-shot listener', async () => {
+      const { code, signal, stdout } = await runToExit(
+        './test-app/app-crash.js',
+        { ...flushOnCrashEnv, TEST_APP_CRASH_MODE: 'handled-once' }
+      );
+
+      assert.strictEqual(code, 0, `exit code (${code}), signal (${signal})`);
+      assert.ok(
+        stdout.includes('app handled: test app crash'),
+        `got stdout:\n${stdout}`
+      );
+    });
+
+    describe('when the SDK shutdown does not complete', () => {
+      // An OTLP endpoint that accepts requests and never responds, so the
+      // span export, and therefore the SDK shutdown, stays pending.
+      let server: http.Server;
+      let endpoint: string;
+
+      before(done => {
+        server = http.createServer(() => {});
+        server.listen(0, '127.0.0.1', () => {
+          const { port } = server.address() as AddressInfo;
+          endpoint = `http://127.0.0.1:${port}/v1/traces`;
+          done();
+        });
+      });
+
+      after(done => {
+        server.closeAllConnections();
+        server.close(() => done());
+      });
+
+      it('exits once OTEL_NODE_FLUSH_ON_CRASH_TIMEOUT_MS elapses', async function () {
+        this.timeout(15000);
+        const start = Date.now();
+        const { code, signal, stdout, stderr } = await runToExit(
+          './test-app/app-crash.js',
+          {
+            ...flushOnCrashEnv,
+            OTEL_NODE_FLUSH_ON_CRASH_TIMEOUT_MS: '500',
+            OTEL_TRACES_EXPORTER: 'otlp',
+            OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf',
+            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: endpoint,
+            // Keep the export pending well past the crash timeout.
+            OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: '10000',
+          },
+          10000
+        );
+        const elapsed = Date.now() - start;
+
+        assert.strictEqual(code, 1, `exit code (${code}), signal (${signal})`);
+        assert.ok(stderr.includes('test app crash'), `got stderr:\n${stderr}`);
+        assert.ok(
+          !stdout.includes('OpenTelemetry SDK terminated'),
+          `SDK shutdown should still be pending, got stdout:\n${stdout}`
+        );
+        // Well under both the 5000 ms default and the export timeout.
+        assert.ok(elapsed < 3000, `took ${elapsed} ms`);
+      });
     });
   });
 });
