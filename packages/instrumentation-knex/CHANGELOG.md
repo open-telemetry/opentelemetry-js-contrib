@@ -1,6 +1,19 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.71.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-knex-v0.70.1...instrumentation-knex-v0.71.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Bug Fixes
+
+* **instrumentation-knex:** fall back to a valid span name when database metadata is missing ([#3794](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3794)) ([d1eda67](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/d1eda67691ae8cd46d3409490f844abfd6b56027))
+* **instrumentation-knex:** ignore callback subqueries when extracting the table name ([#3814](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3814)) ([2764dd4](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/2764dd4af2f36d0d43f95674476ab68916aed40d))
+
 ## [0.70.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-knex-v0.70.0...instrumentation-knex-v0.70.1) (2026-12-03)
 
 
