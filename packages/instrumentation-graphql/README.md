@@ -11,7 +11,7 @@ If total installation size is not constrained, it is recommended to use the [`@o
 
 Compatible with OpenTelemetry JS API and SDK `1.0+`.
 
-*Note*: graphql plugin instruments graphql directly. it should work with any package that wraps the graphql package (e.g apollo).
+_Note_: graphql plugin instruments graphql directly. it should work with any package that wraps the graphql package (e.g apollo).
 
 ## Installation
 
@@ -27,7 +27,9 @@ npm install @opentelemetry/instrumentation-graphql
 
 ```js
 const { NodeSDK } = require('@opentelemetry/sdk-node');
-const { GraphQLInstrumentation } = require('@opentelemetry/instrumentation-graphql');
+const {
+  GraphQLInstrumentation,
+} = require('@opentelemetry/instrumentation-graphql');
 
 const sdk = new NodeSDK({
   instrumentations: [
@@ -37,20 +39,51 @@ const sdk = new NodeSDK({
   ],
 });
 sdk.start();
-process.once('beforeExit', async () => { await sdk.shutdown(); });
+process.once('beforeExit', async () => {
+  await sdk.shutdown();
+});
 ```
 
 ## Optional Parameters
 
-| Param                     | type                                        | Default Value | Description                                                                                                                                                                 |
-|---------------------------|---------------------------------------------|---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| mergeItems                | boolean                                     | false         | Whether to merge list items into a single element. example: `users.*.name` instead of `users.0.name`, `users.1.name`                                                        |
-| depth                     | number                                      | -1            | The maximum depth of fields/resolvers to instrument. When set to 0 it will not instrument fields and resolvers. When set to -1 it will instrument all fields and resolvers. |
-| allowValues               | boolean                                     | false         | When set to true it will not remove attributes values from schema source. By default all values that can be sensitive are removed and replaced with "*"                     |
-| ignoreTrivialResolveSpans | boolean                                     | false         | Don't create spans for the execution of the default resolver on object properties.                                                                                          |
-| ignoreResolveSpans        | boolean                                     | false         | Don't create spans for resolvers, regardless if they are trivial or not.                                                                                                    |
-| flatResolveSpans          | boolean                                     | false         | Place all resolve spans under the same parent instead of producing a nested tree structure.                                                                                 |
-| responseHook              | GraphQLInstrumentationExecutionResponseHook | undefined     | Hook that allows adding custom span attributes based on the data returned from "execute" GraphQL action.                                                                    |
+| Param                     | type                                        | Default Value | Description                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| mergeItems                | boolean                                     | false         | Whether to merge list items into a single element. example: `users.*.name` instead of `users.0.name`, `users.1.name`                                                           |
+| depth                     | number                                      | -1            | The maximum depth of fields/resolvers to instrument. When set to 0 it will not instrument fields and resolvers. When set to -1 it will instrument all fields and resolvers.    |
+| allowValues               | boolean                                     | false         | When set to true it will not remove attributes values from schema source. By default all values that can be sensitive are removed and replaced with "\*"                       |
+| ignoreTrivialResolveSpans | boolean                                     | false         | Don't create spans for the execution of the default resolver on object properties.                                                                                             |
+| ignoreResolveSpans        | boolean                                     | false         | Don't create spans for resolvers, regardless if they are trivial or not.                                                                                                       |
+| flatResolveSpans          | boolean                                     | false         | Place all resolve spans under the same parent instead of producing a nested tree structure.                                                                                    |
+| responseHook              | GraphQLInstrumentationExecutionResponseHook | undefined     | Hook that allows customizing the operation span (for example, adding attributes or setting span status) based on the `ExecutionResult` returned from "execute" GraphQL action. |
+
+### responseHook
+
+GraphQL operations often resolve with an `ExecutionResult` containing `errors` instead of throwing or rejecting, leaving the operation span status `UNSET`. You can use `responseHook` to inspect the execution result and decide when the operation span should be marked with `ERROR` status (and optionally set attributes such as `error.type`):
+
+```js
+const { SpanStatusCode } = require('@opentelemetry/api');
+const {
+  GraphQLInstrumentation,
+} = require('@opentelemetry/instrumentation-graphql');
+
+new GraphQLInstrumentation({
+  responseHook: (span, data) => {
+    const serverErrors = data.errors?.filter(
+      err => err.extensions?.code !== 'BAD_USER_INPUT'
+    );
+    if (serverErrors?.length) {
+      span.setStatus({ code: SpanStatusCode.ERROR });
+      const errorCode = serverErrors[0].extensions?.code;
+      span.setAttribute(
+        'error.type',
+        typeof errorCode === 'string' && errorCode.length > 0
+          ? errorCode
+          : serverErrors[0].name || 'GraphQLError'
+      );
+    }
+  },
+});
+```
 
 ## Verbosity
 
@@ -97,7 +130,7 @@ You can limit the instrumentation to stop recording "resolve" spans after a spec
 
 When resolving a field to a list, graphql will execute a resolver for every field in the query on every object in the list.
 
-When setting mergeItems to `true` it will only record a span for the first invocation of a resolver on each field in the list, marking it's path as "foo.*.bar" instead of "foo.0.bar", "foo.1.bar".
+When setting mergeItems to `true` it will only record a span for the first invocation of a resolver on each field in the list, marking it's path as "foo.\*.bar" instead of "foo.0.bar", "foo.1.bar".
 
 Notice that all span data only reflects the invocation on the first element. That includes timing, events and status.
 
