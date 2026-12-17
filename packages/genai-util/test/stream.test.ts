@@ -369,6 +369,102 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     );
   });
 
+  it('should report error finish_reasons when return() is queued behind a pending next() that reaches the end without a finish reason', async () => {
+    const handler = new TelemetryHandler({
+      instrumentationName: 'test',
+      instrumentationVersion: '1.2.3',
+      tracerProvider: ctx.tracerProvider,
+    });
+    const invocation = handler.startInference({ providerName: 'openai' });
+
+    let releaseEnd!: () => void;
+    const endGate = new Promise<void>(resolve => {
+      releaseEnd = resolve;
+    });
+
+    async function* truncatedStream(): AsyncGenerator<string> {
+      yield 'chunk-1';
+      await endGate;
+    }
+
+    const wrapped = handler.wrapAsyncStream(truncatedStream(), { invocation });
+    const iterator = wrapped[Symbol.asyncIterator]();
+
+    const first = await iterator.next();
+    assert.deepStrictEqual(first, { done: false, value: 'chunk-1' });
+
+    // Start the next read (suspended at endGate), then queue return() behind it.
+    const pendingNext = iterator.next();
+    const queuedReturn = iterator.return!();
+
+    releaseEnd();
+
+    const [nextResult, returnResult] = await Promise.all([
+      pendingNext,
+      queuedReturn,
+    ]);
+    assert.deepStrictEqual(nextResult, { done: true, value: undefined });
+    assert.deepStrictEqual(returnResult, { done: true, value: undefined });
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(spans[0].status.code, SpanStatusCode.UNSET);
+    assert.deepStrictEqual(
+      spans[0].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS],
+      [GEN_AI_FINISH_REASON_VALUE_ERROR]
+    );
+  });
+
+  it('should report interrupted finish_reasons when return() is queued behind a pending next() that yields a chunk before closing', async () => {
+    const handler = new TelemetryHandler({
+      instrumentationName: 'test',
+      instrumentationVersion: '1.2.3',
+      tracerProvider: ctx.tracerProvider,
+    });
+    const invocation = handler.startInference({ providerName: 'openai' });
+
+    let releaseChunk!: () => void;
+    const chunkGate = new Promise<void>(resolve => {
+      releaseChunk = resolve;
+    });
+
+    async function* liveStream(): AsyncGenerator<string> {
+      await chunkGate;
+      yield 'chunk-1';
+      yield 'chunk-2';
+    }
+
+    const seenChunks: string[] = [];
+    const wrapped = handler.wrapAsyncStream(liveStream(), {
+      invocation,
+      onChunk: chunk => {
+        seenChunks.push(chunk);
+      },
+    });
+    const iterator = wrapped[Symbol.asyncIterator]();
+
+    const pendingNext = iterator.next();
+    const queuedReturn = iterator.return!();
+
+    releaseChunk();
+
+    const [nextResult, returnResult] = await Promise.all([
+      pendingNext,
+      queuedReturn,
+    ]);
+    assert.deepStrictEqual(nextResult, { done: false, value: 'chunk-1' });
+    assert.deepStrictEqual(returnResult, { done: true, value: undefined });
+    assert.deepStrictEqual(seenChunks, ['chunk-1']);
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(spans[0].status.code, SpanStatusCode.UNSET);
+    assert.deepStrictEqual(
+      spans[0].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS],
+      [GEN_AI_FINISH_REASON_VALUE_INTERRUPTED]
+    );
+  });
+
   it('should support iterator throw() method and handle double finalization gracefully', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test',

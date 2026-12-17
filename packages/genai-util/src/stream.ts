@@ -202,13 +202,14 @@ export function wrapAsyncStream<
       },
 
       async return(value?: unknown): Promise<IteratorResult<TChunk>> {
-        // The caller is closing the stream before its end (e.g. `break`). After
-        // a natural end this is a no-op: the first recorded end is kept.
-        recordStreamEnd('interrupted');
         try {
           const result: IteratorResult<TChunk> = originalReturn
             ? await runWithInvocationContext(() => originalReturn(value))
             : { done: true, value };
+          // Record after `originalReturn` settles so a queued `return()` behind
+          // a pending `next()` that reached `{ done: true }` first does not
+          // override `'complete'` with `'interrupted'`.
+          recordStreamEnd('interrupted');
           await finalizeSuccess();
           return result;
         } catch (error) {
