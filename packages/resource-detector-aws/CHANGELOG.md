@@ -1,6 +1,26 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [3.3.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-aws-v3.2.1...resource-detector-aws-v3.3.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Bug Fixes
+
+* **resource-detector-aws:** update ECS ARN parsing for every AWS partition ([#3863](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3863)) ([3f03a69](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/3f03a698dc5a509a46d4034a03c48e89e803f738))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+    * @opentelemetry/instrumentation-fs bumped from ^0.45.1 to ^0.46.0
+
 ## [3.2.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-aws-v3.2.0...resource-detector-aws-v3.2.1) (2026-12-03)
 
 

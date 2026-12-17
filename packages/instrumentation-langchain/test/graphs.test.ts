@@ -161,6 +161,11 @@ describe('LangChain donated graph callbacks', () => {
           !JSON.stringify(span.attributes).includes('not message content')
         );
         const collection = await reader.collect();
+        assert.ok(span.instrumentationScope.schemaUrl);
+        assert.deepEqual(
+          collection.resourceMetrics.scopeMetrics.map(s => s.scope),
+          [span.instrumentationScope]
+        );
         const recorded = collection.resourceMetrics.scopeMetrics.flatMap(
           s => s.metrics
         );
@@ -185,7 +190,7 @@ describe('LangChain donated graph callbacks', () => {
 
   for (const capture of ['no_content', 'span_only'] as const) {
     for (const fails of [false, true]) {
-      it(`captures original graph input once at span start (capture=${capture}, fails=${fails})`, async () => {
+      it(`keeps original graph input on the finished span (capture=${capture}, fails=${fails})`, async () => {
         const shouldSample = sinon.stub().returns({
           decision: SamplingDecision.RECORD_AND_SAMPLED,
         });
@@ -194,7 +199,7 @@ describe('LangChain donated graph callbacks', () => {
           sampler: { shouldSample, toString: () => 'graph-input-sampler' },
           spanProcessors: [new SimpleSpanProcessor({ exporter })],
         });
-        const serialize = sinon.spy(content, 'messages');
+        const parse = sinon.spy(content, 'snapshotInputMessages');
         const payload = input();
         const failure = new TypeError('synthetic failure');
         const operation = new StateGraph(State)
@@ -230,11 +235,10 @@ describe('LangChain donated graph callbacks', () => {
           assert.equal(shouldSample.callCount, 1);
           assert.equal(
             shouldSample.firstCall.args[4]['gen_ai.input.messages'],
-            expected
+            undefined
           );
           assert.equal(
-            serialize.getCalls().filter(call => call.args[0] === payload)
-              .length,
+            parse.getCalls().filter(call => call.args[0] === payload).length,
             capture === 'span_only' ? 1 : 0
           );
         } finally {

@@ -1,6 +1,25 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.80.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-mongodb-v0.79.1...instrumentation-mongodb-v0.80.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Bug Fixes
+
+* **instrumentation-mongodb:** resolve real collection name for comman… ([#3898](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3898)) ([770c2d2](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/770c2d2f3e8feaabd1c21a15dd6022128267f7ab))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.79.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-mongodb-v0.79.0...instrumentation-mongodb-v0.79.1) (2026-12-03)
 
 

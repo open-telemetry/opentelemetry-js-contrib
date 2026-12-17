@@ -27,37 +27,6 @@ type Message = {
 };
 
 /**
- * Serializes normalized GenAI messages to JSON, encoding binary content as
- * base64. Logs and returns undefined if serialization fails.
- */
-function serializeMessages(
-  value: Message[],
-  diag: DiagLogger
-): string | undefined {
-  try {
-    return JSON.stringify(
-      value,
-      function (
-        this: Record<string, unknown>,
-        key: string,
-        serialized: unknown
-      ) {
-        // Read the original property because Buffer.toJSON runs before a replacer.
-        const raw: unknown = this[key];
-        return raw instanceof Uint8Array
-          ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString(
-              'base64'
-            )
-          : serialized;
-      }
-    );
-  } catch {
-    diag.debug('LangChain: failed to serialize messages');
-    return undefined;
-  }
-}
-
-/**
  * Narrows non-null, non-array objects for inspecting LangChain message fields.
  */
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -400,6 +369,57 @@ export function parseInputMessages(
   return parseMessages(value, diag, 'user');
 }
 
+// Workflows may mutate nested tool arguments, provider parts, or blob views
+// before genai-util serializes the input at span end.
+function snapshotField(
+  value: unknown,
+  key: string,
+  parents: Set<object>
+): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (value instanceof Uint8Array) return Uint8Array.from(value);
+  if (parents.has(value)) throw new TypeError('Circular workflow input');
+  parents.add(value);
+  try {
+    // Keep an SDK object's public representation, not its private fields.
+    if ('toJSON' in value && typeof value.toJSON === 'function') {
+      const data: unknown = value.toJSON(key);
+      if (data !== value) return snapshotField(data, key, parents);
+    }
+    if (Array.isArray(value))
+      return value.map((item, index) =>
+        snapshotField(item, String(index), parents)
+      );
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, snapshotField(v, k, parents)])
+    );
+  } finally {
+    parents.delete(value);
+  }
+}
+
+export function snapshotInputMessages(
+  value: unknown,
+  diag: DiagLogger
+): Message[] | undefined {
+  const parsed = parseInputMessages(value, diag);
+  if (!parsed) return undefined;
+  try {
+    const parents = new Set<object>();
+    for (const { parts } of parsed) {
+      for (const messagePart of parts) {
+        for (const key of Object.keys(messagePart)) {
+          messagePart[key] = snapshotField(messagePart[key], key, parents);
+        }
+      }
+    }
+    return parsed;
+  } catch {
+    diag.debug('LangChain: failed to snapshot workflow input');
+    return undefined;
+  }
+}
+
 /**
  * Parses invocation output into structured GenAI messages, assigning standalone
  * strings the assistant role. Explicit message roles remain unchanged apart
@@ -413,30 +433,12 @@ export function parseOutputMessages(
 }
 
 /**
- * Produces JSON for a GenAI input/output messages attribute, assigning
- * standalone strings defaultRole. Returns undefined if parsing or
- * serialization fails or no messages are found.
+ * Parses each batch result independently, preserving result and message order.
  */
-export function messages(
-  value: unknown,
-  diag: DiagLogger,
-  defaultRole = 'user'
-): string | undefined {
-  const parsed = parseMessages(value, diag, defaultRole);
-  if (!parsed) return undefined;
-  return serializeMessages(parsed, diag);
-}
-
-/**
- * Serializes batch results as one GenAI output-message array, parsing each
- * result independently rather than treating the batch as a conversation.
- * Unparseable results are skipped; non-array input or serialization errors
- * are logged and return undefined.
- */
-export function batchOutputMessages(
+export function parseBatchOutputMessages(
   value: unknown,
   diag: DiagLogger
-): string | undefined {
+): Message[] | undefined {
   if (!Array.isArray(value)) {
     diag.debug('LangChain: cannot normalize non-array batch output');
     return undefined;
@@ -448,7 +450,7 @@ export function batchOutputMessages(
       isRecord(result) && typeof result.role === 'string' ? [result] : result;
     return parseOutputMessages(output, diag) ?? [];
   });
-  return serializeMessages(parsed, diag);
+  return parsed.length ? parsed : undefined;
 }
 
 /**
