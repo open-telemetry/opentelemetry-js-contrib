@@ -1,6 +1,29 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.25.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-openai-v0.24.1...instrumentation-openai-v0.25.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* align GenAI content capture env var and config with semconv ([#3989](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3989))
+* **instrumentation-openai:** use genai-util for OpenAI telemetry ([#3934](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3934))
+
+### Features
+
+* align GenAI content capture env var and config with semconv ([#3989](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3989)) ([b9db779](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/b9db7799745d88ece7f0707e73b31d6ef9426a85))
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+* **instrumentation-openai:** use genai-util for OpenAI telemetry ([#3934](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3934)) ([1d21fa2](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/1d21fa2ac4fcfe437b63e6944e7495ceeb0c41cc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/genai-util bumped from ^0.6.0 to ^0.7.0
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.24.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-openai-v0.24.0...instrumentation-openai-v0.24.1) (2026-12-03)
 
 

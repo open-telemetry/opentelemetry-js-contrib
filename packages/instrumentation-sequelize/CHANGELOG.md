@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.20.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-sequelize-v0.19.1...instrumentation-sequelize-v0.20.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.19.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-sequelize-v0.19.0...instrumentation-sequelize-v0.19.1) (2026-12-03)
 
 

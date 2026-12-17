@@ -1,6 +1,16 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.9.4](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.9.3...resource-detector-container-v0.9.4) (2026-12-16)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+    * @opentelemetry/instrumentation-fs bumped from ^0.45.1 to ^0.46.0
+
 ## [0.9.3](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-container-v0.9.2...resource-detector-container-v0.9.3) (2026-12-03)
 
 

@@ -1,6 +1,27 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.62.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-gcp-v0.61.1...resource-detector-gcp-v0.62.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+* **resource-detector-gcp:** detect GCE MIG and instance attributes ([#3925](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3925)) ([c61e1f7](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/c61e1f78af31e0c97a2a3b1adce8188dfeb94995))
+* **resource-detector-gcp:** populate cloud.resource_id and detect Cloud Run Jobs ([#3918](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3918)) ([1cca151](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/1cca151fca5ee14ec8194cd9abdf9697886bdf6d))
+
+
+### Bug Fixes
+
+* **resource-detector-gcp:** upgrade gcp-metadata to v9 ([#3953](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3953)) ([4e854ee](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/4e854ee4b066bf72e3f41a024932161116b98abe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.61.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/resource-detector-gcp-v0.61.0...resource-detector-gcp-v0.61.1) (2026-12-03)
 
 

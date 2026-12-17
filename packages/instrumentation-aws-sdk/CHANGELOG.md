@@ -1,6 +1,27 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.82.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-sdk-v0.81.1...instrumentation-aws-sdk-v0.82.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Bug Fixes
+
+* **instrumentation-aws-sdk:** record final output token count for streamed Claude responses ([#3830](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3830)) ([ea7f9b3](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/ea7f9b322d733b2cdf6f9ceae511a3419b1dda5b))
+* **instrumentation-aws-sdk:** redact phone number from SNS span attributes ([#3846](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3846)) ([216b308](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/216b3085b7457695b70fa673f60dae8984a3fc8a))
+* **instrumentation-aws-sdk:** report the output tokens of streamed Mistral and Cohere InvokeModel calls ([#3849](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3849)) ([ab3661a](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/ab3661a66a5b513c69fa0eec6c16ad2f984fd2d2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.81.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-sdk-v0.81.0...instrumentation-aws-sdk-v0.81.1) (2026-12-03)
 
 

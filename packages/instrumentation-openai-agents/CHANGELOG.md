@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-openai-agents-v0.3.1...instrumentation-openai-agents-v0.4.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Bug Fixes
+
+* **instrumentation-openai-agents:** record run errors when the SDK ends the trace first ([#3970](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3970)) ([b63c0ae](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/b63c0aeb26ed65e6deee777c319ce04876293c55))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.3.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-openai-agents-v0.3.0...instrumentation-openai-agents-v0.3.1) (2026-12-03)
 
 
