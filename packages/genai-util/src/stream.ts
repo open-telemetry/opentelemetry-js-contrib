@@ -25,7 +25,7 @@ export interface AsyncStreamWrapperOptions<TChunk> {
   /** Hook called for each stream chunk. */
   onChunk?: (chunk: TChunk) => void | Promise<void>;
   /** Hook called when the stream ends or is closed cleanly. */
-  onEnd?: () => void | Promise<void>;
+  onEnd?: (end: StreamEnd) => void | Promise<void>;
   /** Hook called when the stream encounters an error. */
   onError?: (error: unknown) => void | Promise<void>;
 }
@@ -55,10 +55,14 @@ export function wrapAsyncStream<
   }
 
   let isFinalized = false;
+  let streamEnd: StreamEnd | undefined;
   let pendingChunks: Promise<void> = Promise.resolve();
 
   // Only inference invocations currently track stream end for missing finish reasons.
   const recordStreamEnd = (end: StreamEnd): void => {
+    if (streamEnd === undefined) {
+      streamEnd = end;
+    }
     if (invocation instanceof InferenceInvocation) {
       invocation.recordStreamEnd(end);
     }
@@ -97,7 +101,9 @@ export function wrapAsyncStream<
     isFinalized = true;
     try {
       if (options.onEnd) {
-        await context.with(invocation.getContext(), () => options.onEnd!());
+        await context.with(invocation.getContext(), () =>
+          options.onEnd!(streamEnd ?? 'complete')
+        );
       }
     } catch (err) {
       invocation.getDiag().error('Error in GenAI stream onEnd hook', err);

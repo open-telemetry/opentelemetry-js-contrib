@@ -387,7 +387,13 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
       await endGate;
     }
 
-    const wrapped = handler.wrapAsyncStream(truncatedStream(), { invocation });
+    let observedEnd: string | undefined;
+    const wrapped = handler.wrapAsyncStream(truncatedStream(), {
+      invocation,
+      onEnd: end => {
+        observedEnd = end;
+      },
+    });
     const iterator = wrapped[Symbol.asyncIterator]();
 
     const first = await iterator.next();
@@ -405,6 +411,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     ]);
     assert.deepStrictEqual(nextResult, { done: true, value: undefined });
     assert.deepStrictEqual(returnResult, { done: true, value: undefined });
+    assert.strictEqual(observedEnd, 'complete');
 
     const spans = ctx.memoryExporter.getFinishedSpans();
     assert.strictEqual(spans.length, 1);
@@ -435,10 +442,14 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     }
 
     const seenChunks: string[] = [];
+    let observedEnd: string | undefined;
     const wrapped = handler.wrapAsyncStream(liveStream(), {
       invocation,
       onChunk: chunk => {
         seenChunks.push(chunk);
+      },
+      onEnd: end => {
+        observedEnd = end;
       },
     });
     const iterator = wrapped[Symbol.asyncIterator]();
@@ -455,6 +466,7 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     assert.deepStrictEqual(nextResult, { done: false, value: 'chunk-1' });
     assert.deepStrictEqual(returnResult, { done: true, value: undefined });
     assert.deepStrictEqual(seenChunks, ['chunk-1']);
+    assert.strictEqual(observedEnd, 'interrupted');
 
     const spans = ctx.memoryExporter.getFinishedSpans();
     assert.strictEqual(spans.length, 1);
