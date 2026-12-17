@@ -1097,7 +1097,8 @@ describe('pg-pool', () => {
       const clients: pg.PoolClient[] = [];
 
       try {
-        clients.push(await busyPool.connect(), await busyPool.connect());
+        clients.push(await busyPool.connect());
+        clients.push(await busyPool.connect());
         clients.push(await quietPool.connect());
 
         const { resourceMetrics, errors } = await metricReader.collect();
