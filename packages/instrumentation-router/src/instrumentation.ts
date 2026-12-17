@@ -234,7 +234,7 @@ export class RouterInstrumentation extends InstrumentationBase {
     const ensureFallbackListener = () => {
       if (!spanEnded && !listenerAttached) {
         // If the response already closed,`close` will not fire again,so end the span now.
-        if (res.destroyed || res.closed) {
+        if (res.closed) {
           onClose();
           return;
         }
