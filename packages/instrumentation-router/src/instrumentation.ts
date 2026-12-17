@@ -234,6 +234,10 @@ export class RouterInstrumentation extends InstrumentationBase {
     const ensureFallbackListener = () => {
       if (!spanEnded && !listenerAttached) {
         // If the response already closed,`close` will not fire again,so end the span now.
+        // the span now. This is the boundary of what the instrumentation is
+        // responsible for: once handleRequest returns, a layer that calls
+        // `next(err)` later (e.g. from a timer) can no longer record the error
+        // on this span.
         if (res.closed) {
           onClose();
           return;
