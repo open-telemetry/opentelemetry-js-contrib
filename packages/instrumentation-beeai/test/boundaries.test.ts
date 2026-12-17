@@ -331,12 +331,13 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
       expect(metrics).toHaveLength(0);
     });
 
-    it('skips local INTERNAL agent spans and metrics on A2AAgent namespace and constructor shape while preserving caller context', async () => {
-      // Avoids importing optional peer dep `@a2a-js/sdk` while verifying both the
-      // `['a2a', 'agent', ...]` emitter namespace and `A2AAgent` fallback checks.
+    it('skips local INTERNAL agent spans and metrics on A2A emitter namespace while preserving caller context', async () => {
+      // Avoids importing optional peer dep `@a2a-js/sdk` while verifying the
+      // `['a2a', 'agent', ...]` emitter namespace opt-out even when the class
+      // name does not match `A2AAgent`.
       let observedParentSpanId: string | undefined;
 
-      class A2AAgent extends BaseAgent<
+      class StubA2AAgent extends BaseAgent<
         { input: string },
         { result: AssistantMessage }
       > {
@@ -345,7 +346,6 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
           creator: this,
         });
         public memory = new UnconstrainedMemory();
-        protected readonly input = { url: 'http://127.0.0.1:9000' };
 
         protected async _run() {
           observedParentSpanId = trace.getActiveSpan()?.spanContext().spanId;
@@ -355,7 +355,7 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
         override loadSnapshot() {}
       }
 
-      const a2aAgent = new A2AAgent();
+      const a2aAgent = new StubA2AAgent();
       const appTracer = trace.getTracer('app-test');
       let callerSpanId: string | undefined;
       const out = await appTracer.startActiveSpan('caller-op', async span => {
@@ -383,6 +383,106 @@ describe('BeeAIInstrumentation - Adapter and boundary ownership', () => {
       const collected = await getMetricReader().collect();
       const metrics = collected.resourceMetrics.scopeMetrics[0]?.metrics ?? [];
       expect(metrics).toHaveLength(0);
+    });
+
+    it('falls back to ACPAgent and A2AAgent constructor shape when emitter namespace differs, without skipping unrelated local agents', async () => {
+      // Real ACPAgent whose emitter namespace was customized should still opt out
+      // via the constructor + `input.url` + `client` fallback.
+      const acpAgent = new ACPAgent({
+        agentName: 'custom-emitter-acp',
+        url: 'http://127.0.0.1:8080',
+        memory: new UnconstrainedMemory(),
+      });
+      const acpInternal = acpAgent as unknown as {
+        emitter: Emitter<unknown>;
+        client: { stream: (...args: unknown[]) => AsyncGenerator<unknown> };
+      };
+      acpInternal.emitter = Emitter.root.child({
+        namespace: ['custom', 'acp'],
+        creator: acpAgent,
+      });
+      sinon.stub(acpInternal.client, 'stream').callsFake(async function* () {
+        yield {
+          event: 'message',
+          id: '1',
+          data: JSON.stringify({
+            type: 'run.completed',
+            run: {
+              output: [{ parts: [{ content: 'ACP fallback ok' }] }],
+            },
+          }),
+        };
+      });
+
+      const acpOut = await acpAgent.run({ input: 'ping' });
+      expect(acpOut.result.text).toBe('ACP fallback ok');
+
+      // A2AAgent accepts either `url` or `agentCard` inputs; both should opt out
+      // via the constructor fallback when emitter namespace differs.
+      class A2AAgent extends BaseAgent<
+        { input: string },
+        { result: AssistantMessage }
+      > {
+        public emitter = Emitter.root.child({
+          namespace: ['custom', 'agent'],
+          creator: this,
+        });
+        public memory = new UnconstrainedMemory();
+
+        constructor(
+          protected readonly input?: {
+            url?: string;
+            agentCard?: { name: string };
+          }
+        ) {
+          super();
+        }
+
+        protected async _run() {
+          return { result: new AssistantMessage('A2A fallback ok') };
+        }
+
+        override loadSnapshot() {}
+      }
+
+      await new A2AAgent({ url: 'http://127.0.0.1:9000' }).run({
+        input: 'via url',
+      });
+      await new A2AAgent({ agentCard: { name: 'weather' } }).run({
+        input: 'via card',
+      });
+      expect(getTestSpans()).toHaveLength(0);
+
+      // Local agents that merely share the `ACPAgent` or `A2AAgent` class name
+      // without remote adapter fields must still be instrumented.
+      await new A2AAgent().run({ input: 'local a2a name collision' });
+
+      const LocalNamedACPAgent = class ACPAgent extends BaseAgent<
+        { prompt: string },
+        { result: AssistantMessage }
+      > {
+        public emitter = Emitter.root.child({
+          namespace: ['custom', 'agent'],
+          creator: this,
+        });
+        public memory = new UnconstrainedMemory();
+
+        protected async _run() {
+          return { result: new AssistantMessage('local acp') };
+        }
+
+        override loadSnapshot() {}
+      };
+      await new LocalNamedACPAgent().run({
+        prompt: 'local acp name collision',
+      });
+
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(2);
+      expect(spans.map(s => s.name)).toEqual([
+        'invoke_agent A2AAgent',
+        'invoke_agent ACPAgent',
+      ]);
     });
   });
 });
