@@ -348,12 +348,16 @@ describe('OpenAI capture and context', function () {
     baseURL: endpoint,
     maxRetries: 0,
   });
-  const envName = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
+  const envName = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT';
+  const legacyEnvName = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
   let previous: string | undefined;
+  let previousLegacy: string | undefined;
 
   beforeEach(() => {
     previous = process.env[envName];
+    previousLegacy = process.env[legacyEnvName];
     delete process.env[envName];
+    delete process.env[legacyEnvName];
     instrumentation.enable();
   });
 
@@ -362,6 +366,8 @@ describe('OpenAI capture and context', function () {
     instrumentation.setConfig({});
     if (previous === undefined) delete process.env[envName];
     else process.env[envName] = previous;
+    if (previousLegacy === undefined) delete process.env[legacyEnvName];
+    else process.env[legacyEnvName] = previousLegacy;
     nock.cleanAll();
     resetMemoryExporter();
     await meterProvider.forceFlush();
@@ -396,18 +402,28 @@ describe('OpenAI capture and context', function () {
     });
   }
 
-  it('honors environment precedence without enabling capture for legacy booleans', async () => {
+  it('honors dynamic environment capture and per-instrumentation config overrides without enabling legacy booleans or env var', async () => {
+    // Invalid legacy boolean env value fails closed when config is unset.
     process.env[envName] = 'true';
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({});
     await chat();
     expect(
       getTestSpans()[0].attributes['gen_ai.input.messages']
     ).toBeUndefined();
 
-    process.env[envName] = 'span_only';
-    instrumentation.setConfig({ captureMessageContent: 'none' });
+    // Removed legacy env var is ignored.
+    delete process.env[envName];
+    process.env[legacyEnvName] = 'SPAN_ONLY';
     await chat();
-    const attrs = getTestSpans()[1].attributes;
+    expect(
+      getTestSpans()[1].attributes['gen_ai.input.messages']
+    ).toBeUndefined();
+    delete process.env[legacyEnvName];
+
+    // Setting the env var takes effect dynamically on the cached TelemetryHandler.
+    process.env[envName] = 'SPAN_ONLY';
+    await chat();
+    const attrs = getTestSpans()[2].attributes;
     expect(attrs['gen_ai.provider.name']).toBe('openai');
     expect(attrs['server.address']).toBe('example.test');
     expect(JSON.parse(String(attrs['gen_ai.input.messages']))).toEqual([
@@ -422,6 +438,30 @@ describe('OpenAI capture and context', function () {
         ],
       },
     ]);
+
+    // Explicit per-instrumentation config overrides the env var (e.g. opt-out).
+    instrumentation.setConfig({ captureContent: 'no_content' });
+    await chat();
+    expect(
+      getTestSpans()[3].attributes['gen_ai.input.messages']
+    ).toBeUndefined();
+
+    // Clearing the explicit override falls back to the dynamic env var.
+    instrumentation.setConfig({});
+    await chat();
+    expect(getTestSpans()[4].attributes['gen_ai.input.messages']).toBeDefined();
+
+    // Updating the env var dynamically disables capture without setConfig().
+    process.env[envName] = 'NO_CONTENT';
+    await chat();
+    expect(
+      getTestSpans()[5].attributes['gen_ai.input.messages']
+    ).toBeUndefined();
+
+    // Explicit per-instrumentation opt-in overrides NO_CONTENT env var.
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    await chat();
+    expect(getTestSpans()[6].attributes['gen_ai.input.messages']).toBeDefined();
   });
 
   it('preserves the active parent and skips suppressed requests', async () => {
@@ -618,7 +658,7 @@ describe('OpenAI capture and context', function () {
   for (const ending of ['error event', 'early break'] as const) {
     it(`keeps partial Responses output without reporting stop on ${ending}`, async function () {
       if (!client.responses) this.skip();
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const events = [
         {
           type: 'response.output_item.done',
@@ -662,7 +702,7 @@ describe('OpenAI capture and context', function () {
         ending === 'error event' ? 'server_error' : undefined
       );
       expect(span.attributes['gen_ai.response.finish_reasons']).toEqual([
-        'error',
+        ending === 'error event' ? 'error' : 'interrupted',
       ]);
       expect(
         JSON.parse(String(span.attributes['gen_ai.output.messages']))
@@ -670,14 +710,14 @@ describe('OpenAI capture and context', function () {
         {
           role: 'assistant',
           parts: [{ type: 'reasoning', content: 'Partial summary' }],
-          finish_reason: 'error',
+          finish_reason: ending === 'error event' ? 'error' : 'interrupted',
         },
       ]);
     });
   }
 
   it('finishes a partially consumed stream once and preserves streamed function arguments', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const frame = (delta: object) =>
       `data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`;
     nock(endpoint)
@@ -704,9 +744,51 @@ describe('OpenAI capture and context', function () {
     }
     const spans = getTestSpans();
     expect(spans).toHaveLength(1);
+    expect(spans[0].attributes['gen_ai.response.finish_reasons']).toEqual([
+      'interrupted',
+    ]);
     expect(
-      JSON.parse(String(spans[0].attributes['gen_ai.output.messages']))[0].parts
-    ).toEqual([{ type: 'tool_call', name: 'lookup', arguments: { id: 42 } }]);
+      JSON.parse(String(spans[0].attributes['gen_ai.output.messages']))
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [{ type: 'tool_call', name: 'lookup', arguments: { id: 42 } }],
+        finish_reason: 'interrupted',
+      },
+    ]);
+  });
+
+  it('reports error finish_reasons when a Chat Completions stream ends without a finish_reason', async () => {
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    const frame = (delta: object) =>
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`;
+    nock(endpoint)
+      .post('/chat/completions')
+      .reply(200, frame({ content: 'partial' }) + 'data: [DONE]\n\n', {
+        'content-type': 'text/event-stream',
+      });
+    const stream = await client.chat.completions.create({
+      model: 'test',
+      messages: [],
+      stream: true,
+    });
+    for await (const chunk of stream) {
+      expect(chunk.choices).toHaveLength(1);
+    }
+    const spans = getTestSpans();
+    expect(spans).toHaveLength(1);
+    expect(spans[0].attributes['gen_ai.response.finish_reasons']).toEqual([
+      'error',
+    ]);
+    expect(
+      JSON.parse(String(spans[0].attributes['gen_ai.output.messages']))
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [{ type: 'text', content: 'partial' }],
+        finish_reason: 'error',
+      },
+    ]);
   });
 });
 
@@ -2824,7 +2906,7 @@ describe('OpenAI', function () {
       const spans = getTestSpans();
       expect(spans.length).toBe(1);
       assertSpanScope(spans[0], `chat ${model}`);
-      // With default captureMessageContent ('none'), system instructions must NOT be leaked onto spans.
+      // With default captureContent ('no_content'), system instructions must NOT be leaked onto spans.
       expect(spans[0].attributes['gen_ai.system_instructions']).toBeUndefined();
     });
 

@@ -46,6 +46,9 @@ export default defineConfig({
       }
     },
   },
+  // Rolldown's default ('auto') only keeps directives found in the source, and ES module
+  // sources never have one, so without this the CJS output runs in sloppy mode.
+  outputOptions: { strict: true },
   outExtensions: ({ format }) => ({
     js: format === 'cjs' ? '.cjs' : '.mjs',
   }),

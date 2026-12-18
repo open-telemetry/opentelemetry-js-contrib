@@ -70,7 +70,7 @@ describe('LangChain non-streaming workflows', () => {
     if (Number(process.versions.node.split('.')[0]) < 20) this.skip();
   });
   beforeEach(() => {
-    instrumentation.setConfig({ captureMessageContent: 'none' });
+    instrumentation.setConfig({ captureContent: 'no_content' });
     instrumentation.enable();
     resetMemoryExporter();
   });
@@ -170,12 +170,12 @@ describe('LangChain non-streaming workflows', () => {
     });
   }
 
-  it('preserves the spelling of an explicit non-blank workflow name', async () => {
+  it('trims the workflow span name without changing the agent name attribute', async () => {
     await identity().invoke('input', { runName: '  application name  ' });
     expect(getTestSpans()[0].attributes['gen_ai.agent.name']).toBe(
       '  application name  '
     );
-    expect(getTestSpans()[0].name).toBe('invoke_workflow   application name  ');
+    expect(getTestSpans()[0].name).toBe('invoke_workflow application name');
   });
 
   for (const runName of [undefined, 'explicit-run']) {
@@ -283,7 +283,7 @@ describe('LangChain non-streaming workflows', () => {
   });
 
   it('captures workflow content only when enabled and honors config resets', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     await workflow().invoke('hello', {
       configurable: { thread_id: 'test-thread' },
     });
@@ -306,7 +306,7 @@ describe('LangChain non-streaming workflows', () => {
   });
 
   describe('capture mode privacy at public SDK boundaries', () => {
-    const key = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
+    const key = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT';
     let previous: string | undefined;
     beforeEach(() => {
       previous = process.env[key];
@@ -319,12 +319,12 @@ describe('LangChain non-streaming workflows', () => {
     });
 
     async function withCaptureConfig(
-      captureMessageContent: unknown,
+      captureContent: unknown,
       run: (instance: LangChainInstrumentation) => Promise<void>
     ) {
       const configured: LangChainInstrumentation = Reflect.construct(
         LangChainInstrumentation,
-        [{ enabled: false, captureMessageContent }]
+        [{ enabled: false, captureContent }]
       );
       // Use the instrumentation registered before SDK loading. Constructor
       // configuration is exercised here; fresh-instance loading is covered by
@@ -354,14 +354,14 @@ describe('LangChain non-streaming workflows', () => {
 
     for (const value of [
       undefined,
-      'none',
+      'no_content',
       'span_only',
       true,
       false,
       'true',
       'false',
       'span',
-      'no_content',
+      'none',
       null,
       '',
       'private-invalid-mode',
@@ -377,31 +377,33 @@ describe('LangChain non-streaming workflows', () => {
       });
     }
 
-    for (const [env, config, capture] of [
-      [undefined, 'span_only', true],
-      ['', 'span_only', true],
-      [' \t ', 'span_only', true],
-      [' NONE ', 'span_only', false],
-      [' SPAN_ONLY ', 'none', true],
-      ['true', 'span_only', false],
-      ['false', 'span_only', false],
-      ['span', 'span_only', false],
-      ['no_content', 'span_only', false],
-      ['private-invalid-mode', 'span_only', false],
+    for (const [env, config, capture, resetCapture] of [
+      [undefined, 'span_only', true, false],
+      ['', 'span_only', true, false],
+      [' \t ', 'span_only', true, false],
+      [' NO_CONTENT ', undefined, false, false],
+      [' SPAN_ONLY ', undefined, true, true],
+      [' NO_CONTENT ', 'span_only', true, false],
+      [' SPAN_ONLY ', 'no_content', false, true],
+      ['true', undefined, false, false],
+      ['false', undefined, false, false],
+      ['span', undefined, false, false],
+      ['none', undefined, false, false],
+      ['private-invalid-mode', undefined, false, false],
     ] as const) {
-      it(`applies initial environment ${JSON.stringify(env)} but honors later config and reset`, async () => {
+      it(`resolves explicit config ${JSON.stringify(config)} over environment ${JSON.stringify(env)} and falls back to env on reset`, async () => {
         if (env !== undefined) process.env[key] = env;
         await withCaptureConfig(config, async instance => {
           await workflow().invoke('private-input');
           assertCapture(0, capture);
           instance.setConfig({
-            captureMessageContent: capture ? 'none' : 'span_only',
+            captureContent: capture ? 'no_content' : 'span_only',
           });
           await workflow().invoke('private-input');
           assertCapture(1, !capture);
           instance.setConfig({});
           await workflow().invoke('private-input');
-          assertCapture(2, false);
+          assertCapture(2, resetCapture);
           expect(getTestSpans()).toHaveLength(3);
         });
       });
@@ -409,19 +411,12 @@ describe('LangChain non-streaming workflows', () => {
 
     it('disables future capture for invalid JavaScript config updates', async () => {
       await withCaptureConfig('span_only', async instance => {
-        for (const value of [
-          true,
-          false,
-          'true',
-          'false',
-          'span',
-          'no_content',
-        ]) {
-          instance.setConfig({ captureMessageContent: 'span_only' });
+        for (const value of [true, false, 'true', 'false', 'span', 'none']) {
+          instance.setConfig({ captureContent: 'span_only' });
           await workflow().invoke('private-input');
           assertCapture(getTestSpans().length - 1, true);
           Reflect.apply(instance.setConfig, instance, [
-            { captureMessageContent: value },
+            { captureContent: value },
           ]);
           await workflow().invoke('private-input');
           assertCapture(getTestSpans().length - 1, false);
@@ -430,7 +425,7 @@ describe('LangChain non-streaming workflows', () => {
     });
 
     it('does not enable in-flight content when a later config enables capture', async () => {
-      await withCaptureConfig('none', async instance => {
+      await withCaptureConfig('no_content', async instance => {
         let release!: (value: string) => void;
         const pending = new Promise<string>(resolve => {
           release = resolve;
@@ -440,7 +435,7 @@ describe('LangChain non-streaming workflows', () => {
           RunnableLambda.from((value: string) => value),
         ]);
         const result = flow.invoke('private-input');
-        instance.setConfig({ captureMessageContent: 'span_only' });
+        instance.setConfig({ captureContent: 'span_only' });
         release('private-output');
         expect(await result).toBe('private-output');
         expect(
@@ -748,7 +743,7 @@ describe('LangChain non-streaming workflows', () => {
     for (const synchronous of [false, true]) {
       it(`preserves failures without message or stack (capture=${capture}, synchronous=${synchronous})`, async () => {
         instrumentation.setConfig({
-          captureMessageContent: capture ? 'span_only' : 'none',
+          captureContent: capture ? 'span_only' : 'no_content',
         });
         const error = new TypeError('private failure');
         instrumentation.disable();
@@ -864,7 +859,7 @@ describe('LangChain non-streaming workflows', () => {
       RunnableLambda.from(() => pending),
       RunnableLambda.from((value: string) => value),
     ]);
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     instrumentation.enable();
     instrumentation.enable();
     const result = chain.invoke('hello');
@@ -1000,7 +995,7 @@ describe('LangChain non-streaming workflows', () => {
   });
 
   it('preserves legacy function-call content at a public workflow boundary', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const message = {
       role: 'assistant',
       content: '',
@@ -1020,10 +1015,82 @@ describe('LangChain non-streaming workflows', () => {
     }
   });
 
+  it('snapshots nested workflow input before the SDK changes it', async () => {
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    const args = { text: 'before' };
+    const bytes = Buffer.from([255, 1, 255]).subarray(1, 2);
+    class ProviderData {
+      privateValue = 'not exported';
+      toJSON() {
+        return { text: args.text };
+      }
+    }
+    const input = [
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool_call', args },
+          { type: 'blob', modality: 'image', content: bytes },
+          { type: 'custom', data: new ProviderData() },
+        ],
+      },
+    ];
+    const flow = RunnableSequence.from([
+      RunnableLambda.from(() => {
+        args.text = 'after';
+        bytes[0] = 2;
+        return input;
+      }),
+      RunnableLambda.from(value => value),
+    ]);
+    expect(await flow.invoke(input)).toBe(input);
+    const { attributes } = getTestSpans()[0];
+    for (const [direction, text, binary] of [
+      ['input', 'before', 'AQ=='],
+      ['output', 'after', 'Ag=='],
+    ]) {
+      expect(
+        JSON.parse(String(attributes[`gen_ai.${direction}.messages`]))
+      ).toEqual([
+        {
+          role: 'assistant',
+          parts: [
+            { type: 'tool_call', arguments: { text } },
+            { type: 'blob', modality: 'image', content: binary },
+            { type: 'custom', data: { text } },
+          ],
+        },
+      ]);
+    }
+  });
+
+  it('omits unserializable messages without losing the span or SDK result', async () => {
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    for (const value of [
+      circular,
+      BigInt(42),
+      {
+        toJSON() {
+          throw new Error('invalid JSON');
+        },
+      },
+    ]) {
+      resetMemoryExporter();
+      const input = [{ role: 'user', content: [{ type: 'custom', value }] }];
+      expect(await identity().invoke(input)).toBe(input);
+      const [span] = getTestSpans();
+      expect(span.status.code).toBe(SpanStatusCode.UNSET);
+      expect(span.attributes['gen_ai.input.messages']).toBeUndefined();
+      expect(span.attributes['gen_ai.output.messages']).toBeUndefined();
+    }
+  });
+
   for (const capture of [false, true]) {
     it(`captures public prompt values and string message arrays (capture=${capture})`, async () => {
       instrumentation.setConfig({
-        captureMessageContent: capture ? 'span_only' : 'none',
+        captureContent: capture ? 'span_only' : 'no_content',
       });
       const flow = RunnableSequence.from([
         RunnableLambda.from((input: unknown) => input),
@@ -1073,7 +1140,7 @@ describe('LangChain non-streaming workflows', () => {
   }
 
   it('preserves SDK results while omitting invalid binary content from telemetry', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const { debug } = diagnostics();
     const input = [
       {
@@ -1119,7 +1186,7 @@ describe('LangChain non-streaming workflows', () => {
   });
 
   it('contains content extraction failures without changing SDK results', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const { debug } = diagnostics();
     const failure = new Error('private getter');
     const input = Object.defineProperty({}, 'toChatMessages', {
@@ -1205,12 +1272,16 @@ describe('LangChain non-streaming workflows', () => {
     }
   });
 
-  it('does not create or record client metrics when meter providers change', async () => {
+  it('only records workflow durations when meter providers change', async () => {
     for (let index = 0; index < 2; index++) {
       const provider = new MeterProvider();
       const meter = provider.getMeter(`workflow-test-${index}`);
       const record = sinon.spy();
-      const create = sinon.stub(meter, 'createHistogram').returns({ record });
+      const otherRecord = sinon.spy();
+      const create = sinon.stub(meter, 'createHistogram').returns({
+        record: otherRecord,
+      });
+      create.withArgs('gen_ai.invoke_agent.duration').returns({ record });
       const getMeter = sinon.stub().returns(meter);
       instrumentation.setMeterProvider({ getMeter });
       try {
@@ -1224,10 +1295,12 @@ describe('LangChain non-streaming workflows', () => {
           RunnableLambda.from(value => value),
         ]);
         await expect(broken.invoke('input')).rejects.toBe(failure);
-        expect(create.args.map(args => args[0])).toEqual([
-          'gen_ai.invoke_agent.duration',
+        expect(otherRecord.called).toBe(false);
+        expect(getMeter.args).toContainEqual([
+          instrumentation.instrumentationName,
+          instrumentation.instrumentationVersion,
+          { schemaUrl: getTestSpans().at(-1)!.instrumentationScope.schemaUrl },
         ]);
-        expect(getMeter.calledOnce).toBe(true);
         expect(record.callCount).toBe(3);
       } finally {
         await provider.shutdown();
@@ -1246,7 +1319,7 @@ describe('LangChain non-streaming workflows', () => {
     });
     const parent = trace.getTracer('test').startSpan('request');
     instrumentation.setTracerProvider(provider);
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     try {
       await context.with(trace.setSpan(context.active(), parent), () =>
         workflow().invoke('hello', { configurable: { thread_id: 'thread' } })
@@ -1260,10 +1333,8 @@ describe('LangChain non-streaming workflows', () => {
         'gen_ai.operation.name': 'invoke_workflow',
         'gen_ai.agent.name': 'greeting',
         'gen_ai.conversation.id': 'thread',
-        'gen_ai.input.messages': JSON.stringify([
-          { role: 'user', parts: [{ type: 'text', content: 'hello' }] },
-        ]),
       });
+      expect(attributes['gen_ai.input.messages']).toBeUndefined();
       expect(exporter.getFinishedSpans()).toHaveLength(1);
     } finally {
       parent.end();
@@ -1290,10 +1361,10 @@ describe('LangChain non-streaming workflows', () => {
     ]);
     try {
       instrumentation.setTracerProvider(providers[0]);
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const first = chain.invoke('private-input');
       instrumentation.setTracerProvider(providers[1]);
-      instrumentation.setConfig({ captureMessageContent: 'none' });
+      instrumentation.setConfig({ captureContent: 'no_content' });
       release('private-output');
       expect(await first).toBe('private-output');
       await workflow().invoke('private-input');

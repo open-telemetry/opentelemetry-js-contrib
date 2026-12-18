@@ -30,8 +30,8 @@ import * as sinon from 'sinon';
 
 const metricName = 'gen_ai.invoke_agent.duration';
 const boundaries = [
-  0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6, 51.2, 102.4, 204.8, 409.6, 900,
-  1800, 3600, 7200, 14400, 43200, 86400,
+  0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600,
+  43200, 86400,
 ];
 const workflow = () =>
   RunnableSequence.from([
@@ -56,11 +56,12 @@ async function histogram(reader: TestMetricReader) {
 
 function diagnostics() {
   const warn = sinon.spy();
+  const error = sinon.spy();
   diag.setLogger(
-    { warn, error() {}, debug() {}, info() {}, verbose() {} },
+    { warn, error, debug() {}, info() {}, verbose() {} },
     DiagLogLevel.WARN
   );
-  return warn;
+  return { warn, error };
 }
 
 describe('LangChain workflow duration metrics', () => {
@@ -71,7 +72,7 @@ describe('LangChain workflow duration metrics', () => {
     reader = new TestMetricReader();
     provider = new MeterProvider({ readers: [reader] });
     instrumentation.setMeterProvider(provider);
-    instrumentation.setConfig({ captureMessageContent: 'none' });
+    instrumentation.setConfig({ captureContent: 'no_content' });
     instrumentation.enable();
     resetMemoryExporter();
   });
@@ -85,11 +86,11 @@ describe('LangChain workflow duration metrics', () => {
     await provider.shutdown();
   });
 
-  for (const capture of ['none', 'span_only'] as const) {
+  for (const capture of ['no_content', 'span_only'] as const) {
     it(`uses invocation buckets and seconds matching the span (capture=${capture})`, async () => {
       let now = 1000;
       sinon.stub(performance, 'now').callsFake(() => now);
-      instrumentation.setConfig({ captureMessageContent: capture });
+      instrumentation.setConfig({ captureContent: capture });
       const flow = RunnableSequence.from([
         RunnableLambda.from((value: string) => {
           now = 2250;
@@ -126,7 +127,7 @@ describe('LangChain workflow duration metrics', () => {
       assert.equal(point.value.max, 1.25);
       assert.deepEqual(
         point.value.buckets.counts,
-        [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
       );
       assert.equal(getTestSpans().length, 1);
       assert.equal(
@@ -216,7 +217,7 @@ describe('LangChain workflow duration metrics', () => {
   }
 
   it('uses name-only error classification without reading sensitive error fields', async () => {
-    const warn = diagnostics();
+    const { warn } = diagnostics();
     const error = new Error();
     const sensitive = sinon.spy(() => {
       throw new Error('sensitive getter');
@@ -321,7 +322,7 @@ describe('LangChain workflow duration metrics', () => {
     };
     sinon.stub(meter, 'createHistogram').returns({ record });
     instrumentation.setMeterProvider({ getMeter: () => meter });
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const output = [
       {
         role: 'assistant',
@@ -370,7 +371,7 @@ describe('LangChain workflow duration metrics', () => {
       const result = flow.invoke('input', options);
       options.runName = 'mutated-name';
       instrumentation.setMeterProvider(secondProvider);
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       await workflow().invoke('second', { runName: 'new-name' });
       instrumentation.disable();
       release('answer');
@@ -408,8 +409,9 @@ describe('LangChain workflow duration metrics', () => {
   });
 
   it('passes invocation context to the histogram and contains record failures', async () => {
-    const warn = diagnostics();
-    const record = sinon.stub().throws(new Error('private metric failure'));
+    const { error } = diagnostics();
+    const metricFailure = new Error('metric recording failed');
+    const record = sinon.stub().throws(metricFailure);
     const meter = provider.getMeter('throwing-meter');
     sinon.stub(meter, 'createHistogram').returns({ record });
     instrumentation.setMeterProvider({ getMeter: () => meter });
@@ -424,14 +426,11 @@ describe('LangChain workflow duration metrics', () => {
     );
     assert.equal(getTestSpans().length, 1);
     assert.ok(
-      warn.calledWith(
+      error.calledOnceWithExactly(
         sinon.match.string,
-        'LangChain: could not record workflow duration'
+        'Error while ending GenAI invocation telemetry',
+        metricFailure
       )
-    );
-    assert.equal(
-      JSON.stringify(warn.args).includes('private metric failure'),
-      false
     );
     const failure = new TypeError('private SDK failure');
     const broken = RunnableSequence.from([
@@ -472,7 +471,7 @@ describe('LangChain workflow duration metrics', () => {
   });
 
   it('contains histogram creation failure and does not reuse the old meter for new calls', async () => {
-    const warn = diagnostics();
+    const { warn } = diagnostics();
     const meter = provider.getMeter('bad-meter');
     sinon
       .stub(meter, 'createHistogram')
@@ -486,7 +485,7 @@ describe('LangChain workflow duration metrics', () => {
     assert.ok(
       warn.calledWith(
         sinon.match.string,
-        'LangChain: could not create workflow duration metric'
+        'LangChain: retrying workflow telemetry without metrics'
       )
     );
     assert.equal(

@@ -7,8 +7,10 @@ import { URL } from 'url';
 
 import {
   InstrumentationBase,
+  readDeclarativeConfig,
   safeExecuteInTheMiddle,
 } from '@opentelemetry/instrumentation';
+import type { ConfigProvider } from '@opentelemetry/api-config';
 import {
   Attributes,
   context,
@@ -76,6 +78,31 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
 
   constructor(config: UndiciInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
+  }
+
+  /** Merges settings from declarative config into the current config. */
+  setConfigProvider(configProvider: ConfigProvider): void {
+    const config = readDeclarativeConfig({
+      configProvider,
+      instrumentationName: this.instrumentationName,
+      currentConfig: this.getConfig() as Record<string, unknown>,
+      diag: this._diag,
+      reader: (own, general): Partial<UndiciInstrumentationConfig> => ({
+        requireParentforSpans: own.getBoolean('require_parent_for_spans'),
+        headersToSpanAttributes: {
+          requestHeaders: general.getStringArray(
+            'http.client.request_captured_headers'
+          ),
+          responseHeaders: general.getStringArray(
+            'http.client.response_captured_headers'
+          ),
+        },
+      }),
+    });
+
+    if (Object.keys(config).length > 0) {
+      this.setConfig({ ...this.getConfig(), ...config });
+    }
   }
 
   // No need to instrument files/modules

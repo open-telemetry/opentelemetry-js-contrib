@@ -27,6 +27,7 @@
  * export * from './semconv';
  * ```
  */
+export { getContentCaptureMode } from './environment-variables';
 export { TelemetryHandler } from './handler';
 export type { LocalAgentInvocation } from './invocations/agent';
 export type { EmbeddingInvocation } from './invocations/embedding';
@@ -37,6 +38,7 @@ export type {
   BlobPart,
   ChatMessage,
   CompactionPart,
+  ContentCaptureMode,
   FilePart,
   FinishReason,
   GenAIInstrumentationConfig,
@@ -51,6 +53,7 @@ export type {
   ReasoningPart,
   ServerToolCallPart,
   ServerToolCallResponsePart,
+  StreamEnd,
   SystemInstructions,
   TextPart,
   TokenUsageByModality,
@@ -68,6 +71,7 @@ export {
   GEN_AI_FINISH_REASON_VALUE_COMPACTION,
   GEN_AI_FINISH_REASON_VALUE_CONTENT_FILTER,
   GEN_AI_FINISH_REASON_VALUE_ERROR,
+  GEN_AI_FINISH_REASON_VALUE_INTERRUPTED,
   GEN_AI_FINISH_REASON_VALUE_LENGTH,
   GEN_AI_FINISH_REASON_VALUE_STOP,
   GEN_AI_FINISH_REASON_VALUE_TOOL_CALL,
@@ -75,6 +79,7 @@ export {
   GEN_AI_OPERATION_NAME_VALUE_EMBEDDINGS,
   GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL,
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT,
+  GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
   GEN_AI_OUTPUT_TYPE_VALUE_JSON,
   GEN_AI_OUTPUT_TYPE_VALUE_TEXT,
   GEN_AI_PROVIDER_NAME_VALUE_ANTHROPIC,

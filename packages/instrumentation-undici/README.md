@@ -58,6 +58,49 @@ and generate traces and metrics. In particular tracing spans are started when [u
 channel receives a message and ended when [undici:request:trailers](https://undici.nodejs.org/#/docs/api/DiagnosticsChannel?id=undicirequesttrailers) channel receive a message.
 This means the full response body has been received when the instrumentation ends the span.
 
+## Declarative Configuration
+
+**Note: declarative configuration is under development and may change.**
+
+This instrumentation reads the `instrumentation/development` section of a
+[declarative configuration](https://opentelemetry.io/docs/specs/otel/configuration/) file.
+Properties set in the file take precedence over the same option passed in code.
+Options not listed here, including every function-valued option, are in-code only.
+
+Its own properties live under `instrumentation/development.js.@opentelemetry/instrumentation-undici`:
+
+| Config property | Type | Instrumentation option |
+| --------------- | ---- | ---------------------- |
+| `require_parent_for_spans` | boolean | `requireParentforSpans` |
+
+Header capture comes from the shared `instrumentation/development.general` section:
+
+| Config property | Type | Instrumentation option |
+| --------------- | ---- | ---------------------- |
+| `http.client.request_captured_headers` | string[] | `headersToSpanAttributes.requestHeaders` |
+| `http.client.response_captured_headers` | string[] | `headersToSpanAttributes.responseHeaders` |
+
+For example:
+
+```yaml
+file_format: "1.1"
+
+instrumentation/development:
+  general:
+    http:
+      client:
+        request_captured_headers:
+          - content-type
+  js:
+    "@opentelemetry/instrumentation-undici":
+      require_parent_for_spans: true
+```
+
+A property with a value of the wrong type is ignored with a warning, leaving the
+in-code value in place. A property under
+`instrumentation/development.js.@opentelemetry/instrumentation-undici` that this
+instrumentation does not support is also reported with a warning.
+
 ## Semantic Conventions
 
 This package uses Semantic Conventions [Version 1.24.0](https://github.com/open-telemetry/semantic-conventions/tree/v1.24.0/docs/http). As for now the Semantic Conventions

@@ -43,7 +43,7 @@ export class BrowserNavigationInstrumentation extends InstrumentationBase<Browse
   declare applyCustomLogRecordData:
     | ApplyCustomLogRecordDataFunction
     | undefined;
-  declare sanitizeUrl?: SanitizeUrlFunction; // No default sanitization
+  declare sanitizeUrl?: SanitizeUrlFunction; // Replaces the default redaction
   declare private _onLoadHandler?: () => void;
   declare private _onPopStateHandler?: (ev: PopStateEvent) => void;
   declare private _onNavigateHandler?: (ev: Event) => void;

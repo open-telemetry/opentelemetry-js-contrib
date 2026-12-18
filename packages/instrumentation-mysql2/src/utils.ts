@@ -4,7 +4,6 @@
  */
 
 import { Attributes } from '@opentelemetry/api';
-import type * as mysqlTypes from 'mysql2';
 import { MySQL2InstrumentationQueryMaskingHook } from './types';
 import {
   ATTR_DB_NAMESPACE,
@@ -13,8 +12,6 @@ import {
   DB_SYSTEM_NAME_VALUE_MARIADB,
   DB_SYSTEM_NAME_VALUE_MYSQL,
 } from '@opentelemetry/semantic-conventions';
-
-type formatType = typeof mysqlTypes.format;
 
 /*
   Following types declare an expectation on mysql2 types and define a subset we
@@ -54,9 +51,7 @@ interface ConnectionWithHandshake {
  *
  * @param connection mysql2 Connection instance
  */
-export function getDbSystemName(
-  connection?: mysqlTypes.Connection | ConnectionWithHandshake
-): string {
+export function getDbSystemName(connection?: object): string {
   const handshakeConnection = connection as ConnectionWithHandshake | undefined;
   const serverVersion = handshakeConnection?._handshakePacket?.serverVersion;
   if (typeof serverVersion === 'string' && /mariadb/i.test(serverVersion)) {
@@ -92,27 +87,17 @@ function getConfig(config: any) {
 }
 
 /**
- * Conjures up the value for the db.query.text attribute by formatting a SQL query.
+ * Conjures up the value for the db.query.text attribute from a SQL query.
+ * Parameter values are never added to the query text.
  */
 export function getQueryText(
   query: string | Query | QueryOptions,
-  format?: formatType,
-  values?: any[],
   maskStatement = false,
   maskStatementHook: MySQL2InstrumentationQueryMaskingHook = defaultMaskingHook
 ): string {
-  const [querySql, queryValues] =
-    typeof query === 'string'
-      ? [query, values]
-      : [query.sql, hasValues(query) ? values || query.values : values];
+  const querySql = typeof query === 'string' ? query : query.sql;
   try {
-    if (maskStatement) {
-      return maskStatementHook(querySql);
-    } else if (format && queryValues) {
-      return format(querySql, queryValues);
-    } else {
-      return querySql;
-    }
+    return maskStatement ? maskStatementHook(querySql) : querySql;
   } catch (e) {
     return 'Could not determine the query due to an error in masking or formatting';
   }
@@ -135,10 +120,6 @@ function defaultMaskingHook(query: string): string {
   return query
     .replace(/\b\d+\b/g, '?')
     .replace(/(["'])(?:(?=(\\?))\2.)*?\1/g, '?');
-}
-
-function hasValues(obj: Query | QueryOptions): obj is QueryOptions {
-  return 'values' in obj;
 }
 
 /**

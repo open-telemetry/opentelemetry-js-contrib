@@ -36,7 +36,7 @@ registerInstrumentationTesting(instrumentation);
 instrumentation.disable();
 
 export const contentCaptureInstrumentation = new OpenAIInstrumentation({
-  captureMessageContent: 'span_only',
+  captureContent: 'span_only',
 });
 contentCaptureInstrumentation.setMeterProvider(meterProvider);
 contentCaptureInstrumentation.disable();
