@@ -813,8 +813,9 @@ describe('UndiciInstrumentation `undici` tests', function () {
       const parentContext = context.active().setValue(Symbol(), error);
       const calls: Parameters<ErrorHookFunction>[1][] = [];
       instrumentation.setConfig({
-        errorHook: (_span, info) => {
+        errorHook: (span, info) => {
           calls.push(info);
+          span.setAttribute('test.error-hook', true);
           throw new Error('errorHook error');
         },
       });
@@ -831,6 +832,7 @@ describe('UndiciInstrumentation `undici` tests', function () {
       assert.strictEqual(calls[0].error, error);
       assert.strictEqual(calls[0].parentContext, parentContext);
       const [span] = memoryExporter.getFinishedSpans();
+      assert.strictEqual(span.attributes['test.error-hook'], true);
       assert.strictEqual(span.attributes[ATTR_ERROR_TYPE], error.code);
     });
 
