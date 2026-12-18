@@ -1,6 +1,20 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.25.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-openai-v0.25.0...instrumentation-openai-v0.25.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **genai-util:** default streaming finish_reasons to error only once the stream is observed ([#3917](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3917)) ([394230f](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/394230fb9fe48d8ff192d1bec3e044436a64bc8f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/genai-util bumped from ^0.7.0 to ^0.7.1
+
 ## [0.25.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-openai-v0.24.1...instrumentation-openai-v0.25.0) (2026-12-16)
 
 
