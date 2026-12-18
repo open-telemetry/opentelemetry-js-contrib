@@ -16,7 +16,9 @@ import {
   InstrumentationNodeModuleFile,
   isWrapped,
   safeExecuteInTheMiddle,
+  readDeclarativeConfig,
 } from '@opentelemetry/instrumentation';
+import type { ConfigProvider } from '@opentelemetry/api-config';
 import type { WinstonInstrumentationConfig } from './types';
 import type {
   Winston2LoggerModule,
@@ -28,6 +30,7 @@ import type {
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
 import { otelLogLevels } from './otel-levels';
+import { severityNumberFromText } from './severity-text';
 
 const winston3Versions = ['>=3 <4'];
 const winstonPre3Versions = ['>=1 <3'];
@@ -38,6 +41,41 @@ const OTEL_CONTEXT_SYMBOL = Symbol.for(
 export class WinstonInstrumentation extends InstrumentationBase<WinstonInstrumentationConfig> {
   constructor(config: WinstonInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
+  }
+
+  /** Merges settings from declarative config into the current config. */
+  setConfigProvider(configProvider: ConfigProvider): void {
+    const config = readDeclarativeConfig({
+      configProvider,
+      instrumentationName: this.instrumentationName,
+      currentConfig: this.getConfig() as Record<string, unknown>,
+      diag: this._diag,
+      reader: (own): Partial<WinstonInstrumentationConfig> => ({
+        disableLogSending: own.getBoolean('disable_log_sending'),
+        disableLogCorrelation: own.getBoolean('disable_log_correlation'),
+        logSeverity: this._readLogSeverity(own.getString('log_severity')),
+      }),
+    });
+
+    if (Object.keys(config).length > 0) {
+      this.setConfig({ ...this.getConfig(), ...config });
+    }
+  }
+
+  /** Maps `log_severity` to a `SeverityNumber`, warning on an unknown name. */
+  private _readLogSeverity(
+    text: string | undefined
+  ): SeverityNumber | undefined {
+    if (text === undefined) {
+      return undefined;
+    }
+    const severity = severityNumberFromText(text);
+    if (severity === undefined) {
+      this._diag.warn(
+        `unexpected value for declarative config property "instrumentation/development.js.${this.instrumentationName}.log_severity": expected a severity such as "info" or "warn2", got "${text}"`
+      );
+    }
+    return severity;
   }
 
   protected init() {
