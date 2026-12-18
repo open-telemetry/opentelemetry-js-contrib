@@ -345,6 +345,11 @@ export const ATTR_GEN_AI_REQUEST_PREVIOUS_RESPONSE_ID =
 export const ATTR_GEN_AI_OUTPUT_TYPE = 'gen_ai.output.type' as const;
 
 /**
+ * Map of prompt template variable names to values.
+ */
+export const ATTR_GEN_AI_PROMPT_VARIABLES = 'gen_ai.prompt.variables' as const;
+
+/**
  * The unique identifier for a conversation (session, thread).
  *
  * @example conv_5j66UpCpwteGg4YSxUnt7lPY
