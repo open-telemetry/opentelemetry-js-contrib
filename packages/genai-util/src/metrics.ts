@@ -28,6 +28,7 @@ import {
   METRIC_GEN_AI_INVOKE_AGENT_DURATION,
   METRIC_GEN_AI_INVOKE_AGENT_INFERENCE_CALLS,
   METRIC_GEN_AI_INVOKE_AGENT_TOOL_CALLS,
+  METRIC_GEN_AI_RETRIEVAL_DURATION,
 } from './semconv';
 
 /**
@@ -329,6 +330,14 @@ export function createExecuteToolDurationHistogram(meter: Meter): Histogram {
     advice: {
       explicitBucketBoundaries: GENAI_OPERATION_DURATION_BUCKETS,
     },
+  });
+}
+
+export function createRetrievalDurationHistogram(meter: Meter): Histogram {
+  return meter.createHistogram(METRIC_GEN_AI_RETRIEVAL_DURATION, {
+    description: 'The duration of a retrieval operation.',
+    unit: 's',
+    advice: { explicitBucketBoundaries: GENAI_OPERATION_DURATION_BUCKETS },
   });
 }
 

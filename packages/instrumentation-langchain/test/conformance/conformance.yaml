@@ -11,6 +11,60 @@ env:
   LANGCHAIN_TRACING: 'false'
 
 scenarios:
+  retrieval_content_disabled:
+    run: node retrieval.cjs workflow
+    env:
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
+    spans:
+      - match: &retrieval_span
+          type: gen_ai.retrieval
+          kind: INTERNAL
+          attributes: { gen_ai.operation.name: retrieval }
+        expect:
+          count: 1
+          attributes:
+            gen_ai.retrieval.top_k: 1
+            gen_ai.retrieval.query.text: {present: false}
+            gen_ai.retrieval.documents: {present: false}
+      - match:
+          type: gen_ai.invoke_agent.internal
+          kind: INTERNAL
+          attributes: { gen_ai.operation.name: invoke_workflow }
+        expect:
+          count: 1
+          attributes: { gen_ai.agent.name: lookup }
+    metrics: [gen_ai.retrieval.duration, gen_ai.invoke_agent.duration]
+    events: []
+
+  retrieval_content_enabled:
+    run: node --experimental-loader=@opentelemetry/instrumentation/hook.mjs retrieval.cjs esm
+    env:
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
+    spans:
+      - match: *retrieval_span
+        expect:
+          count: 1
+          attributes:
+            gen_ai.retrieval.top_k: 1
+            gen_ai.retrieval.query.text: example query
+            gen_ai.retrieval.documents: [{id: doc-1}]
+    metrics: [gen_ai.retrieval.duration]
+    events: []
+
+  retrieval_error:
+    run: node retrieval.cjs error
+    env:
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
+    spans:
+      - match: *retrieval_span
+        expect:
+          count: 1
+          attributes:
+            error.type: TypeError
+            gen_ai.retrieval.documents: {present: false}
+    metrics: [gen_ai.retrieval.duration]
+    events: []
+
   local_agent_invoke:
     run: node graph.cjs agent
     env:
