@@ -362,4 +362,98 @@ describe('Router instrumentation', () => {
       }
     });
   });
+
+  describe('Aborted requests', () => {
+    const deferred = () => {
+      let resolve!: () => void;
+      const promise = new Promise<void>(r => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+
+    it('should end the span of a layer that starts after the client aborted', async () => {
+      const requestReceived = deferred();
+      const responseClosed = deferred();
+      const release = deferred();
+      const secondHandlerDone = deferred();
+
+      const router = new Router();
+      router.get(
+        '/slow',
+        async (_req, res, next) => {
+          res.on('close', responseClosed.resolve);
+          requestReceived.resolve();
+          await release.promise;
+          next();
+        },
+        (_req, res) => {
+          res.end('late');
+          secondHandlerDone.resolve();
+        }
+      );
+
+      const srv = http.createServer((req, res) => {
+        router(req, res, () => {
+          res.statusCode = 404;
+          res.end('not found');
+        });
+      });
+      await new Promise<void>(resolve => srv.listen(0, resolve));
+      const port = (srv.address() as AddressInfo).port;
+
+      try {
+        const clientReq = http.get(`http://localhost:${port}/slow`);
+        clientReq.on('error', () => {}); // socket hang up is expected
+        await requestReceived.promise;
+        clientReq.destroy();
+        // `close` has fired by the time the second layer starts
+        await responseClosed.promise;
+        release.resolve();
+        await secondHandlerDone.promise;
+
+        const handler = {
+          type: 'request_handler',
+          name: ANONYMOUS,
+          route: '/slow',
+        };
+        assertSpans(memoryExporter.getFinishedSpans(), [handler, handler]);
+      } finally {
+        srv.close();
+      }
+    });
+
+    it('should keep the span open until close when the response is destroyed but not yet closed', async () => {
+      const responseClosed = deferred();
+
+      const router = new Router();
+      router.get('/destroyed', (_req, res, next) => {
+        res.on('close', responseClosed.resolve);
+        res.destroy();
+        // `close` is emitted later, so the span must still be open here
+        process.nextTick(() => next(new Error('boom')));
+      });
+
+      const srv = http.createServer((req, res) => {
+        router(req, res, () => {});
+      });
+      await new Promise<void>(resolve => srv.listen(0, resolve));
+      const port = (srv.address() as AddressInfo).port;
+
+      try {
+        http.get(`http://localhost:${port}/destroyed`).on('error', () => {}); // socket hang up is expected
+        await responseClosed.promise;
+
+        const finished = memoryExporter.getFinishedSpans();
+        assert.strictEqual(finished.length, 1);
+        assert.strictEqual(
+          finished[0].events.filter(e => e.name === 'exception').length,
+          1,
+          'the exception passed to next should be recorded before the span ends'
+        );
+      } finally {
+        srv.close();
+      }
+    });
+  });
 });
