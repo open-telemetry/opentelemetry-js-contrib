@@ -484,6 +484,36 @@ describe('lambda handler', () => {
       assert.strictEqual(span.parentSpanContext?.spanId, undefined);
     });
 
+    it('gives handlers without a callback a two-parameter wrapper', () => {
+      initializeHandler('lambda-test/sync.handler');
+      const handler = lambdaRequire('lambda-test/sync').handler;
+      assert.strictEqual(handler.name, 'patchedHandlerWithoutCallback');
+      assert.strictEqual(handler.length, 2);
+    });
+
+    it('keeps the three-parameter wrapper for callback handlers', () => {
+      initializeHandler('lambda-test/sync.callbackHandler');
+      const handler = lambdaRequire('lambda-test/sync').callbackHandler;
+      assert.strictEqual(handler.name, 'patchedHandlerWithCallback');
+      assert.strictEqual(handler.length, 3);
+    });
+
+    it('passes the callback to a handler that reads it without declaring it', async () => {
+      initializeHandler('lambda-test/sync.restCallbackHandler');
+      const handler = lambdaRequire('lambda-test/sync').restCallbackHandler;
+      assert.strictEqual(handler.length, 2);
+
+      const result = await new Promise((resolve, reject) => {
+        handler('arg', ctx, (err: Error, res: any) =>
+          err ? reject(err) : resolve(res)
+        );
+      });
+      assert.strictEqual(result, 'ok');
+      const spans = memoryExporter.getFinishedSpans();
+      assert.strictEqual(spans.length, 1);
+      assertSpanSuccess(spans[0]);
+    });
+
     it('context should have parent trace with callback handler', async () => {
       initializeHandler('lambda-test/sync.callbackContext');
 
