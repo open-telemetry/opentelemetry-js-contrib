@@ -5,6 +5,7 @@
 import { diag, type DiagLogger } from '@opentelemetry/api';
 import {
   GEN_AI_FINISH_REASON_VALUE_ERROR,
+  GEN_AI_FINISH_REASON_VALUE_INTERRUPTED,
   GEN_AI_FINISH_REASON_VALUE_TOOL_CALL,
   GEN_AI_OUTPUT_TYPE_VALUE_JSON,
   GEN_AI_OUTPUT_TYPE_VALUE_TEXT,
@@ -19,6 +20,7 @@ import {
   type Modality,
   type OutputMessage,
   type OutputMessages,
+  type StreamEnd,
   type TokenUsageByModality,
   type TokenUsageDetails,
   type ToolCallRequestPart,
@@ -602,11 +604,21 @@ export class ChatStreamAccumulator {
     }
   }
 
-  public finalize(invocation: InferenceInvocation): void {
+  public finalize(
+    invocation: InferenceInvocation,
+    streamEnd?: StreamEnd
+  ): void {
+    const missingReason: FinishReason =
+      streamEnd === 'interrupted'
+        ? GEN_AI_FINISH_REASON_VALUE_INTERRUPTED
+        : GEN_AI_FINISH_REASON_VALUE_ERROR;
+
     if (this._choices.length > 0) {
       invocation.setFinishReasons(
         this._choices.map(choice =>
-          normalizeChatFinishReason(choice?.finishReason)
+          choice?.finishReason
+            ? normalizeChatFinishReason(choice.finishReason)
+            : ''
         )
       );
     }
@@ -644,7 +656,9 @@ export class ChatStreamAccumulator {
       outputMessages.push({
         role: 'assistant',
         parts,
-        finish_reason: normalizeChatFinishReason(buf.finishReason),
+        finish_reason: buf.finishReason
+          ? normalizeChatFinishReason(buf.finishReason)
+          : missingReason,
       });
     }
 
