@@ -289,6 +289,76 @@ describe('gcpDetector', () => {
     });
   });
 
+  it('detects a Cloud Run Worker Pool resource', async () => {
+    envStub.CLOUD_RUN_WORKER_POOL = 'fake-worker-pool';
+    envStub.CLOUD_RUN_REVISION = 'fake-worker-pool-00001';
+    metadataStub.instance
+      .withArgs('id')
+      .resolves(12345)
+
+      .withArgs('region')
+      .resolves('projects/233510669999/regions/us-east4');
+
+    const resource = await detectAndWait();
+    assert.deepStrictEqual(resource.attributes, {
+      'cloud.account.id': 'fake-project-id',
+      'cloud.platform': 'gcp_cloud_run',
+      'cloud.provider': 'gcp',
+      'cloud.region': 'us-east4',
+      'cloud.resource_id':
+        '//run.googleapis.com/projects/fake-project-id/locations/us-east4/workerPools/fake-worker-pool',
+      'faas.instance': '12345',
+      'faas.name': 'fake-worker-pool',
+      'faas.version': 'fake-worker-pool-00001',
+    });
+  });
+
+  it('detects a Cloud Run Worker Pool resource without optional revision without detector warnings', async () => {
+    const warnSpy = sinon.spy(diag, 'warn');
+    envStub.CLOUD_RUN_WORKER_POOL = 'fake-worker-pool';
+    metadataStub.instance
+      .withArgs('id')
+      .resolves(12345)
+
+      .withArgs('region')
+      .resolves('projects/233510669999/regions/us-east4');
+
+    const resource = await detectAndWait();
+    assert.strictEqual(warnSpy.callCount, 0);
+    assert.deepStrictEqual(resource.attributes, {
+      'cloud.account.id': 'fake-project-id',
+      'cloud.platform': 'gcp_cloud_run',
+      'cloud.provider': 'gcp',
+      'cloud.region': 'us-east4',
+      'cloud.resource_id':
+        '//run.googleapis.com/projects/fake-project-id/locations/us-east4/workerPools/fake-worker-pool',
+      'faas.instance': '12345',
+      'faas.name': 'fake-worker-pool',
+    });
+  });
+
+  it('detects a Cloud Run Instance resource', async () => {
+    envStub.CLOUD_RUN_INSTANCE = 'fake-instance';
+    metadataStub.instance
+      .withArgs('id')
+      .resolves(12345)
+
+      .withArgs('region')
+      .resolves('projects/233510669999/regions/us-east4');
+
+    const resource = await detectAndWait();
+    assert.deepStrictEqual(resource.attributes, {
+      'cloud.account.id': 'fake-project-id',
+      'cloud.platform': 'gcp_cloud_run',
+      'cloud.provider': 'gcp',
+      'cloud.region': 'us-east4',
+      'cloud.resource_id':
+        '//run.googleapis.com/projects/fake-project-id/locations/us-east4/instances/fake-instance',
+      'faas.instance': '12345',
+      'faas.name': 'fake-instance',
+    });
+  });
+
   it('detects a Cloud Functions resource', async () => {
     envStub.FUNCTION_TARGET = 'fake-function-target';
     envStub.K_SERVICE = 'fake-service';
@@ -312,11 +382,10 @@ describe('gcpDetector', () => {
     });
   });
 
-  it('omits cloud.resource_id for Cloud Functions with normalized K_SERVICE', async () => {
+  it('omits cloud.resource_id for Cloud Functions 1st gen with normalized K_SERVICE', async () => {
     envStub.FUNCTION_TARGET = 'my_Function';
-    envStub.K_CONFIGURATION = 'my-function';
     envStub.K_SERVICE = 'my-function';
-    envStub.K_REVISION = 'my-function-00001-abc';
+    envStub.K_REVISION = '1';
     metadataStub.instance
       .withArgs('id')
       .resolves(12345)
@@ -332,9 +401,134 @@ describe('gcpDetector', () => {
       'cloud.region': 'us-east4',
       'faas.instance': '12345',
       'faas.name': 'my-function',
-      'faas.version': 'my-function-00001-abc',
+      'faas.version': '1',
     });
     assert.strictEqual(resource.attributes['cloud.resource_id'], undefined);
+  });
+
+  it('detects Cloud Functions 2nd gen / Cloud Run functions as Cloud Run when K_CONFIGURATION is set', async () => {
+    envStub.FUNCTION_TARGET = 'my_Function';
+    envStub.K_CONFIGURATION = 'my-function';
+    envStub.K_SERVICE = 'my-function';
+    envStub.K_REVISION = 'my-function-00001-abc';
+    metadataStub.instance
+      .withArgs('id')
+      .resolves(12345)
+
+      .withArgs('region')
+      .resolves('projects/233510669999/regions/us-east4');
+
+    const resource = await detectAndWait();
+    assert.deepStrictEqual(resource.attributes, {
+      'cloud.account.id': 'fake-project-id',
+      'cloud.platform': 'gcp_cloud_run',
+      'cloud.provider': 'gcp',
+      'cloud.region': 'us-east4',
+      'cloud.resource_id':
+        '//run.googleapis.com/projects/fake-project-id/locations/us-east4/services/my-function',
+      'faas.instance': '12345',
+      'faas.name': 'my-function',
+      'faas.version': 'my-function-00001-abc',
+    });
+  });
+
+  describe('prefers platform-guaranteed env vars over FUNCTION_TARGET', () => {
+    beforeEach(() => {
+      envStub.FUNCTION_TARGET = 'fake-function-target';
+      envStub.K_SERVICE = 'fake-service';
+      envStub.K_REVISION = 'fake-revision';
+      metadataStub.instance
+        .withArgs('id')
+        .resolves(12345)
+
+        .withArgs('region')
+        .resolves('projects/233510669999/regions/us-east4')
+
+        .withArgs('zone')
+        .resolves('projects/233510669999/zones/us-east4-b');
+    });
+
+    it('prefers Cloud Run Job over Cloud Functions', async () => {
+      envStub.CLOUD_RUN_JOB = 'fake-job';
+      const resource = await detectAndWait();
+      assert.strictEqual(
+        resource.attributes['cloud.platform'],
+        'gcp_cloud_run'
+      );
+      assert.strictEqual(
+        resource.attributes['cloud.resource_id'],
+        '//run.googleapis.com/projects/fake-project-id/locations/us-east4/jobs/fake-job'
+      );
+      assert.strictEqual(resource.attributes['faas.version'], undefined);
+    });
+
+    it('prefers Cloud Run Worker Pool over Cloud Functions', async () => {
+      envStub.CLOUD_RUN_WORKER_POOL = 'fake-worker-pool';
+      const resource = await detectAndWait();
+      assert.strictEqual(
+        resource.attributes['cloud.platform'],
+        'gcp_cloud_run'
+      );
+      assert.strictEqual(
+        resource.attributes['cloud.resource_id'],
+        '//run.googleapis.com/projects/fake-project-id/locations/us-east4/workerPools/fake-worker-pool'
+      );
+      assert.strictEqual(resource.attributes['faas.version'], undefined);
+    });
+
+    it('prefers Cloud Run Instance over Cloud Functions', async () => {
+      envStub.CLOUD_RUN_INSTANCE = 'fake-instance';
+      const resource = await detectAndWait();
+      assert.strictEqual(
+        resource.attributes['cloud.platform'],
+        'gcp_cloud_run'
+      );
+      assert.strictEqual(
+        resource.attributes['cloud.resource_id'],
+        '//run.googleapis.com/projects/fake-project-id/locations/us-east4/instances/fake-instance'
+      );
+      assert.strictEqual(resource.attributes['faas.version'], undefined);
+    });
+
+    it('prefers App Engine over Cloud Functions', async () => {
+      envStub.GAE_SERVICE = 'fake-gae-service';
+      envStub.GAE_VERSION = 'fake-gae-version';
+      envStub.GAE_INSTANCE = 'fake-gae-instance';
+      const resource = await detectAndWait();
+      assert.strictEqual(
+        resource.attributes['cloud.platform'],
+        'gcp_app_engine'
+      );
+      assert.strictEqual(resource.attributes['cloud.resource_id'], undefined);
+    });
+  });
+
+  it('falls back to GCE when FUNCTION_TARGET is set without K_SERVICE', async () => {
+    envStub.FUNCTION_TARGET = 'fake-function-target';
+    metadataStub.instance
+      .withArgs('id')
+      .resolves(12345)
+
+      .withArgs('machine-type')
+      .resolves('fake-machine-type')
+
+      .withArgs('name')
+      .resolves('fake-name')
+
+      .withArgs('hostname')
+      .resolves('fake-name.us-east4-b.c.fake-project-id.internal')
+
+      .withArgs('zone')
+      .resolves('projects/233510669999/zones/us-east4-b')
+
+      .withArgs('attributes/created-by')
+      .rejects(new Error('not found'));
+
+    const resource = await detectAndWait();
+    assert.strictEqual(
+      resource.attributes['cloud.platform'],
+      'gcp_compute_engine'
+    );
   });
 
   it('omits cloud.resource_id when project ID, region, or name is empty', async () => {
@@ -369,6 +563,20 @@ describe('gcpDetector', () => {
       .resolves('projects/233510669999/regions/us-east4');
 
     resource = await detectAndWait();
+    assert.strictEqual(resource.attributes['cloud.resource_id'], undefined);
+
+    delete envStub.CLOUD_RUN_JOB;
+    envStub.CLOUD_RUN_WORKER_POOL = '';
+    resource = await detectAndWait();
+    assert.strictEqual(resource.attributes['cloud.platform'], 'gcp_cloud_run');
+    assert.strictEqual(resource.attributes['faas.name'], '');
+    assert.strictEqual(resource.attributes['cloud.resource_id'], undefined);
+
+    delete envStub.CLOUD_RUN_WORKER_POOL;
+    envStub.CLOUD_RUN_INSTANCE = '';
+    resource = await detectAndWait();
+    assert.strictEqual(resource.attributes['cloud.platform'], 'gcp_cloud_run');
+    assert.strictEqual(resource.attributes['faas.name'], '');
     assert.strictEqual(resource.attributes['cloud.resource_id'], undefined);
   });
 
