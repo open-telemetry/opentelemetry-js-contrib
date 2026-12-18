@@ -90,6 +90,54 @@ describe('lru-memoizer instrumentation', () => {
       // this is not valid but we want to make sure it does not throw or act badly
       memoizedFoo({ foo: 'bar' }, null as any);
     });
+
+    it('should preserve the properties of the memoized function', async () => {
+      let loads = 0;
+      const memoizedFoo = memoizer({
+        max: 10,
+        load: (_param: unknown, callback: MemoizerTestCallback) => {
+          loads++;
+          callback(null as any, 'result');
+        },
+        hash: () => 'bar',
+      } as any) as any;
+
+      const call = () =>
+        new Promise<string>((resolve, reject) => {
+          memoizedFoo({ foo: 'bar' }, (err: Error | null, res: string) =>
+            err ? reject(err) : resolve(res)
+          );
+        });
+
+      await call();
+      await call();
+      expect(loads).toBe(1);
+
+      expect(typeof memoizedFoo.keys).toBe('function');
+
+      if (typeof memoizedFoo.del === 'function') {
+        memoizedFoo.del({ foo: 'bar' });
+        await call();
+        expect(loads).toBe(2);
+      }
+    });
+
+    it('should proxy property assignments to the original memoized function', () => {
+      const memoizedFoo = memoizer({
+        max: 10,
+        load: (_param: unknown, callback: MemoizerTestCallback) => {
+          callback(null as any, 'result');
+        },
+        hash: () => 'bar',
+      } as any) as any;
+
+      const replacement = () => ['replaced'];
+      memoizedFoo.keys = replacement;
+
+      // the assignment goes through the setter and is read back through the getter
+      expect(memoizedFoo.keys).toBe(replacement);
+      expect(memoizedFoo.keys()).toEqual(['replaced']);
+    });
   });
 
   describe('sync', () => {
