@@ -38,7 +38,14 @@ import {
   ATTR_MESSAGING_URL,
   MESSAGING_DESTINATION_KIND_VALUE_TOPIC,
 } from '../src/semconv-obsolete';
-import { Span, SpanKind, SpanStatusCode } from '@opentelemetry/api';
+import {
+  context,
+  ROOT_CONTEXT,
+  Span,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+} from '@opentelemetry/api';
 import { asyncConfirmPublish, asyncConfirmSend, asyncConsume } from './utils';
 import { shouldTest } from './utils';
 import {
@@ -1301,6 +1308,45 @@ describe('amqplib instrumentation promise model', () => {
       );
 
       expectConsumeEndSpyStatus([EndOperation.AutoAck]);
+    });
+
+    it('consume span is not parented to the active context', async () => {
+      const bootstrapSpan = trace
+        .getTracer('test')
+        .startSpan('bootstrap', { root: true });
+      const bootstrapConn = await context.with(
+        trace.setSpan(ROOT_CONTEXT, bootstrapSpan),
+        () => amqp.connect(rabbitMqUrl)
+      );
+      bootstrapSpan.end();
+
+      try {
+        const bootstrapChannel = await bootstrapConn.createChannel();
+        await bootstrapChannel.assertQueue(queueName, { durable: false });
+        await bootstrapChannel.purgeQueue(queueName);
+        bootstrapChannel.sendToQueue(queueName, Buffer.from(msgPayload));
+        await asyncConsume(bootstrapChannel, queueName, [null], {
+          noAck: true,
+        });
+      } finally {
+        await bootstrapConn.close();
+      }
+
+      const publishSpan = getTestSpans().find(
+        s => s.kind === SpanKind.PRODUCER
+      )!;
+      const consumeSpan = getTestSpans().find(
+        s => s.kind === SpanKind.CONSUMER
+      )!;
+
+      expect(consumeSpan.parentSpanContext?.spanId).toBeUndefined();
+      expect(consumeSpan.spanContext().traceId).not.toEqual(
+        bootstrapSpan.spanContext().traceId
+      );
+      expect(consumeSpan.links.length).toBe(1);
+      expect(consumeSpan.links[0].context.spanId).toEqual(
+        publishSpan.spanContext().spanId
+      );
     });
 
     describe('routing and exchange', () => {
