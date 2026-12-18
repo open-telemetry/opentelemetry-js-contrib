@@ -15,7 +15,11 @@ import {
   type MetricData,
   type MetricReader,
 } from '@opentelemetry/sdk-metrics';
-import { TelemetryHandler } from '../../src/handler';
+import {
+  GEN_AI_FINISH_REASON_VALUE_INTERRUPTED,
+  TelemetryHandler,
+  type StreamEnd,
+} from '../../src';
 import {
   ATTR_GEN_AI_PROVIDER_NAME,
   ATTR_GEN_AI_OPERATION_NAME,
@@ -540,7 +544,7 @@ describe('InferenceInvocation', () => {
     );
   });
 
-  it('should default finish_reasons to error only once a requested stream has been observed', () => {
+  it('should report missing finish_reasons only once a requested stream has been observed', () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test-instrumentation',
       instrumentationVersion: '1.0.0',
@@ -556,29 +560,79 @@ describe('InferenceInvocation', () => {
     // no finish reason to report.
     startStreaming().stop();
 
-    const observed = startStreaming();
-    observed.recordStreamChunk();
-    observed.stop();
+    // `setStreaming()` only sets the request attribute.
+    const attributeOnly = startStreaming();
+    attributeOnly.setStreaming();
+    attributeOnly.stop();
 
-    const explicit = startStreaming();
-    explicit.setStreaming();
-    explicit.stop();
+    const chunkObserved = startStreaming();
+    chunkObserved.recordStreamChunk();
+    chunkObserved.stop();
+
+    const ranToEnd = startStreaming();
+    ranToEnd.recordStreamEnd('complete');
+    ranToEnd.stop();
 
     startStreaming().fail({ errorType: 'TimeoutError' });
 
     const spans = ctx.memoryExporter.getFinishedSpans();
-    assert.strictEqual(spans.length, 4);
-    assert.strictEqual(spans[0].attributes[ATTR_GEN_AI_REQUEST_STREAM], true);
-    assert.strictEqual(
-      spans[0].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS],
-      undefined
+    assert.deepStrictEqual(
+      spans.map(span => span.attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]),
+      [undefined, undefined, ['error'], ['error'], ['error']]
     );
-    for (const span of spans.slice(1)) {
-      assert.deepStrictEqual(
-        span.attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS],
-        ['error']
-      );
-    }
+    assert.strictEqual(spans[0].attributes[ATTR_GEN_AI_REQUEST_STREAM], true);
+  });
+
+  it('should report missing finish_reasons as interrupted when the caller closes the stream early', () => {
+    const handler = new TelemetryHandler({
+      instrumentationName: 'test-instrumentation',
+      instrumentationVersion: '1.0.0',
+      tracerProvider: ctx.tracerProvider,
+    });
+
+    const interrupted: StreamEnd = 'interrupted';
+    const closed = handler.startInference({ providerName: 'openai' });
+    closed.recordStreamChunk();
+    closed.recordStreamEnd(interrupted);
+    closed.stop();
+
+    // Only the choices without a reason are filled.
+    const partial = handler.startInference({ providerName: 'openai' });
+    partial.setFinishReasons(['stop', '']);
+    partial.recordStreamEnd(interrupted);
+    partial.stop();
+
+    // The first recorded end is kept.
+    const completedFirst = handler.startInference({ providerName: 'openai' });
+    completedFirst.recordStreamEnd('complete');
+    completedFirst.recordStreamEnd(interrupted);
+    completedFirst.stop();
+
+    // A failure is an error however the stream ended.
+    const failed = handler.startInference({ providerName: 'openai' });
+    failed.recordStreamEnd(interrupted);
+    failed.fail({ errorType: 'TimeoutError' });
+
+    // Calls after the invocation has ended are ignored.
+    const endedFirst = handler.startInference({ providerName: 'openai' });
+    endedFirst.stop();
+    endedFirst.recordStreamEnd(interrupted);
+
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.deepStrictEqual(
+      spans.map(span => span.attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]),
+      [
+        [GEN_AI_FINISH_REASON_VALUE_INTERRUPTED],
+        ['stop', GEN_AI_FINISH_REASON_VALUE_INTERRUPTED],
+        ['error'],
+        ['error'],
+        undefined,
+      ]
+    );
+    assert.deepStrictEqual(
+      spans.map(span => span.attributes[ATTR_GEN_AI_REQUEST_STREAM]),
+      [true, true, true, true, undefined]
+    );
   });
 
   it('should record time to first chunk once and time per output chunk for each later chunk', async () => {

@@ -702,7 +702,7 @@ describe('OpenAI capture and context', function () {
         ending === 'error event' ? 'server_error' : undefined
       );
       expect(span.attributes['gen_ai.response.finish_reasons']).toEqual([
-        'error',
+        ending === 'error event' ? 'error' : 'interrupted',
       ]);
       expect(
         JSON.parse(String(span.attributes['gen_ai.output.messages']))
@@ -710,7 +710,7 @@ describe('OpenAI capture and context', function () {
         {
           role: 'assistant',
           parts: [{ type: 'reasoning', content: 'Partial summary' }],
-          finish_reason: 'error',
+          finish_reason: ending === 'error event' ? 'error' : 'interrupted',
         },
       ]);
     });
@@ -744,9 +744,51 @@ describe('OpenAI capture and context', function () {
     }
     const spans = getTestSpans();
     expect(spans).toHaveLength(1);
+    expect(spans[0].attributes['gen_ai.response.finish_reasons']).toEqual([
+      'interrupted',
+    ]);
     expect(
-      JSON.parse(String(spans[0].attributes['gen_ai.output.messages']))[0].parts
-    ).toEqual([{ type: 'tool_call', name: 'lookup', arguments: { id: 42 } }]);
+      JSON.parse(String(spans[0].attributes['gen_ai.output.messages']))
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [{ type: 'tool_call', name: 'lookup', arguments: { id: 42 } }],
+        finish_reason: 'interrupted',
+      },
+    ]);
+  });
+
+  it('reports error finish_reasons when a Chat Completions stream ends without a finish_reason', async () => {
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    const frame = (delta: object) =>
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`;
+    nock(endpoint)
+      .post('/chat/completions')
+      .reply(200, frame({ content: 'partial' }) + 'data: [DONE]\n\n', {
+        'content-type': 'text/event-stream',
+      });
+    const stream = await client.chat.completions.create({
+      model: 'test',
+      messages: [],
+      stream: true,
+    });
+    for await (const chunk of stream) {
+      expect(chunk.choices).toHaveLength(1);
+    }
+    const spans = getTestSpans();
+    expect(spans).toHaveLength(1);
+    expect(spans[0].attributes['gen_ai.response.finish_reasons']).toEqual([
+      'error',
+    ]);
+    expect(
+      JSON.parse(String(spans[0].attributes['gen_ai.output.messages']))
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [{ type: 'text', content: 'partial' }],
+        finish_reason: 'error',
+      },
+    ]);
   });
 });
 
