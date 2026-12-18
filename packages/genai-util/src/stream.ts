@@ -7,6 +7,7 @@ import { context } from '@opentelemetry/api';
 import { hrTime } from '@opentelemetry/core';
 import type { BaseInvocation } from './invocations/base';
 import { InferenceInvocation } from './invocations/inference';
+import type { StreamEnd } from './types';
 
 /**
  * Structural type for asynchronous stream objects.
@@ -28,7 +29,7 @@ export interface AsyncStreamWrapperOptions<TChunk> {
    */
   onChunk?: (chunk: TChunk) => void | boolean | Promise<void | boolean>;
   /** Hook called when the stream ends or is closed cleanly. */
-  onEnd?: () => void | Promise<void>;
+  onEnd?: (end: StreamEnd) => void | Promise<void>;
   /** Hook called when the stream encounters an error. */
   onError?: (error: unknown) => void | Promise<void>;
 }
@@ -58,7 +59,18 @@ export function wrapAsyncStream<
   }
 
   let isFinalized = false;
+  let streamEnd: StreamEnd | undefined;
   let pendingChunks: Promise<void> = Promise.resolve();
+
+  // Only inference invocations currently track stream end for missing finish reasons.
+  const recordStreamEnd = (end: StreamEnd): void => {
+    if (streamEnd === undefined) {
+      streamEnd = end;
+    }
+    if (invocation instanceof InferenceInvocation) {
+      invocation.recordStreamEnd(end);
+    }
+  };
 
   const runWithInvocationContext = <T>(fn: () => T): T =>
     isFinalized || invocation.isEnded()
@@ -96,7 +108,9 @@ export function wrapAsyncStream<
     isFinalized = true;
     try {
       if (options.onEnd) {
-        await context.with(invocation.getContext(), () => options.onEnd!());
+        await context.with(invocation.getContext(), () =>
+          options.onEnd!(streamEnd ?? 'complete')
+        );
       }
     } catch (err) {
       invocation.getDiag().error('Error in GenAI stream onEnd hook', err);
@@ -159,6 +173,7 @@ export function wrapAsyncStream<
       try {
         const result = await step();
         if (result.done) {
+          recordStreamEnd('complete');
           await finalizeSuccess();
           return result;
         }
@@ -205,6 +220,10 @@ export function wrapAsyncStream<
           const result: IteratorResult<TChunk> = originalReturn
             ? await runWithInvocationContext(() => originalReturn(value))
             : { done: true, value };
+          // Record after `originalReturn` settles so a queued `return()` behind
+          // a pending `next()` that reached `{ done: true }` first does not
+          // override `'complete'` with `'interrupted'`.
+          recordStreamEnd('interrupted');
           await finalizeSuccess();
           return result;
         } catch (error) {
