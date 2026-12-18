@@ -563,6 +563,34 @@ describe('lambda handler', () => {
       );
     });
 
+    it('extracts context from xRayTraceId on the Lambda context object', async () => {
+      delete process.env['_X_AMZN_TRACE_ID'];
+      propagation.setGlobalPropagator(new AWSXRayLambdaPropagator());
+      initializeHandler('lambda-test/async.handler');
+
+      const lambdaContext = {
+        ...ctx,
+        xRayTraceId: sampledAwsHeader,
+      } as Context;
+      const result = await lambdaRequire('lambda-test/async').handler(
+        'arg',
+        lambdaContext
+      );
+
+      assert.strictEqual(result, 'ok');
+      const spans = memoryExporter.getFinishedSpans();
+
+      assert.strictEqual(spans.length, 1);
+      assert.strictEqual(
+        spans[0].spanContext().traceId,
+        sampledAwsSpanContext.traceId
+      );
+      assert.strictEqual(
+        spans[0].parentSpanContext?.spanId,
+        sampledAwsSpanContext.spanId
+      );
+    });
+
     it('used custom eventContextExtractor over global propagator if defined', async () => {
       propagation.setGlobalPropagator(new W3CTraceContextPropagator());
       const customExtractor = (event: any): OtelContext => {
