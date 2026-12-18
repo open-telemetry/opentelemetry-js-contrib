@@ -135,62 +135,63 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
       expect(getTestSpans()).toHaveLength(1);
     });
 
-    it('preserves cold LazyPromise re-execution and late .context/.observe/.middleware chaining', async () => {
+    it('preserves cold LazyPromise semantics without memoizing and reflects post-destroy Context destroyed errors', async () => {
       let handlerRuns = 0;
+      let releaseFirst!: () => void;
+      let markEntered!: () => void;
+      const entered = new Promise<void>(resolve => {
+        markEntered = resolve;
+      });
+      const gate = new Promise<void>(resolve => {
+        releaseFirst = resolve;
+      });
+
       const tool = new DynamicTool({
         name: 'reexec_tool',
-        description: 'Tests cold LazyPromise re-execution parity',
+        description: 'Tests cold LazyPromise semantics without memoization',
         inputSchema: z.object({ value: z.string() }),
         handler: async (input, _options, run) => {
           handlerRuns++;
+          const runNum = handlerRuns;
+          if (runNum === 1) {
+            markEntered();
+            await gate;
+          }
           const tag = (run.context as { tag?: string }).tag ?? 'none';
-          return new StringToolOutput(`${input.value}:${tag}:${handlerRuns}`);
+          return new StringToolOutput(`${input.value}:${tag}:${runNum}`);
         },
       });
 
-      // 1. Re-awaiting the same Run executes the underlying handler each time
-      //    (matching native BeeAI LazyPromise semantics) and records a span per run.
-      const reusableRun = tool.run({ value: 'poll' });
-      const firstOut = await reusableRun;
-      const secondOut = await reusableRun;
+      // 1. Concurrent `.then()` before completion invokes `handler()` twice
+      //    (proving the wrapper does not memoize the returned promise).
+      const concurrentRun = tool.run({ value: 'poll' });
+      const firstPromise = concurrentRun.then(res => res.getTextContent());
+      await entered;
+      const secondPromise = concurrentRun
+        .context({ tag: 'late' })
+        .then(res => res.getTextContent());
+      releaseFirst();
+      const [firstOut, secondOut] = await Promise.all([
+        firstPromise,
+        secondPromise,
+      ]);
 
-      expect(firstOut.getTextContent()).toBe('poll:none:1');
-      expect(secondOut.getTextContent()).toBe('poll:none:2');
+      expect(firstOut).toBe('poll:late:1');
+      expect(secondOut).toBe('poll:late:2');
       expect(handlerRuns).toBe(2);
       expect(
         getTestSpans().filter(s => s.name === 'execute_tool reexec_tool')
       ).toHaveLength(2);
 
-      // 2. In BeeAI, `.catch()` triggers an initial LazyPromise execution; chaining
-      //    `.context()`, `.middleware()`, and `.observe()` afterwards must still run
-      //    fresh on the subsequent `await` rather than returning a stale cached promise.
-      resetMemoryExporter();
-      handlerRuns = 0;
-      let lateMiddlewareRuns = 0;
-      let lateObservedStarts = 0;
-
-      const chainedRun = tool.run({ value: 'late' });
-      chainedRun.catch(() => {});
-      await new Promise(resolve => setImmediate(resolve));
-
-      const lateOut = await chainedRun
-        .context({ tag: 'set-late' })
-        .middleware(() => {
-          lateMiddlewareRuns++;
-        })
-        .observe(emitter => {
-          emitter.on('start', () => {
-            lateObservedStarts++;
-          });
-        });
-
-      expect(lateOut.getTextContent()).toBe('late:set-late:2');
-      expect(handlerRuns).toBe(2);
-      expect(lateMiddlewareRuns).toBe(1);
-      expect(lateObservedStarts).toBe(1);
-      expect(
-        getTestSpans().filter(s => s.name === 'execute_tool reexec_tool')
-      ).toHaveLength(2);
+      // 2. Once a Run has settled and `runContext.destroy()` aborts its signal,
+      //    re-awaiting it rejects with `Context destroyed.` instead of returning
+      //    a stale cached success result.
+      await expect(concurrentRun).rejects.toThrow('Context destroyed.');
+      const allSpans = getTestSpans().filter(
+        s => s.name === 'execute_tool reexec_tool'
+      );
+      expect(allSpans).toHaveLength(3);
+      expect(allSpans[2].status.code).toBe(SpanStatusCode.ERROR);
     });
 
     it('re-parents re-awaited and deferred cold Runs to the active execution context after the creation span ends', async () => {
@@ -202,7 +203,9 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
         handler: async input => new StringToolOutput(`ok:${input.value}`),
       });
 
-      // 1. Construct and await inside req1Span, then end req1Span and re-await inside req2Span and ROOT_CONTEXT.
+      // 1. Construct and await inside req1Span, then end req1Span and re-await
+      //    inside req2Span and ROOT_CONTEXT: post-destroy rejections must still
+      //    parent under the live execution context rather than ended req1Span.
       const req1Span = tracer.startSpan('http-req-1', undefined, ROOT_CONTEXT);
       const req1Ctx = trace.setSpan(ROOT_CONTEXT, req1Span);
       const reusableRun = context.with(req1Ctx, () =>
@@ -213,10 +216,14 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
 
       const req2Span = tracer.startSpan('http-req-2', undefined, ROOT_CONTEXT);
       const req2Ctx = trace.setSpan(ROOT_CONTEXT, req2Span);
-      await context.with(req2Ctx, async () => await reusableRun);
+      await expect(
+        context.with(req2Ctx, async () => await reusableRun)
+      ).rejects.toThrow('Context destroyed.');
       req2Span.end();
 
-      await context.with(ROOT_CONTEXT, async () => await reusableRun);
+      await expect(
+        context.with(ROOT_CONTEXT, async () => await reusableRun)
+      ).rejects.toThrow('Context destroyed.');
 
       const toolSpans = getTestSpans().filter(
         s => s.name === 'execute_tool cross_trace_tool'
@@ -337,7 +344,9 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
 
       const req2Span = tracer.startSpan('local-req-2', undefined, ROOT_CONTEXT);
       const req2Ctx = trace.setSpan(ROOT_CONTEXT, req2Span);
-      await context.with(req2Ctx, async () => await run);
+      await expect(
+        context.with(req2Ctx, async () => await run)
+      ).rejects.toThrow('Context destroyed.');
       req2Span.end();
 
       const toolSpans = getTestSpans().filter(
@@ -411,7 +420,9 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
         });
 
         // 2. Re-awaiting the same cold Run outside the unsampled context starts a fresh sampled trace.
-        await context.with(ROOT_CONTEXT, async () => await run);
+        await expect(
+          context.with(ROOT_CONTEXT, async () => await run)
+        ).rejects.toThrow('Context destroyed.');
         const sampledAfterReuse = exporter.getFinishedSpans();
         expect(sampledAfterReuse).toHaveLength(1);
         expect(sampledAfterReuse[0].name).toBe(
@@ -510,10 +521,12 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
       expect(getTestSpans()).toHaveLength(0);
 
       const req2Span = tracer.startSpan('after-reuse', undefined, ROOT_CONTEXT);
-      await context.with(
-        trace.setSpan(ROOT_CONTEXT, req2Span),
-        async () => await reusableSuppressed
-      );
+      await expect(
+        context.with(
+          trace.setSpan(ROOT_CONTEXT, req2Span),
+          async () => await reusableSuppressed
+        )
+      ).rejects.toThrow('Context destroyed.');
       req2Span.end();
       const reusedSpans = getTestSpans().filter(
         s => s.name === 'execute_tool suppressed_tool'
@@ -580,9 +593,11 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
       await producerAgent.run({ prompt: 'deferred-val' });
       expect(deferredToolRun).toBeDefined();
 
-      // ProducerAgent is finished and its span has ended. Awaiting the Run inside
-      // ConsumerAgent must parent and count the tool call under ConsumerAgent.
-      await consumerAgent.run({ prompt: 'consume' });
+      // ProducerAgent is finished and its span has ended (and its destroyed
+      // RunContext aborted `deferredToolRun`'s inherited signal). Awaiting it
+      // inside ConsumerAgent must still parent and count the tool call under
+      // ConsumerAgent rather than the finished ProducerAgent.
+      await expect(consumerAgent.run({ prompt: 'consume' })).rejects.toThrow();
 
       // Concurrent cross-trace checks: keep OpenProducerAgent open while awaiting
       // its cold tool Runs inside (a) a separate plain span and (b) another active agent.
@@ -694,7 +709,7 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
       expect(toolCallCountFor('ConcurrentConsumerAgent')).toBe(1);
     });
 
-    it('logs a warning and skips patching when manuallyInstrument receives an unsupported version', () => {
+    it('enforces >=0.1.33 <0.2 version bounds in manuallyInstrument', () => {
       const warnSpy = sinon.spy();
       diag.setLogger(
         {
@@ -708,14 +723,32 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
       );
       const customInst = new BeeAIInstrumentation();
       try {
-        customInst.manuallyInstrument({
-          ...bee,
-          Version: '0.2.0',
-        });
-        expect(warnSpy.calledOnce).toBe(true);
-        expect(warnSpy.firstCall.args.join(' ')).toContain(
-          'DependencyConflict'
-        );
+        for (const unsupported of [
+          '0.1.13',
+          '0.1.32',
+          '0.1.33-rc.1',
+          '0.2.0',
+          '1.0.0',
+        ]) {
+          warnSpy.resetHistory();
+          customInst.manuallyInstrument({
+            ...bee,
+            Version: unsupported,
+          });
+          expect(warnSpy.calledOnce).toBe(true);
+          expect(warnSpy.firstCall.args.join(' ')).toContain(
+            'DependencyConflict'
+          );
+        }
+
+        for (const supported of ['0.1.33', '0.1.34', '0.1.33+build.1']) {
+          warnSpy.resetHistory();
+          customInst.manuallyInstrument({
+            ...bee,
+            Version: supported,
+          });
+          expect(warnSpy.called).toBe(false);
+        }
       } finally {
         customInst.disable();
         diag.disable();
@@ -734,17 +767,18 @@ describe('BeeAIInstrumentation - Context and lifecycle', () => {
         },
       });
 
-      // Construct lazy Run while enabled, then toggle disable() -> enable()
-      const prebuiltRun = tool.run({ value: 'ping' });
+      // Construct lazy Runs while enabled, then toggle disable() -> enable()
+      const prebuiltDisabled = tool.run({ value: 'ping' });
+      const prebuiltReenabled = tool.run({ value: 'pong' });
 
       instrumentation.disable();
-      const disabledOut = await prebuiltRun;
+      const disabledOut = await prebuiltDisabled;
       expect(disabledOut.getTextContent()).toBe('ping:1');
       expect(getTestSpans()).toHaveLength(0);
 
       instrumentation.enable();
-      const reenabledOut = await prebuiltRun;
-      expect(reenabledOut.getTextContent()).toBe('ping:2');
+      const reenabledOut = await prebuiltReenabled;
+      expect(reenabledOut.getTextContent()).toBe('pong:2');
       const spans = getTestSpans().filter(
         s => s.name === 'execute_tool toggle_cycle_tool'
       );

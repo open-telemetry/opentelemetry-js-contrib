@@ -13,11 +13,11 @@ npm install --save @opentelemetry/instrumentation-beeai
 
 ## Supported Versions
 
-- [`beeai-framework`](https://www.npmjs.com/package/beeai-framework) versions `>=0.1.9 <0.1.14`
+- [`beeai-framework`](https://www.npmjs.com/package/beeai-framework) versions `>=0.1.33 <0.2`
 
 ## Usage
 
-OpenTelemetry BeeAI Instrumentation allows the user to automatically collect trace and metric telemetry from `BaseAgent` (`ReActAgent`, `ToolCallingAgent`), `ChatModel`, `EmbeddingModel`, and `Tool` executions.
+OpenTelemetry BeeAI Instrumentation allows the user to automatically collect trace and metric telemetry from `BaseAgent` (`RequirementAgent`, `ReActAgent`, `ToolCallingAgent`), `ChatModel`, `EmbeddingModel`, and `Tool` executions.
 
 ```typescript
 import { NodeSDK } from '@opentelemetry/sdk-node';
@@ -66,8 +66,8 @@ instrumentation.manuallyInstrument(bee);
 ## Boundary Behavior and Limitations
 
 - **LangChain adapters (`LangChainChatModel`, `LangChainEmbeddingModel`, `LangChainTool`)**: BeeAI skips emitting duplicate spans and metrics for LangChain delegation wrappers so downstream instrumentations (such as `@opentelemetry/instrumentation-langchain` or provider-specific instrumentations) own those calls. Active OpenTelemetry context is still propagated into delegated calls, and direct calls within an enclosing BeeAI agent still increment `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls`.
-- **Experimental `RemoteAgent`**: `beeai-framework/agents/experimental/remote/agent` invokes out-of-process ACP agents over HTTP rather than executing in-process. `RemoteAgent` opts out of `INTERNAL` local-agent spans and metrics while preserving caller OpenTelemetry context for downstream HTTP instrumentation and isolating it from any outer BeeAI agent scope.
-- **Internal `final_answer` tool**: BeeAI's internal `final_answer` control-flow tool used by `ToolCallingAgent` is excluded from `execute_tool` spans and agent tool-call counts.
+- **Remote-protocol agents (`ACPAgent`, `A2AAgent`)**: `beeai-framework/adapters/acp/agents/agent` and `beeai-framework/adapters/a2a/agents/agent` invoke out-of-process agents over HTTP/ACP/A2A rather than executing in-process. Both opt out of `INTERNAL` local-agent spans and metrics while preserving caller OpenTelemetry context for downstream HTTP instrumentation and isolating them from any outer BeeAI agent scope.
+- **Internal `final_answer` tool**: BeeAI's internal `final_answer` control-flow tool used by `RequirementAgent` and `ToolCallingAgent` is excluded from `execute_tool` spans and agent tool-call counts.
 - **Tool-internal calls**: `ChatModel` and nested `Tool` calls invoked inside a tool handler (such as `LLMTool` or custom helper tools) emit their own spans parented to the executing tool span, and their token usage and call counts are not rolled up into the enclosing agent.
 
 ## Useful links
