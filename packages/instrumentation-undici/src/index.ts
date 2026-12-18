@@ -5,6 +5,7 @@
 
 export { UndiciInstrumentation } from './undici';
 export type {
+  ErrorHookFunction,
   IgnoreRequestFunction,
   RequestHookFunction,
   ResponseHookFunction,

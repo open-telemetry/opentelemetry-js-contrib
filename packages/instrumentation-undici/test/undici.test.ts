@@ -26,7 +26,7 @@ import {
   TracerProvider,
 } from '@opentelemetry/sdk-trace';
 
-import { UndiciInstrumentation } from '../src/undici';
+import { ErrorHookFunction, UndiciInstrumentation } from '../src';
 
 import { MockPropagation } from './utils/mock-propagation';
 import { MockServer } from './utils/mock-server';
@@ -183,6 +183,7 @@ describe('UndiciInstrumentation `undici` tests', function () {
             response.statusText
           );
         },
+        errorHook: span => span.setAttribute('test.error-hook', true),
         startSpanHook: request => {
           return {
             'test.hook.attribute': 'hook-value',
@@ -760,6 +761,7 @@ describe('UndiciInstrumentation `undici` tests', function () {
           httpStatusCode: statusCode,
         });
         assert.strictEqual(span.status.code, SpanStatusCode.ERROR);
+        assert.strictEqual(span.attributes['test.error-hook'], undefined);
         assert.strictEqual(
           span.attributes[ATTR_ERROR_TYPE],
           String(statusCode)
@@ -798,6 +800,38 @@ describe('UndiciInstrumentation `undici` tests', function () {
         ),
         ['query=test', '<not set>']
       );
+    });
+
+    it('should call errorHook once with the original error and request context', function () {
+      const request = {
+        method: 'GET',
+        origin: 'http://localhost',
+        path: '/error',
+        headers: [],
+      };
+      const error = { code: 'ECONNRESET', message: 'connection reset' };
+      const parentContext = context.active().setValue(Symbol(), error);
+      const calls: Parameters<ErrorHookFunction>[1][] = [];
+      instrumentation.setConfig({
+        errorHook: (_span, info) => {
+          calls.push(info);
+          throw new Error('errorHook error');
+        },
+      });
+
+      context.with(parentContext, () => {
+        diagch.channel('undici:request:create').publish({ request });
+      });
+      const errors = diagch.channel('undici:request:error');
+      errors.publish({ request, error });
+      errors.publish({ request, error });
+
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(calls[0].request, request);
+      assert.strictEqual(calls[0].error, error);
+      assert.strictEqual(calls[0].parentContext, parentContext);
+      const [span] = memoryExporter.getFinishedSpans();
+      assert.strictEqual(span.attributes[ATTR_ERROR_TYPE], error.code);
     });
 
     it('should capture errors while doing request', async function () {
@@ -858,6 +892,7 @@ describe('UndiciInstrumentation `undici` tests', function () {
 
       assert.ok(span, 'a span is present');
       assert.strictEqual(spans.length, 1);
+      assert.strictEqual(span.attributes['test.error-hook'], true);
 
       assert.strictEqual(
         span.status.code,
