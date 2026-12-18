@@ -25,9 +25,20 @@ export const REDACTED_QUERY_PARAMS: readonly string[] = [
   'X-Amz-Security-Token',
 ];
 
+const REDACTED_QUERY_PARAMS_SET = new Set(REDACTED_QUERY_PARAMS);
+
 function decodeQueryKey(key: string): string {
+  const hasPlus = key.indexOf('+') !== -1;
+  const hasPercent = key.indexOf('%') !== -1;
+  if (!hasPlus && !hasPercent) {
+    return key;
+  }
+  const normalized = hasPlus ? key.replace(/\+/g, ' ') : key;
+  if (!hasPercent) {
+    return normalized;
+  }
   try {
-    return decodeURIComponent(key.replace(/\+/g, ' '));
+    return decodeURIComponent(normalized);
   } catch {
     return key;
   }
@@ -55,27 +66,47 @@ const AUTHORITY_REGEX = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?[/\\]{2}([^/\\?#]*)/;
  *   unchanged byte-for-byte if nothing was redacted
  */
 export function redactQueryString(query: string): string {
-  const hasPrefix = query.startsWith('?');
-  const body = hasPrefix ? query.slice(1) : query;
-  if (body.length === 0) {
+  const len = query.length;
+  const startOffset = len > 0 && query.charCodeAt(0) === 63 /* '?' */ ? 1 : 0;
+  if (startOffset === len) {
     return query;
   }
 
-  let redacted = false;
-  const pairs = body.split('&').map(pair => {
-    const separator = pair.indexOf('=');
-    const key = separator === -1 ? pair : pair.slice(0, separator);
-    if (REDACTED_QUERY_PARAMS.includes(decodeQueryKey(key))) {
-      redacted = true;
-      return `${key}=${STR_REDACTED}`;
+  let result = '';
+  let lastCopied = 0;
+  let pos = startOffset;
+  let nextEq = query.indexOf('=', startOffset);
+
+  while (pos <= len) {
+    let amp = query.indexOf('&', pos);
+    if (amp === -1) {
+      amp = len;
     }
-    return pair;
-  });
 
-  if (!redacted) {
+    if (amp > pos) {
+      if (nextEq !== -1 && nextEq < pos) {
+        nextEq = query.indexOf('=', pos);
+      }
+      const keyEnd = nextEq !== -1 && nextEq < amp ? nextEq : amp;
+      const key = query.slice(pos, keyEnd);
+
+      if (REDACTED_QUERY_PARAMS_SET.has(decodeQueryKey(key))) {
+        result += query.slice(lastCopied, keyEnd) + '=' + STR_REDACTED;
+        lastCopied = amp;
+      }
+    }
+
+    if (amp === len) {
+      break;
+    }
+    pos = amp + 1;
+  }
+
+  if (lastCopied === 0) {
     return query;
   }
-  return (hasPrefix ? '?' : '') + pairs.join('&');
+
+  return lastCopied < len ? result + query.slice(lastCopied) : result;
 }
 
 /**
@@ -92,28 +123,30 @@ export function redactUrl(url: string): string {
 
   // Credentials can only be present in an authority (`scheme://user:pass@host`
   // or a protocol-relative `//user:pass@host`).
-  const authorityMatch = AUTHORITY_REGEX.exec(result);
-  if (authorityMatch && authorityMatch[1].includes('@')) {
-    const authority = authorityMatch[1];
-    const authorityStart = authorityMatch[0].length - authority.length;
-    let replaced = false;
-    try {
-      const parsed = new URL(result);
-      if (parsed.username || parsed.password) {
-        parsed.username = STR_REDACTED;
-        parsed.password = STR_REDACTED;
-        result = parsed.href;
+  if (result.indexOf('@') !== -1) {
+    const authorityMatch = AUTHORITY_REGEX.exec(result);
+    if (authorityMatch && authorityMatch[1].includes('@')) {
+      const authority = authorityMatch[1];
+      const authorityStart = authorityMatch[0].length - authority.length;
+      let replaced = false;
+      try {
+        const parsed = new URL(result);
+        if (parsed.username || parsed.password) {
+          parsed.username = STR_REDACTED;
+          parsed.password = STR_REDACTED;
+          result = parsed.href;
+        }
+        replaced = true;
+      } catch {
+        // Not parseable on its own (e.g. protocol-relative); handled below.
       }
-      replaced = true;
-    } catch {
-      // Not parseable on its own (e.g. protocol-relative); handled below.
-    }
-    if (!replaced) {
-      const at = authority.lastIndexOf('@');
-      result =
-        result.slice(0, authorityStart) +
-        `${STR_REDACTED}:${STR_REDACTED}@` +
-        result.slice(authorityStart + at + 1);
+      if (!replaced) {
+        const at = authority.lastIndexOf('@');
+        result =
+          result.slice(0, authorityStart) +
+          `${STR_REDACTED}:${STR_REDACTED}@` +
+          result.slice(authorityStart + at + 1);
+      }
     }
   }
 
