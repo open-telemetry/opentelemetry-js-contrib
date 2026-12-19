@@ -70,7 +70,7 @@
     "@opentelemetry/contrib-test-utils": "^0.74.0",
     "@opentelemetry/sdk-trace": "^3.0.0",
     "@types/tedious": "^4.0.14",
-    "tedious": "20.4.1"
+    "tedious": "20.4.4"
   },
   "dependencies": {
     "@opentelemetry/instrumentation": "^0.303.0",

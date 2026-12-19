@@ -68,7 +68,7 @@
     "@opentelemetry/sdk-metrics": "^3.0.0",
     "@opentelemetry/sdk-trace": "^3.0.0",
     "@opentelemetry/semantic-conventions": "^1.37.0",
-    "beeai-framework": "0.1.13"
+    "beeai-framework": "0.1.33"
   },
   "dependencies": {
     "@opentelemetry/core": "^3.0.0",

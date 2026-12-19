@@ -58,7 +58,7 @@
     "@opentelemetry/sdk-config": "^0.303.0",
     "@opentelemetry/sdk-metrics": "^3.0.0",
     "@opentelemetry/sdk-trace": "^3.0.0",
-    "undici": "7.30.2"
+    "undici": "7.30.5"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.10.0"
