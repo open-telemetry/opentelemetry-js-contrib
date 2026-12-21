@@ -34,6 +34,8 @@ This package implements Semantic Convention [Version 1.37.0](https://github.com/
 | Resource Attribute          | Description                                                                                                                                                                                               |
 |-----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | azure.app.service.stamp     | The specific "stamp" cluster within Azure where the App Service is running, e.g., "waws-prod-sn1-001". Value of Process Environment Variable `APP_SERVICE_ATTRIBUTE_ENV_VARS`.                            |
+| azure.resource_group.name   | The Azure resource group containing the App Service. Value of Process Environment Variable `WEBSITE_RESOURCE_GROUP`.                                                                                       |
+| cloud.account.id            | The Azure subscription ID containing the App Service. Parsed from Process Environment Variable `WEBSITE_OWNER_NAME`.                                                                                       |
 | cloud.platform              | The cloud platform. Here, it's always "azure.app_service".                                                                                                                                                |
 | cloud.provider              | The cloud service provider. In this context, it's always "azure".                                                                                                                                         |
 | cloud.region                | The Azure region where the App Service is hosted, e.g., "East US", "West Europe", etc.  Value of Process Environment Variable `REGION_NAME`.                                                              |
@@ -92,6 +94,8 @@ The AKS detector reads cluster metadata from the native `aks-cluster-metadata` C
 | cloud.provider     | The cloud service provider. In this context, it's always "azure".                                                                                                                                            |
 | cloud.resource_id  | The Azure Resource Manager URI uniquely identifying the AKS cluster. Value from `clusterResourceId` key in the `aks-cluster-metadata` ConfigMap.                                                             |
 | k8s.cluster.name   | The name of the AKS cluster, extracted from the ARM resource ID.                                                                                                                                             |
+| k8s.pod.name       | The pod name, read from `K8S_POD_NAME` when supplied through the Kubernetes Downward API. |
+| k8s.pod.uid        | The pod UID, read from `K8S_POD_UID` when supplied through the Kubernetes Downward API. |
 
 #### Usage
 
@@ -128,6 +132,34 @@ resolves `configMapKeyRef` and ConfigMap volumes within the pod's own namespace.
 another namespace, copy the ConfigMap into that namespace, or have tooling such as an init
 container read it and write the value to one of the supported locations above.
 
+To also populate pod identity, add these environment variables to your application container
+alongside either cluster metadata configuration above:
+
+```yaml
+env:
+  - name: K8S_POD_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+  - name: K8S_POD_UID
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.uid
+```
+
+The detector maps `K8S_POD_NAME` to `k8s.pod.name` and `K8S_POD_UID` to
+`k8s.pod.uid`. Each attribute is optional and is omitted if its environment variable
+is missing or empty. Pod identity is only populated when AKS cluster metadata is detected;
+the pod environment variables alone do not identify AKS. The detector does not infer pod
+identity from the hostname.
+
+The pod UID identifies the pod, not an individual service instance within it. It remains the
+same across container restarts within that pod and changes when the pod is replaced.
+The detector does not set or overwrite `service.instance.id`, since multiple containers or
+worker processes can run instances of the same service in one pod. Configure that attribute
+separately through your SDK resource, `OTEL_RESOURCE_ATTRIBUTES` with `envDetector`, or a
+dedicated service instance ID detector.
+
 ```typescript
 import { detectResources } from '@opentelemetry/resources';
 import { azureAksDetector } from '@opentelemetry/resource-detector-azure';
@@ -153,4 +185,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/resource-detector-azure
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Fresource-detector-azure.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Fresource-detector-azure.svg

@@ -5,7 +5,7 @@
 
 This module provides automatic instrumentation for the [`pg`](https://github.com/brianc/node-postgres)module.
 
-If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](`https://www.npmjs.com/package/@opentelemetry/sdk-node`) for the most seamless instrumentation experience.
+If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](https://www.npmjs.com/package/@opentelemetry/sdk-node) for the most seamless instrumentation experience.
 
 Compatible with OpenTelemetry JS API and SDK `1.0+`.
 
@@ -58,12 +58,48 @@ PostgreSQL instrumentation has few options available to choose from. You can set
 | `enhancedDatabaseReporting` | `boolean` | If true, additional information about query parameters and results will be attached (as `attributes`) to spans representing database operations |
 | `requestHook` | `PgInstrumentationExecutionRequestHook` (function) | Function for adding custom span attributes using information about the query being issued and the db to which it's directed |
 | `responseHook` | `PgInstrumentationExecutionResponseHook` (function) | Function for adding custom span attributes from db response |
+| `connectionHook` | `PgInstrumentationConnectionHook` (function) | Function for adding custom span attributes to `pg.connect` and `pg-pool.connect` spans using information about the db being connected to. Not called when `ignoreConnectSpans` is true |
 | `requireParentSpan` | `boolean` | If true, requires a parent span to create new spans (default false) |
 | `addSqlCommenterCommentToQueries` | `boolean` | If true, adds [sqlcommenter](https://github.com/open-telemetry/opentelemetry-sqlcommenter) specification compliant comment to queries with tracing context (default false). _NOTE: A comment will not be added to queries that already contain `--` or `/* ... */` in them, even if these are not actually part of comments_ |
 | `ignoreConnectSpans` | `boolean` | If true, `pg.connect` and `pg-pool.connect` spans will not be created. Query spans and pool metrics are still recorded (default false) |
 | `skipQueryTextSanitization` | `boolean` | If true, the `db.query.text` attribute is recorded as-is instead of being sanitized by `queryTextSanitizationHook` (default false, i.e. sanitized by default). The query sent to the server is never modified |
 | `queryTextSanitizationHook` | `PgInstrumentationQueryTextSanitizationHook` (function) | Function used to sanitize `db.query.text` unless `skipQueryTextSanitization` is true. Defaults to `sanitizeSql` from [`@opentelemetry/sql-common`](../sql-common). If it throws or returns a non-string, `db.query.text` is omitted |
 | `enableTraceContextPropagation` | `boolean` | If true, injects the current span's W3C traceparent into the PostgreSQL session via `SET application_name` before each query (default false). _NOTE: this adds a round-trip per query_ |
+
+## Declarative Configuration
+
+**Note: declarative configuration is under development and may change.**
+
+This instrumentation reads the `instrumentation/development` section of a
+[declarative configuration](https://opentelemetry.io/docs/specs/otel/configuration/) file.
+Properties set in the file take precedence over the same option passed in code.
+Options not listed here, including every function-valued option, are in-code only.
+
+Its properties live under `instrumentation/development.js.@opentelemetry/instrumentation-pg`:
+
+| Config property | Type | Instrumentation option |
+| --------------- | ---- | ---------------------- |
+| `enhanced_database_reporting` | boolean | `enhancedDatabaseReporting` |
+| `require_parent_span` | boolean | `requireParentSpan` |
+| `add_sql_commenter_comment_to_queries` | boolean | `addSqlCommenterCommentToQueries` |
+| `ignore_connect_spans` | boolean | `ignoreConnectSpans` |
+| `enable_trace_context_propagation` | boolean | `enableTraceContextPropagation` |
+
+For example:
+
+```yaml
+file_format: "1.1"
+
+instrumentation/development:
+  js:
+    "@opentelemetry/instrumentation-pg":
+      require_parent_span: true
+      ignore_connect_spans: true
+```
+
+A property with a value of the wrong type is ignored with a warning, leaving the
+in-code value in place. A property this instrumentation does not support is also
+reported with a warning.
 
 ## Semantic Conventions
 
@@ -166,6 +202,7 @@ Metrics Exported:
 
 - [`db.client.operation.duration`](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/database/database-metrics.md#metric-dbclientoperationduration)
 - [`db.client.connection.count`](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/database/database-metrics.md#metric-dbclientconnectioncount)
+- [`db.client.connection.max`](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/database/database-metrics.md#metric-dbclientconnectionmax)
 - [`db.client.connection.pending_requests`](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/database/database-metrics.md#metric-dbclientconnectionpending_requests)
 
 ## Useful links
@@ -182,4 +219,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-pg
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-pg.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-pg.svg

@@ -5,7 +5,7 @@
 
 This module provides automatic instrumentation for the [`mysql2`](https://github.com/sidorares/node-mysql2) module.
 
-If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](`https://www.npmjs.com/package/@opentelemetry/sdk-node`) for the most seamless instrumentation experience.
+If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](https://www.npmjs.com/package/@opentelemetry/sdk-node) for the most seamless instrumentation experience.
 
 Compatible with OpenTelemetry JS API and SDK `1.0+`.
 
@@ -47,8 +47,8 @@ You can set the following instrumentation options:
 |-----------------------------------|---------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `responseHook`                    | `MySQL2InstrumentationExecutionResponseHook` (function) | Function for adding custom attributes from db response                                                                                                                                                                                                                                                                       |
 | `addSqlCommenterCommentToQueries` | `boolean`                                               | If true, adds [sqlcommenter](https://github.com/open-telemetry/opentelemetry-sqlcommenter) specification compliant comment to queries with tracing context (default false). _NOTE: A comment will not be added to queries that already contain `--` or `/* ... */` in them, even if these are not actually part of comments_ |
-| `maskStatement`                   | `boolean`                                               | If true, masks the `db.statement` attribute in spans (default false) with the `maskStatementHook`                                                                                                                                                                                                                            |
-| `maskStatementHook`               | `MySQL2InstrumentationMaskStatementHook` (function)     | Function for masking the `db.statement` attribute in spans  Default: `return query.replace(/\b\d+\b/g, '?').replac(/(["'])(?:(?=(\\?))\2.)*?\1/g, '?');`                                                                                                                                                                     |
+| `maskStatement`                   | `boolean`                                               | If true, masks the `db.query.text` attribute in spans (default false) with the `maskStatementHook`                                                                                                                                                                                                                           |
+| `maskStatementHook`               | `MySQL2InstrumentationQueryMaskingHook` (function)      | Function for masking the `db.query.text` attribute in spans  Default: `return query.replace(/\b\d+\b/g, '?').replace(/(["'])(?:(?=(\\?))\2.)*?\1/g, '?');`                                                                                                                                                                   |
 
 
 ## Semantic Conventions
@@ -58,7 +58,7 @@ The `@opentelemetry/instrumentation-mysql2` versions 0.66.0 and later emit the s
 | Attribute         | Description                                                                   |
 |-------------------|-------------------------------------------------------------------------------|
 | `db.system.name`  | The database system. Always `'mysql'`.                                        |
-| `db.query.text`   | The database query being executed.                                            |
+| `db.query.text`   | The database query being executed. Parameter values are not included.         |
 | `db.namespace`    | The name of the database, fully qualified within the server address and port. |
 | `server.address`  | Remote hostname or similar.                                                   |
 | `server.port`     | Remote port number.                                                           |
@@ -78,4 +78,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-mysql2
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-mysql2.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-mysql2.svg

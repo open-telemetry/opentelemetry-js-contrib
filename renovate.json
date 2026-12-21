@@ -4,23 +4,44 @@
     {
       "groupName": "all patch versions",
       "groupSlug": "all-patch",
-      "matchUpdateTypes": ["patch"],
+      "matchUpdateTypes": ["patch", "digest"],
       "schedule": ["before 3am on Monday"],
       "matchPackageNames": ["!prettier"]
     },
     {
+      "matchUpdateTypes": ["major"],
+      "matchCategories": ["js"],
+      "dependencyDashboardCategory": "JavaScript",
+    },
+    {
       "matchUpdateTypes": ["minor"],
       "matchCategories": ["js"],
+      "dependencyDashboardCategory": "JavaScript",
       "dependencyDashboardApproval": true
     },
     {
+      "groupName": "minor infra",
       "matchUpdateTypes": ["minor"],
-      "matchCategories": ["!js"],
+      "matchCategories": ["ci", "docker"],
+      "dependencyDashboardCategory": "Infra",
       "schedule": ["before 3am on Monday"]
     },
     {
-      "matchCategories": ["ci"],
+      "matchUpdateTypes": ["major"],
+      "matchCategories": ["ci", "docker"],
+      "dependencyDashboardCategory": "Infra",
       "schedule": ["before 3am on Monday"]
+    },
+    {
+      "matchCategories": ["docker"],
+      "separateMajorMinor": true,
+      "separateMultipleMajor": true
+    },
+    {
+      "description": "Wait 3 years for automated major docker updates",
+      "matchUpdateTypes": ["major"],
+      "matchCategories": ["docker"],
+      "minimumReleaseAge": "1095 days",
     },
     {
       "matchPackageNames": ["@opentelemetry/api"],
@@ -63,7 +84,8 @@
   ],
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["before 3am on Monday"]
+    "schedule": ["before 3am on Monday"],
+    "minimumReleaseAge": "0"
   },
   "ignoreDeps": ["@types/node"],
   "ignorePaths": ["archive/**", "examples/**"],
@@ -72,7 +94,7 @@
   "labels": ["dependencies"],
   "semanticCommitType": "feat",
   "constraints": {
-    "npm": ">=11.6.3"
+    "npm": ">=11.18.0"
   },
   "minimumReleaseAge": "1 week"
 }

@@ -52,14 +52,16 @@ export const mapSystem = (knexSystem: string) => {
   return systemMap.get(knexSystem) || knexSystem;
 };
 
-export const getName = (db: string, operation?: string, table?: string) => {
-  if (operation) {
-    if (table) {
-      return `${operation} ${db}.${table}`;
-    }
-    return `${operation} ${db}`;
-  }
-  return db;
+export const getName = (
+  db: string | undefined,
+  operation?: string,
+  table?: string,
+  system?: string,
+  server?: string
+): string => {
+  const target = [db, table].filter(Boolean).join('.') || server;
+  const name = [operation, target].filter(Boolean).join(' ');
+  return name || system || 'knex.query';
 };
 
 export const limitLength = (str: string, maxLength: number) => {
@@ -117,10 +119,11 @@ export const extractPortFromConnectionString = (
   }
 };
 
-export const extractTableName = (builder: any): string => {
+export const extractTableName = (builder: any): string | undefined => {
   const table = builder?._single?.table;
   if (typeof table === 'object') {
     return extractTableName(table);
   }
-  return table;
+  // `table` can also be a callback subquery, e.g. `from(function () { ... })`
+  return typeof table === 'string' ? table : undefined;
 };

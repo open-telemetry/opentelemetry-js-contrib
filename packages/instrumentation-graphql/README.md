@@ -7,7 +7,7 @@
 
 This module provides automatic instrumentation and tracing for GraphQL in Node.js applications.
 
-If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](`https://www.npmjs.com/package/@opentelemetry/sdk-node`) for the most seamless instrumentation experience.
+If total installation size is not constrained, it is recommended to use the [`@opentelemetry/auto-instrumentations-node`](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) bundle with [@opentelemetry/sdk-node](https://www.npmjs.com/package/@opentelemetry/sdk-node) for the most seamless instrumentation experience.
 
 Compatible with OpenTelemetry JS API and SDK `1.0+`.
 
@@ -103,10 +103,6 @@ Notice that all span data only reflects the invocation on the first element. Tha
 
 Downstream spans in the context of all resolvers will be child of the first span.
 
-## Examples
-
-Can be found [in the examples directory](https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/examples/graphql)
-
 ## Semantic Conventions
 
 This package does not currently generate any attributes from semantic conventions.
@@ -125,4 +121,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-graphql
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-graphql.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-graphql.svg

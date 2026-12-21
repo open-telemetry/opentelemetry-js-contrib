@@ -10,14 +10,14 @@ import {
   Span,
   ROOT_CONTEXT,
 } from '@opentelemetry/api';
-import { otperformance, TRACE_PARENT_HEADER } from '@opentelemetry/core';
+import { TRACE_PARENT_HEADER } from '@opentelemetry/core';
 import {
   addSpanNetworkEvent,
   addSpanNetworkEvents,
   hasKey,
   PerformanceEntries,
   PerformanceTimingNames as PTN,
-} from '@opentelemetry/sdk-trace-web';
+} from '@opentelemetry/web-common';
 import {
   InstrumentationBase,
   safeExecuteInTheMiddle,
@@ -34,6 +34,7 @@ import {
 import { AttributeNames } from './enums/AttributeNames';
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
+import { redactUrl } from './redact-url';
 import {
   addSpanPerformancePaintEvents,
   getPerformanceNavigationEntries,
@@ -47,6 +48,11 @@ export class DocumentLoadInstrumentation extends InstrumentationBase<DocumentLoa
   readonly version: string = '1';
   moduleName = this.component;
 
+  // `declare` so no class field is emitted: with target es2022 the field is
+  // reset to undefined after super() returns, losing the timeout that the
+  // constructor-time enable() scheduled.
+  declare private _collectTimeout?: number;
+
   constructor(config: DocumentLoadInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
   }
@@ -59,7 +65,10 @@ export class DocumentLoadInstrumentation extends InstrumentationBase<DocumentLoa
   private _onDocumentLoaded() {
     // Timeout is needed as load event doesn't have yet the performance metrics for loadEnd.
     // Support for event "loadend" is very limited and cannot be used
-    window.setTimeout(() => {
+    // Replace a collection that is still pending, so only one trace is exported.
+    window.clearTimeout(this._collectTimeout);
+    this._collectTimeout = window.setTimeout(() => {
+      this._collectTimeout = undefined;
       this._collectPerformance();
     });
   }
@@ -69,9 +78,8 @@ export class DocumentLoadInstrumentation extends InstrumentationBase<DocumentLoa
    * @param rootSpan
    */
   private _addResourcesSpans(rootSpan: Span): void {
-    const resources: PerformanceResourceTiming[] = (
-      otperformance as unknown as Performance
-    ).getEntriesByType?.('resource') as PerformanceResourceTiming[];
+    const resources: PerformanceResourceTiming[] =
+      performance.getEntriesByType?.('resource') as PerformanceResourceTiming[];
     if (resources) {
       resources.forEach(resource => {
         this._initResourceSpan(resource, rootSpan);
@@ -104,12 +112,15 @@ export class DocumentLoadInstrumentation extends InstrumentationBase<DocumentLoa
           entries
         );
         if (fetchSpan) {
-          fetchSpan.setAttribute(ATTR_URL_FULL, location.href);
+          fetchSpan.setAttribute(ATTR_URL_FULL, redactUrl(location.href));
           context.with(trace.setSpan(context.active(), fetchSpan), () => {
             addSpanNetworkEvents(
               fetchSpan,
               entries,
-              this.getConfig().ignoreNetworkEvents
+              this.getConfig().ignoreNetworkEvents,
+              // Navigation startTime is always 0, so the default keeps zero timings that precede fetchStart.
+              // This also drops legitimate zeros (https://github.com/open-telemetry/opentelemetry-js/pull/5332); add a config option if users need them.
+              true
             );
             this._addCustomAttributesOnSpan(
               fetchSpan,
@@ -120,7 +131,7 @@ export class DocumentLoadInstrumentation extends InstrumentationBase<DocumentLoa
         }
       });
 
-      rootSpan.setAttribute(ATTR_URL_FULL, location.href);
+      rootSpan.setAttribute(ATTR_URL_FULL, redactUrl(location.href));
       rootSpan.setAttribute(ATTR_USER_AGENT_ORIGINAL, navigator.userAgent);
 
       this._addResourcesSpans(rootSpan);
@@ -195,7 +206,7 @@ export class DocumentLoadInstrumentation extends InstrumentationBase<DocumentLoa
       parentSpan
     );
     if (span) {
-      span.setAttribute(ATTR_URL_FULL, resource.name);
+      span.setAttribute(ATTR_URL_FULL, redactUrl(resource.name));
 
       addSpanNetworkEvents(
         span,
@@ -307,6 +318,7 @@ export class DocumentLoadInstrumentation extends InstrumentationBase<DocumentLoa
     // in case of multiple enable calling.
     window.removeEventListener('load', this._onDocumentLoaded);
     this._waitForPageLoad();
+    this._enabled = true;
   }
 
   /**
@@ -314,5 +326,8 @@ export class DocumentLoadInstrumentation extends InstrumentationBase<DocumentLoa
    */
   override disable() {
     window.removeEventListener('load', this._onDocumentLoaded);
+    window.clearTimeout(this._collectTimeout);
+    this._collectTimeout = undefined;
+    this._enabled = false;
   }
 }
