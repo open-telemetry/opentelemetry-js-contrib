@@ -593,7 +593,7 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
           }
           span.setStatus({
             code: SpanStatusCode.ERROR,
-            message: utils.getErrorMessage(e),
+            message: utils.sanitizedErrorMessage(e),
           });
           span.end();
           throw e;
@@ -626,7 +626,8 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
                 }
                 span.setStatus({
                   code: SpanStatusCode.ERROR,
-                  message: error.message,
+                  // The server's message can quote values from the query.
+                  message: utils.sanitizedErrorMessage(error),
                 });
                 recordDuration();
                 span.end();

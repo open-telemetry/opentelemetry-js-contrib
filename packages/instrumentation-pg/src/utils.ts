@@ -402,7 +402,8 @@ export function patchCallback(
       }
       span.setStatus({
         code: SpanStatusCode.ERROR,
-        message: err.message,
+        // The server's message can quote values from the query.
+        message: sanitizedErrorMessage(err),
       });
     } else {
       handleExecutionResult(instrumentationConfig, span, res);

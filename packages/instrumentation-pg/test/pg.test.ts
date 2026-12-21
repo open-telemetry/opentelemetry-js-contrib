@@ -1783,6 +1783,36 @@ describe('pg', () => {
       });
     };
 
+    // The server quotes the offending value in its error message, and the
+    // statement has no whitespace after its keyword, so the literal has a way
+    // into the status and the span name as well as the query text.
+    const FAILING_QUERY = "SELECT'hunter2'::int";
+    const assertLiteralNotRecorded = () => {
+      const [pgSpan] = memoryExporter.getFinishedSpans();
+      const { name, attributes, status, events } = pgSpan;
+      assert.strictEqual(status.code, SpanStatusCode.ERROR);
+      assert.ok(status.message?.includes('22P02'), status.message);
+      const recorded = JSON.stringify({ name, attributes, status, events });
+      assert.ok(!/hunter2/i.test(recorded), recorded);
+    };
+
+    it('should not record a literal from a failed query (callback)', done => {
+      client.query(FAILING_QUERY, err => {
+        try {
+          assert.ok(err.message.includes('hunter2'));
+          assertLiteralNotRecorded();
+          done();
+        } catch (e) {
+          done(e);
+        }
+      });
+    });
+
+    it('should not record a literal from a failed query (promise)', async () => {
+      await assert.rejects(client.query(FAILING_QUERY), /hunter2/);
+      assertLiteralNotRecorded();
+    });
+
     it('should record exceptions as events on spans for a query to a nonexistent table (callback)', done => {
       client.query('SELECT foo FROM nonexistent_table', err => {
         assert.notEqual(err, null, 'Expected query to throw an error');
