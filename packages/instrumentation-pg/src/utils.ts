@@ -298,62 +298,61 @@ export function handleConfigQuery(
     attributes: getSemanticAttributesFromConnection(connectionParameters),
   });
 
-  if (!queryConfig) {
+  // An unsampled span does not pay for sanitizing the query text or
+  // stringifying the parameter values.
+  if (!queryConfig || !span.isRecording()) {
     return span;
   }
 
-  // Gated on isRecording so that an unsampled span does not pay for
-  // sanitizing the query text or stringifying the parameter values.
-  if (span.isRecording()) {
-    const values = Array.isArray(queryConfig.values)
-      ? queryConfig.values
-      : undefined;
-
+  // Set attributes
+  if (queryConfig.text) {
     // An empty array is not a parameterized call: nothing travels beside the
     // text, so the text has no assurance of having been kept free of values.
-    const isParameterized = values !== undefined && values.length > 0;
+    const isParameterized =
+      Array.isArray(queryConfig.values) && queryConfig.values.length > 0;
 
-    if (queryConfig.text) {
-      // Only the default is withheld from parameterized text, which the
-      // semantic conventions advise against sanitizing. A hook is an explicit
-      // request to decide what gets recorded, so it sees every query.
-      const recordAsIs =
-        isParameterized && !instrumentationConfig.queryTextSanitizationHook;
-      const queryText = recordAsIs
-        ? queryConfig.text
-        : sanitizeQueryText(queryConfig.text, instrumentationConfig);
-      if (queryText !== undefined) {
-        span.setAttribute(ATTR_DB_QUERY_TEXT, queryText);
-      }
+    // Only the default is withheld from parameterized text, which the
+    // semantic conventions advise against sanitizing. A hook is an explicit
+    // request to decide what gets recorded, so it sees every query.
+    const recordAsIs =
+      isParameterized && !instrumentationConfig.queryTextSanitizationHook;
+    const queryText = recordAsIs
+      ? queryConfig.text
+      : sanitizeQueryText(queryConfig.text, instrumentationConfig);
+    if (queryText !== undefined) {
+      span.setAttribute(ATTR_DB_QUERY_TEXT, queryText);
     }
+  }
 
-    if (instrumentationConfig.enhancedDatabaseReporting && values) {
-      try {
-        const convertedValues = values.map(value => {
-          if (value == null) {
-            return 'null';
-          } else if (value instanceof Buffer) {
-            return value.toString();
-          } else if (typeof value === 'object') {
-            if (typeof value.toPostgres === 'function') {
-              return value.toPostgres();
-            }
-            return JSON.stringify(value);
-          } else {
-            //string, number
-            return value.toString();
+  if (
+    instrumentationConfig.enhancedDatabaseReporting &&
+    Array.isArray(queryConfig.values)
+  ) {
+    try {
+      const convertedValues = queryConfig.values.map(value => {
+        if (value == null) {
+          return 'null';
+        } else if (value instanceof Buffer) {
+          return value.toString();
+        } else if (typeof value === 'object') {
+          if (typeof value.toPostgres === 'function') {
+            return value.toPostgres();
           }
-        });
-        span.setAttribute(AttributeNames.PG_VALUES, convertedValues);
-      } catch (e) {
-        diag.error('failed to stringify ', values, e);
-      }
+          return JSON.stringify(value);
+        } else {
+          //string, number
+          return value.toString();
+        }
+      });
+      span.setAttribute(AttributeNames.PG_VALUES, convertedValues);
+    } catch (e) {
+      diag.error('failed to stringify ', queryConfig.values, e);
     }
+  }
 
-    // Set plan name attribute, if present
-    if (typeof queryConfig.name === 'string') {
-      span.setAttribute(AttributeNames.PG_PLAN, queryConfig.name);
-    }
+  // Set plan name attribute, if present
+  if (typeof queryConfig.name === 'string') {
+    span.setAttribute(AttributeNames.PG_PLAN, queryConfig.name);
   }
 
   return span;
