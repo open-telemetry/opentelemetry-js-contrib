@@ -1,0 +1,158 @@
+name: GenAI Conformance
+
+# Optional (non-blocking) check: keep this workflow outside branch-protection
+# required status checks so failures remain visibly red without blocking merges.
+#
+# To enroll a new GenAI package in conformance CI:
+#   1. Add `packages/<dir>/**` to `on.push.paths` (`&genai_paths`, reused by `pull_request`).
+#   2. Add `<dir>` to `jobs.conformance.strategy.matrix.package` below.
+on:
+  push:
+    branches: [main]
+    paths: &genai_paths
+      - 'packages/genai-util/**'
+      - 'packages/instrumentation-beeai/**'
+      - 'packages/instrumentation-langchain/**'
+      - 'packages/instrumentation-openai/**'
+      - '.github/workflows/genai-conformance.yml'
+  pull_request:
+    branches: [main]
+    paths: *genai_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned open-telemetry/semantic-conventions-conformance commit.
+  SEMCONV_CONFORMANCE_REF: 7f171255854a3d2e6b25a102b5627236ddf0f803
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  conformance:
+    name: GenAI Conformance (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - instrumentation-beeai
+          - instrumentation-langchain
+          - instrumentation-openai
+    env:
+      PKG_NAME: '@opentelemetry/${{ matrix.package }}'
+      FORCE_COLOR: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout semantic-conventions-conformance runner
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: open-telemetry/semantic-conventions-conformance
+          ref: ${{ env.SEMCONV_CONFORMANCE_REF }}
+          path: .conformance-runner
+          persist-credentials: false
+
+      - name: Move runner outside workspace and read pinned Weaver version
+        id: runner
+        run: |
+          set -euo pipefail
+          runner_dir="$RUNNER_TEMP/semantic-conventions-conformance"
+          rm -rf "$runner_dir"
+          mv .conformance-runner "$runner_dir"
+          weaver_version="$(grep -E '^WEAVER_VERSION=' "$runner_dir/tools/runner/src/opentelemetry/conformance/versions.env" | cut -d= -f2)"
+          test -n "$weaver_version"
+          echo "dir=$runner_dir" >> "$GITHUB_OUTPUT"
+          echo "weaver_version=$weaver_version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install workspace dependencies
+        run: npm ci --ignore-scripts
+        timeout-minutes: 10
+
+      - name: Compile package and workspace dependencies
+        run: npx nx run-many -t compile -p "$PKG_NAME"
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Cache uv packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ runner.arch }}-${{ env.SEMCONV_CONFORMANCE_REF }}
+
+      - name: Install locked GenAI conformance runner
+        env:
+          RUNNER_DIR: ${{ steps.runner.outputs.dir }}
+        run: |
+          set -euo pipefail
+          uv sync --frozen --project "$RUNNER_DIR/tools/gen-ai/runner"
+          echo "$RUNNER_DIR/tools/gen-ai/runner/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Weaver binary
+        id: weaver-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/weaver
+          key: weaver-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner.outputs.weaver_version }}
+
+      - name: Install and verify Weaver
+        if: steps.weaver-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEAVER_VERSION: ${{ steps.runner.outputs.weaver_version }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/weaver.tar.xz"
+          curl -fsSL \
+            "https://github.com/open-telemetry/weaver/releases/download/${WEAVER_VERSION}/weaver-x86_64-unknown-linux-gnu.tar.xz" \
+            -o "$archive"
+          gh attestation verify "$archive" --repo open-telemetry/weaver
+          mkdir -p "$HOME/.local/bin"
+          tar -xJf "$archive" -C "$HOME/.local/bin" --strip-components=1 --wildcards '*/weaver'
+
+      - name: Add Weaver to PATH and verify
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/weaver" --version
+
+      - name: Cache semantic convention registries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/otel-conformance/semconv
+          key: semconv-cache-${{ hashFiles(format('packages/{0}/test/conformance/conformance.yaml', matrix.package)) }}-${{ env.SEMCONV_CONFORMANCE_REF }}
+
+      - name: Run conformance tests
+        run: npm run test:conformance -w "$PKG_NAME"
+
+      - name: Upload conformance reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: genai-conformance-${{ matrix.package }}
+          path: |
+            packages/${{ matrix.package }}/coverage/conformance/**
+            packages/${{ matrix.package }}/coverage/conformance-data.json
+          if-no-files-found: warn
+          retention-days: 7
