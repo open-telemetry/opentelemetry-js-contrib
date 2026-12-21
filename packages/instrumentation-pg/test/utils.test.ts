@@ -37,7 +37,7 @@ const captureDiagWarnings = () => {
   const warnings: string[] = [];
   const logger: DiagLogger = {
     error: () => {},
-    warn: message => warnings.push(message),
+    warn: (message, ...args) => warnings.push([message, ...args].join(' ')),
     info: () => {},
     debug: () => {},
     verbose: () => {},
@@ -184,12 +184,25 @@ describe('utils.ts', () => {
       );
     });
 
-    it('returns the whole trimmed input when it has no whitespace', () => {
-      assert.strictEqual(
-        utils.parseNormalizedOperationName('  SELECT  '),
-        'SELECT'
-      );
-    });
+    for (const [text, expected] of [
+      ['  SELECT  ', 'SELECT'],
+      ['COMMIT;', 'COMMIT'],
+      ["SELECT'hunter2'", 'SELECT'],
+      ["VALUES('hunter2')", 'VALUES'],
+      ['SELECT$$hunter2$$', 'SELECT'],
+      ['select-42', 'SELECT'],
+      ['(SELECT 1) UNION (SELECT 2)', 'SELECT'],
+      ['/*hunter2*/SELECT 1', 'SELECT'],
+      ['/* a /* b */ hunter2 */ SELECT 1', 'SELECT'],
+      ['-- hunter2\nSELECT 1', 'SELECT'],
+      ["'hunter2'", ''],
+      ['-- hunter2', ''],
+      ['', ''],
+    ]) {
+      it(`returns ${JSON.stringify(expected)} for ${JSON.stringify(text)}`, () => {
+        assert.strictEqual(utils.parseNormalizedOperationName(text), expected);
+      });
+    }
   });
 
   describe('.shouldSkipInstrumentation()', () => {
@@ -244,6 +257,17 @@ describe('utils.ts', () => {
         query
       );
     });
+
+    for (const value of ['false', 'true', 1]) {
+      it(`sanitizes when skipQueryTextSanitization is ${JSON.stringify(value)} rather than a boolean`, () => {
+        assert.strictEqual(
+          utils.sanitizeQueryText(query, {
+            skipQueryTextSanitization: value as unknown as boolean,
+          }),
+          'SELECT * FROM t WHERE a = ? AND b = ?'
+        );
+      });
+    }
 
     it('applies the default hook when skipQueryTextSanitization is explicitly false', () => {
       assert.strictEqual(
@@ -300,6 +324,34 @@ describe('utils.ts', () => {
       assert.strictEqual(sanitized, undefined);
       assert.strictEqual(warnings.length, 1);
       assert.ok(warnings[0].includes('queryTextSanitizationHook'));
+      assert.ok(warnings[0].includes('hook failure'));
+    });
+
+    it('omits the text and handles the rejection when the hook is async', async () => {
+      const warnings = captureDiagWarnings();
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      // Mocha's own listener would fail the run before this could assert.
+      const listeners = process.listeners('unhandledRejection');
+      process.removeAllListeners('unhandledRejection');
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        const sanitized = utils.sanitizeQueryText(query, {
+          queryTextSanitizationHook: (async () => {
+            throw new Error('hook failure');
+          }) as unknown as (q: string) => string,
+        });
+        // Unhandled rejections are reported once the microtask queue drains.
+        await new Promise(resolve => setImmediate(resolve));
+
+        assert.strictEqual(sanitized, undefined);
+        assert.deepStrictEqual(unhandled, []);
+        assert.strictEqual(warnings.length, 1);
+        assert.ok(warnings[0].includes('synchronous'));
+      } finally {
+        process.removeListener('unhandledRejection', onUnhandled);
+        listeners.forEach(l => process.on('unhandledRejection', l));
+      }
     });
 
     for (const [description, value] of [
@@ -388,7 +440,7 @@ describe('utils.ts', () => {
       );
     });
 
-    it('never sanitizes the text of a parameterized query, even when sanitization is not skipped', () => {
+    it('does not apply the default hook to the text of a parameterized query', () => {
       const querySpan = utils.handleConfigQuery.call(
         client,
         tracer,
@@ -400,6 +452,43 @@ describe('utils.ts', () => {
       assert.strictEqual(
         getLatestSpan().attributes[ATTR_DB_QUERY_TEXT],
         "SELECT $1::text WHERE label = 'literal'"
+      );
+    });
+
+    it('applies a custom hook to the text of a parameterized query', () => {
+      const querySpan = utils.handleConfigQuery.call(
+        client,
+        tracer,
+        {
+          ...instrumentationConfig,
+          queryTextSanitizationHook: () => 'REDACTED',
+        },
+        queryConfig
+      );
+      querySpan.end();
+
+      assert.strictEqual(
+        getLatestSpan().attributes[ATTR_DB_QUERY_TEXT],
+        'REDACTED'
+      );
+    });
+
+    it('records parameterized text verbatim when sanitization is skipped, even with a custom hook', () => {
+      const querySpan = utils.handleConfigQuery.call(
+        client,
+        tracer,
+        {
+          ...instrumentationConfig,
+          skipQueryTextSanitization: true,
+          queryTextSanitizationHook: () => 'REDACTED',
+        },
+        queryConfig
+      );
+      querySpan.end();
+
+      assert.strictEqual(
+        getLatestSpan().attributes[ATTR_DB_QUERY_TEXT],
+        queryConfig.text
       );
     });
 
@@ -512,9 +601,11 @@ describe('utils.ts', () => {
     });
 
     it('does not convert values for a non-recording span', () => {
+      let converted = false;
       const value = {
         toPostgres: () => {
-          throw new Error('should not be called');
+          converted = true;
+          return 'x';
         },
       };
       const querySpan = utils.handleConfigQuery.call(
@@ -527,7 +618,9 @@ describe('utils.ts', () => {
         { ...queryConfig, values: [value] }
       );
 
-      assert.doesNotThrow(() => querySpan.end());
+      querySpan.end();
+
+      assert.strictEqual(converted, false);
     });
   });
 

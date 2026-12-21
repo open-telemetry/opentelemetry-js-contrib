@@ -430,8 +430,12 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
         };
 
         if (queryConfig?.text) {
-          attributes[ATTR_DB_OPERATION_NAME] =
-            utils.parseNormalizedOperationName(queryConfig?.text);
+          const operationName = utils.parseNormalizedOperationName(
+            queryConfig.text
+          );
+          if (operationName) {
+            attributes[ATTR_DB_OPERATION_NAME] = operationName;
+          }
         }
 
         const recordDuration = () => {

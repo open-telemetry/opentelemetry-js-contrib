@@ -82,14 +82,22 @@ export function getQuerySpanName(
   return `${SpanNames.QUERY_PREFIX}:${command}${dbName ? ` ${dbName}` : ''}`;
 }
 
-export function parseNormalizedOperationName(queryText: string) {
-  // The leading keyword, up to the first whitespace of any kind -- not just
-  // a space, since a statement may separate its keyword from the rest with
-  // a tab or newline instead.
-  const sqlCommand = (queryText.trim().match(/^\S+/)?.[0] ?? '').toUpperCase();
+const LEADING_KEYWORD = /^[\s(]*([A-Za-z]+)/;
 
-  // Handle query text being "COMMIT;", which has an extra semicolon before the space.
-  return sqlCommand.endsWith(';') ? sqlCommand.slice(0, -1) : sqlCommand;
+/**
+ * Returns the command a statement starts with, in upper case, or an empty
+ * string if it does not start with one. Safe to use where the query text is
+ * not: the result never includes a literal or any part of a comment.
+ */
+export function parseNormalizedOperationName(queryText: string) {
+  // Comments are left to the sanitizer because they nest, which a pattern
+  // cannot follow. A small limit is enough to reach the first keyword.
+  const match =
+    LEADING_KEYWORD.exec(queryText) ??
+    LEADING_KEYWORD.exec(
+      sanitizeSql(queryText, { dialect: 'postgresql', maxLength: 64 })
+    );
+  return match ? match[1].toUpperCase() : '';
 }
 
 export function parseAndMaskConnectionString(connectionString: string): string {
@@ -236,7 +244,9 @@ export function sanitizeQueryText(
   text: string,
   instrumentationConfig: PgInstrumentationConfig
 ): string | undefined {
-  if (instrumentationConfig.skipQueryTextSanitization) {
+  // Compared strictly so that a value of the wrong type, such as the string
+  // 'false', leaves sanitization on.
+  if (instrumentationConfig.skipQueryTextSanitization === true) {
     return text;
   }
 
@@ -256,14 +266,17 @@ export function sanitizeQueryText(
   }
 
   if (typeof sanitized !== 'string') {
+    // The value may be a promise, whose rejection would otherwise go unhandled
+    // and could end the process.
+    Promise.resolve(sanitized).catch(() => {});
     diag.warn(
-      'queryTextSanitizationHook returned a non-string value, omitting the db.query.text attribute'
+      'queryTextSanitizationHook returned a non-string value (it must be synchronous), omitting the db.query.text attribute'
     );
     return undefined;
   }
 
-  // Empty text says less than no attribute does: a consumer cannot tell it
-  // apart from a statement that carried no text to begin with.
+  // Empty text carries no information, so it is treated like a query that had
+  // no text to begin with.
   return sanitized === '' ? undefined : sanitized;
 }
 
@@ -301,7 +314,12 @@ export function handleConfigQuery(
     const isParameterized = values !== undefined && values.length > 0;
 
     if (queryConfig.text) {
-      const queryText = isParameterized
+      // Only the default is withheld from parameterized text, which the
+      // semantic conventions advise against sanitizing. A hook is an explicit
+      // request to decide what gets recorded, so it sees every query.
+      const recordAsIs =
+        isParameterized && !instrumentationConfig.queryTextSanitizationHook;
+      const queryText = recordAsIs
         ? queryConfig.text
         : sanitizeQueryText(queryConfig.text, instrumentationConfig);
       if (queryText !== undefined) {

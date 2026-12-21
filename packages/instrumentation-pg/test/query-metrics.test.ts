@@ -103,6 +103,21 @@ describe('pg query Promise metrics', () => {
     });
   }
 
+  it('should omit the operation name when the text has no command', async () => {
+    const original = sinon.stub().resolves({ rows: [] });
+    const query = instrumentation['_getClientQueryPatch']()(original);
+    await query.call(client, '-- ping');
+
+    const { resourceMetrics } = await metricReader.collect();
+    const metric = resourceMetrics.scopeMetrics
+      .flatMap(scope => scope.metrics)
+      .find(
+        metric => metric.descriptor.name === METRIC_DB_CLIENT_OPERATION_DURATION
+      );
+    assert.ok(metric, 'expected query duration metric');
+    assert.ok(!(ATTR_DB_OPERATION_NAME in metric.dataPoints[0].attributes));
+  });
+
   it('should preserve a successful query result and execute once', async () => {
     const result = { rows: [{ value: 1 }] };
     const original = sinon.stub().resolves(result);
