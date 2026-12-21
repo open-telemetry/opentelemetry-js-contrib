@@ -53,97 +53,6 @@ const DOLLAR_QUOTE_DELIMITER =
 const NON_DECIMAL_PREFIX = /[xXoObB]/;
 const NON_DECIMAL_DIGIT = /[0-9a-fA-F_]/;
 
-/**
- * Keywords PostgreSQL's grammar never permits as a bare column or table
- * reference, even unquoted -- the "reserved" and "reserved (can be function
- * or type name)" categories of its keyword list. A value can never end on one
- * of these, unlike an ordinary identifier, which is what tells `SELECT -5`
- * (a sign) apart from `amount-5` (an operator on the column `amount`): both
- * are an identifier immediately followed by `-`, and only the keyword lookup
- * tells them apart.
- *
- * A non-reserved keyword (`LIMIT`, `OFFSET`, `RETURNING`, ...) is left out on
- * purpose: PostgreSQL still permits those as an ordinary identifier, so
- * treating one as never ending a value risks misreading an actual column of
- * that name. A sign directly after one of them is a known gap this leaves
- * unfixed.
- *
- * @see https://www.postgresql.org/docs/current/sql-keywords-appendix.html
- */
-const RESERVED_KEYWORDS = new Set([
-  'ALL',
-  'AND',
-  'ANY',
-  'ARRAY',
-  'AS',
-  'ASYMMETRIC',
-  'AUTHORIZATION',
-  'BOTH',
-  'CASE',
-  'CAST',
-  'CHECK',
-  'COLLATE',
-  'COLUMN',
-  'CONCURRENTLY',
-  'CONSTRAINT',
-  'CROSS',
-  'DEFAULT',
-  'DISTINCT',
-  'ELSE',
-  'END',
-  'FALSE',
-  'FETCH',
-  'FOR',
-  'FOREIGN',
-  'FREEZE',
-  'FROM',
-  'FULL',
-  'GROUP',
-  'HAVING',
-  'ILIKE',
-  'IN',
-  'INITIALLY',
-  'INNER',
-  'INTERSECT',
-  'INTO',
-  'IS',
-  'JOIN',
-  'LATERAL',
-  'LEFT',
-  'LIKE',
-  'NATURAL',
-  'NOT',
-  'NULL',
-  'ONLY',
-  'OR',
-  'ORDER',
-  'OUTER',
-  'OVERLAPS',
-  'PRIMARY',
-  'REFERENCES',
-  'RIGHT',
-  'SELECT',
-  'SIMILAR',
-  'SOME',
-  'SYMMETRIC',
-  'TABLE',
-  'TABLESAMPLE',
-  'THEN',
-  'TO',
-  'TRAILING',
-  'TRUE',
-  'UNION',
-  'UNIQUE',
-  'USER',
-  'USING',
-  'VARIADIC',
-  'VERBOSE',
-  'WHEN',
-  'WHERE',
-  'WINDOW',
-  'WITH',
-]);
-
 function isDigit(ch: string | undefined): boolean {
   return ch !== undefined && ch >= '0' && ch <= '9';
 }
@@ -288,6 +197,49 @@ function endOfDelimited(
 }
 
 /**
+ * Returns the index of the contents of the segment that continues a string
+ * whose previous segment ended at `i`, or undefined if none does. PostgreSQL
+ * reads quoted segments as one string when only whitespace and line comments
+ * separate them and a newline is among the separators.
+ */
+function continuedContentsAt(sql: string, i: number): number | undefined {
+  const n = sql.length;
+  let sawNewline = false;
+  let j = i;
+  while (j < n) {
+    if (isWhitespace(sql[j])) {
+      if (sql[j] === '\n' || sql[j] === '\r') sawNewline = true;
+      j++;
+    } else if (sql[j] === '-' && sql[j + 1] === '-') {
+      while (j < n && sql[j] !== '\n' && sql[j] !== '\r') j++;
+    } else {
+      break;
+    }
+  }
+  return sawNewline && sql[j] === "'" ? j + 1 : undefined;
+}
+
+/**
+ * Returns the index just past a string whose contents begin at `contentsAt`.
+ * Continuation segments keep the escape rules the string opened with.
+ */
+function endOfString(
+  sql: string,
+  contentsAt: number,
+  backslashEscapes: boolean
+): number {
+  let next: number | undefined = contentsAt;
+  let end = contentsAt;
+  while (next !== undefined) {
+    const segmentEnd = endOfDelimited(sql, next, "'", backslashEscapes);
+    if (segmentEnd === undefined) return sql.length;
+    end = segmentEnd;
+    next = continuedContentsAt(sql, end);
+  }
+  return end;
+}
+
+/**
  * Returns the index just past a single-quoted string starting at `i`, or
  * undefined if no string starts there. An unterminated string runs to the end
  * of the input, which is what keeps its contents out of the result.
@@ -307,8 +259,7 @@ function endOfStringLiteral(
   i: number,
   prevIsIdentifierChar: boolean
 ): number | undefined {
-  const n = sql.length;
-  if (sql[i] === "'") return endOfDelimited(sql, i + 1, "'", false) ?? n;
+  if (sql[i] === "'") return endOfString(sql, i + 1, false);
 
   const next = sql[i + 1];
   if (next !== "'" && next !== '&') return undefined;
@@ -316,14 +267,14 @@ function endOfStringLiteral(
 
   const prefix = sql[i].toUpperCase();
   if (next === "'") {
-    if (prefix === 'E') return endOfDelimited(sql, i + 2, "'", true) ?? n;
+    if (prefix === 'E') return endOfString(sql, i + 2, true);
     if (prefix === 'B' || prefix === 'X') {
-      return endOfDelimited(sql, i + 2, "'", false) ?? n;
+      return endOfString(sql, i + 2, false);
     }
     return undefined;
   }
   if (prefix === 'U' && sql[i + 2] === "'") {
-    return endOfDelimited(sql, i + 3, "'", false) ?? n;
+    return endOfString(sql, i + 3, false);
   }
   return undefined;
 }
@@ -429,8 +380,7 @@ function sanitizePostgresql(sql: string, maxLength: number): string {
     if (isIdentifierStart(ch)) {
       let j = i + 1;
       while (j < n && isIdentifierChar(sql[j])) j++;
-      const text = sql.slice(i, j);
-      appendToken(text, !RESERVED_KEYWORDS.has(text.toUpperCase()));
+      appendToken(sql.slice(i, j));
       i = j;
       continue;
     }
