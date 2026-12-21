@@ -11,6 +11,7 @@ import {
   trace,
 } from '@opentelemetry/api';
 import {
+  hrTimeToNanoseconds,
   W3CTraceContextPropagator,
   TRACE_PARENT_HEADER,
 } from '@opentelemetry/core';
@@ -19,13 +20,11 @@ import {
   InMemorySpanExporter,
   ReadableSpan,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace';
-import {
-  PerformanceTimingNames as PTN,
   StackContextManager,
-} from '@opentelemetry/sdk-trace-web';
+} from '@opentelemetry/sdk-trace';
+import { PerformanceTimingNames as PTN } from '@opentelemetry/web-common';
 
-// @ts-expect-error cjs still works
+// @ts-expect-error TS1479: chai v6 is ESM-only; the CJS build flags it, but browser tests load it as ESM
 import { assert } from 'chai';
 import * as sinon from 'sinon';
 import { DocumentLoadInstrumentation } from '../src';
@@ -260,6 +259,16 @@ describe('DocumentLoad Instrumentation', () => {
     });
   });
 
+  describe('isEnabled', () => {
+    it('should follow enable() and disable()', () => {
+      assert.strictEqual(plugin.isEnabled(), false);
+      plugin.enable();
+      assert.strictEqual(plugin.isEnabled(), true);
+      plugin.disable();
+      assert.strictEqual(plugin.isEnabled(), false);
+    });
+  });
+
   describe('when document readyState is complete', () => {
     let spyEntries: any;
     beforeEach(() => {
@@ -276,6 +285,42 @@ describe('DocumentLoad Instrumentation', () => {
       setTimeout(() => {
         assert.strictEqual(window.document.readyState, 'complete');
         assert.strictEqual(spyEntries.callCount, 3);
+        done();
+      });
+    });
+
+    it('should not collect the performance when disabled before the collection runs', done => {
+      plugin.enable();
+      plugin.disable();
+      setTimeout(() => {
+        assert.strictEqual(spyEntries.callCount, 0);
+        assert.strictEqual(exporter.getFinishedSpans().length, 0);
+        done();
+      });
+    });
+
+    it('should not collect the performance when disabled after constructor-time enable', done => {
+      plugin = new DocumentLoadInstrumentation();
+      plugin.setTracerProvider(provider);
+      plugin.disable();
+      setTimeout(() => {
+        assert.strictEqual(spyEntries.callCount, 0);
+        assert.strictEqual(exporter.getFinishedSpans().length, 0);
+        done();
+      });
+    });
+
+    it('should collect the performance once when enabled again before the collection runs', done => {
+      plugin.enable();
+      plugin.disable();
+      plugin.enable();
+      plugin.enable();
+      setTimeout(() => {
+        assert.strictEqual(spyEntries.callCount, 3);
+        const rootSpans = exporter
+          .getFinishedSpans()
+          .filter(span => span.name === 'documentLoad');
+        assert.strictEqual(rootSpans.length, 1);
         done();
       });
     });
@@ -316,6 +361,17 @@ describe('DocumentLoad Instrumentation', () => {
       );
       setTimeout(() => {
         assert.strictEqual(spyEntries.callCount, 3);
+        done();
+      });
+    });
+
+    it('should not collect performance when disabled after the document load event', done => {
+      plugin.enable();
+      window.dispatchEvent(new Event('load'));
+      plugin.disable();
+      setTimeout(() => {
+        assert.strictEqual(spyEntries.callCount, 0);
+        assert.strictEqual(exporter.getFinishedSpans().length, 0);
         done();
       });
     });
@@ -368,6 +424,37 @@ describe('DocumentLoad Instrumentation', () => {
         assert.strictEqual(rsEvents.length, 9);
         assert.strictEqual(fsEvents.length, 11);
         assert.strictEqual(exporter.getFinishedSpans().length, 2);
+        done();
+      });
+    });
+
+    it('should ignore zero valued secureConnectionStart for navigation entries', done => {
+      const navigationEntry = {
+        ...entries,
+        secureConnectionStart: 0,
+      };
+
+      spyEntries.withArgs('navigation').returns([navigationEntry]);
+
+      plugin.enable();
+
+      setTimeout(() => {
+        const fetchSpan = exporter.getFinishedSpans()[0] as ReadableSpan;
+        const eventNames = fetchSpan.events.map(event => event.name);
+
+        assert.strictEqual(fetchSpan.name, 'documentFetch');
+        assert.notInclude(eventNames, PTN.SECURE_CONNECTION_START);
+        assert.includeMembers(eventNames, [
+          PTN.FETCH_START,
+          PTN.DOMAIN_LOOKUP_START,
+          PTN.CONNECT_START,
+          PTN.REQUEST_START,
+          PTN.RESPONSE_END,
+        ]);
+        const spanStart = hrTimeToNanoseconds(fetchSpan.startTime);
+        fetchSpan.events.forEach(event => {
+          assert.isAtLeast(hrTimeToNanoseconds(event.time), spanStart);
+        });
         done();
       });
     });
@@ -457,6 +544,54 @@ describe('DocumentLoad Instrumentation', () => {
       });
     });
   });
+
+  describe('when urls contain sensitive information', () => {
+    let spyEntries: any;
+    let originalUrl: string;
+    beforeEach(() => {
+      originalUrl = location.href;
+      history.replaceState(
+        history.state,
+        '',
+        `${location.pathname}${location.search}&sig=secret`
+      );
+      spyEntries = sandbox.stub(window.performance, 'getEntriesByType');
+      spyEntries.withArgs('navigation').returns([entries]);
+      spyEntries.withArgs('resource').returns([
+        {
+          ...resources[0],
+          name: 'https://user:pass@bucket.s3.amazonaws.com/img.png?X-Amz-Credential=AKIA&X-Amz-Signature=secret&v=1',
+        },
+      ]);
+      spyEntries.withArgs('paint').returns([]);
+    });
+    afterEach(() => {
+      spyEntries.restore();
+      history.replaceState(history.state, '', originalUrl);
+    });
+
+    it('should redact url.full on document and resource spans', done => {
+      plugin.enable();
+      setTimeout(() => {
+        const spans = exporter.getFinishedSpans() as ReadableSpan[];
+        const fetchSpan = spans.find(s => s.name === 'documentFetch');
+        const rootSpan = spans.find(s => s.name === 'documentLoad');
+        const resourceSpan = spans.find(s => s.name === 'resourceFetch');
+        assert.ok(fetchSpan && rootSpan && resourceSpan);
+
+        for (const span of [fetchSpan, rootSpan]) {
+          const url = span.attributes[ATTR_URL_FULL] as string;
+          assert.isOk(url.endsWith('&sig=REDACTED'), url);
+          assert.notInclude(url, 'secret');
+        }
+        assert.strictEqual(
+          resourceSpan.attributes[ATTR_URL_FULL],
+          'https://REDACTED:REDACTED@bucket.s3.amazonaws.com/img.png?X-Amz-Credential=REDACTED&X-Amz-Signature=REDACTED&v=1'
+        );
+        done();
+      });
+    });
+  });
   describe('when resource entries are available AND secureConnectionStart is 0', () => {
     let spyEntries: any;
     beforeEach(() => {
@@ -533,13 +668,13 @@ describe('DocumentLoad Instrumentation', () => {
 
         assert.isOk(
           (fetchSpan.attributes[ATTR_URL_FULL] as string).startsWith(
-            'http://localhost:8000/?wtr-session-id='
+            `${location.origin}/?wtr-session-id=`
           )
         );
 
         assert.isOk(
           (rootSpan.attributes[ATTR_URL_FULL] as string).startsWith(
-            'http://localhost:8000/?wtr-session-id='
+            `${location.origin}/?wtr-session-id=`
           )
         );
         assert.strictEqual(
@@ -828,7 +963,7 @@ describe('DocumentLoad Instrumentation', () => {
         assert.equal(spans[0].attributes['http.url'], undefined);
         assert.isOk(
           (spans[0].attributes['url.full'] as string).startsWith(
-            'http://localhost:8000/?wtr-session-id='
+            `${location.origin}/?wtr-session-id=`
           )
         );
         done();

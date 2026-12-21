@@ -58,6 +58,49 @@ and generate traces and metrics. In particular tracing spans are started when [u
 channel receives a message and ended when [undici:request:trailers](https://undici.nodejs.org/#/docs/api/DiagnosticsChannel?id=undicirequesttrailers) channel receive a message.
 This means the full response body has been received when the instrumentation ends the span.
 
+## Declarative Configuration
+
+**Note: declarative configuration is under development and may change.**
+
+This instrumentation reads the `instrumentation/development` section of a
+[declarative configuration](https://opentelemetry.io/docs/specs/otel/configuration/) file.
+Properties set in the file take precedence over the same option passed in code.
+Options not listed here, including every function-valued option, are in-code only.
+
+Its own properties live under `instrumentation/development.js.@opentelemetry/instrumentation-undici`:
+
+| Config property | Type | Instrumentation option |
+| --------------- | ---- | ---------------------- |
+| `require_parent_for_spans` | boolean | `requireParentforSpans` |
+
+Header capture comes from the shared `instrumentation/development.general` section:
+
+| Config property | Type | Instrumentation option |
+| --------------- | ---- | ---------------------- |
+| `http.client.request_captured_headers` | string[] | `headersToSpanAttributes.requestHeaders` |
+| `http.client.response_captured_headers` | string[] | `headersToSpanAttributes.responseHeaders` |
+
+For example:
+
+```yaml
+file_format: "1.1"
+
+instrumentation/development:
+  general:
+    http:
+      client:
+        request_captured_headers:
+          - content-type
+  js:
+    "@opentelemetry/instrumentation-undici":
+      require_parent_for_spans: true
+```
+
+A property with a value of the wrong type is ignored with a warning, leaving the
+in-code value in place. A property under
+`instrumentation/development.js.@opentelemetry/instrumentation-undici` that this
+instrumentation does not support is also reported with a warning.
+
 ## Semantic Conventions
 
 This package uses Semantic Conventions [Version 1.24.0](https://github.com/open-telemetry/semantic-conventions/tree/v1.24.0/docs/http). As for now the Semantic Conventions
@@ -68,12 +111,13 @@ Attributes collected:
 
 | Attribute                      | Short Description                                                                                          |
 |--------------------------------|------------------------------------------------------------------------------------------------------------|
-| `error.type`                   | Describes a class of error the operation ended with.                                                       |
+| `error.type`                   | An HTTP status code, as a string, for HTTP responses >=400; or [an `'UND_ERR_*'` code](https://undici.nodejs.org/api/Errors) if the request errored without a server response. Excluded if the request succeeded. |
 | `http.request.method`          | HTTP request method.                                                                                       |
 | `http.request.method_original` | Original HTTP method sent by the client in the request line.                                               |
 | `http.response.status_code`    | [HTTP response status code](https://tools.ietf.org/html/rfc7231#section-6).                                |
 | `network.peer.address`         | Peer address of the network connection - IP address or Unix domain socket name.                            |
 | `network.peer.port`            | Peer port number of the network connection.                                                                |
+| `network.protocol.version`     | The version of the network protocol being used.                                                            |
 | `server.address`               | Server domain name, IP address or Unix domain socket name.                                                 |
 | `server.port`                  | Server port number.                                                                                        |
 | `url.full`                     | Absolute URL describing a network resource according to [RFC3986](https://www.rfc-editor.org/rfc/rfc3986). |
@@ -96,4 +140,4 @@ Apache 2.0 - See [LICENSE][license-url] for more information.
 [license-url]: https://github.com/open-telemetry/opentelemetry-js-contrib/blob/main/LICENSE
 [license-image]: https://img.shields.io/badge/license-Apache_2.0-green.svg?style=flat
 [npm-url]: https://www.npmjs.com/package/@opentelemetry/instrumentation-undici
-[npm-img]: https://badge.fury.io/js/%40opentelemetry%2Finstrumentation-undici.svg
+[npm-img]: https://img.shields.io/npm/v/%40opentelemetry%2Finstrumentation-undici.svg

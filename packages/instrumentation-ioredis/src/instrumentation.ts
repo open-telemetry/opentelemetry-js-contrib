@@ -147,9 +147,18 @@ export class IORedisInstrumentation extends InstrumentationBase<IORedisInstrumen
 
       const { host, port } = this.options;
 
-      const dbQueryText = dbStatementSerializer(cmd.name, cmd.args);
+      try {
+        attributes[ATTR_DB_QUERY_TEXT] = dbStatementSerializer(
+          cmd.name,
+          cmd.args
+        );
+      } catch (error) {
+        diag.error(
+          'ioredis instrumentation: dbStatementSerializer failed',
+          error
+        );
+      }
       attributes[ATTR_DB_SYSTEM_NAME] = DB_SYSTEM_NAME_VALUE_REDIS;
-      attributes[ATTR_DB_QUERY_TEXT] = dbQueryText;
       attributes[ATTR_SERVER_ADDRESS] = host;
       attributes[ATTR_SERVER_PORT] = port;
       const span = instrumentation.tracer.startSpan(cmd.name, {

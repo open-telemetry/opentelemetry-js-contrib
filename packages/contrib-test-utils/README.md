@@ -1,6 +1,6 @@
 # Test Utils for OpenTelemetry contrib packages
 
-This is a internal utils package used across the contrib packages.
+This is an internal utils package used across the contrib packages.
 No guarantees are given to uses outside of [open-telemetry/opentelemetry-js-contrib](https://github.com/open-telemetry/opentelemetry-js-contrib/) repository.
 
 Compatible with OpenTelemetry JS API and SDK `1.0+`.

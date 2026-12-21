@@ -28,10 +28,9 @@ export function getAzureResourceUri(
   websiteSiteName: string
 ): string | undefined {
   const websiteResourceGroup = process.env[WEBSITE_RESOURCE_GROUP];
-  const websiteOwnerName = process.env[WEBSITE_OWNER_NAME];
   const subscriptionId = getAzureSubscriptionId();
 
-  if (!subscriptionId && !websiteOwnerName) {
+  if (!subscriptionId) {
     return undefined;
   }
 

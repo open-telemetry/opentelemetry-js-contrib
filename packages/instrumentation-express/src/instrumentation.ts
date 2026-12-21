@@ -198,7 +198,10 @@ export class ExpressInstrumentation extends InstrumentationBase<ExpressInstrumen
 
         // verify against the config if the layer should be ignored
         if (isLayerIgnored(metadata.name, type, instrumentation.getConfig())) {
-          if (type === ExpressLayerType.MIDDLEWARE && isLayerPathStored) {
+          // An ignored layer gets no `next` wrapper to remove its path later,
+          // so remove it now. Not for routers: the routes they mount still
+          // need the router's path while they run.
+          if (type !== ExpressLayerType.ROUTER && isLayerPathStored) {
             (req[_LAYERS_STORE_PROPERTY] as string[]).pop();
           }
           return original.apply(this, arguments);
@@ -261,9 +264,15 @@ export class ExpressInstrumentation extends InstrumentationBase<ExpressInstrumen
         };
 
         // verify we have a callback
-        const args = Array.from(arguments);
-        const callbackIdx = args.findIndex(arg => typeof arg === 'function');
+        let callbackIdx = -1;
+        for (let i = 0; i < arguments.length; i++) {
+          if (typeof arguments[i] === 'function') {
+            callbackIdx = i;
+            break;
+          }
+        }
         if (callbackIdx >= 0) {
+          const callback = arguments[callbackIdx] as Function;
           arguments[callbackIdx] = function () {
             // express considers anything but an empty value, "route" or "router"
             // passed to its callback to be an error
@@ -288,7 +297,6 @@ export class ExpressInstrumentation extends InstrumentationBase<ExpressInstrumen
             if (!(req.route && isError) && isLayerPathStored) {
               (req[_LAYERS_STORE_PROPERTY] as string[]).pop();
             }
-            const callback = args[callbackIdx] as Function;
             // Preserve the active context (which may include baggage set by middleware)
             // but restore the parent span to prevent sibling middleware spans
             // from nesting under each other
@@ -297,12 +305,16 @@ export class ExpressInstrumentation extends InstrumentationBase<ExpressInstrumen
             const nextContext = parentSpan
               ? trace.setSpan(activeContext, parentSpan)
               : activeContext;
-            return context.bind(nextContext, callback).apply(this, arguments);
+            return context.with(nextContext, () =>
+              callback.apply(this, arguments)
+            );
           };
         }
 
         try {
-          return context.bind(currentContext, original).apply(this, arguments);
+          return context.with(currentContext, () =>
+            original.apply(this, arguments)
+          );
         } catch (anyError) {
           const [error, message] = asErrorAndMessage(anyError);
           span.recordException(error);

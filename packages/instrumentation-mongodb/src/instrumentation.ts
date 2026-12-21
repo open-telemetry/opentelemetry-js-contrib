@@ -56,6 +56,25 @@ const DEFAULT_CONFIG: MongoDBInstrumentationConfig = {
   requireParentSpan: true,
 };
 
+// Commands that may be sent to the `<db>.$cmd` namespace and whose first
+// argument is the name of the target collection. Lowercase, so that the v3
+// `findandmodify` spelling matches as well.
+const COLLECTION_COMMANDS = new Set([
+  'aggregate',
+  'count',
+  'create',
+  'createindexes',
+  'delete',
+  'distinct',
+  'drop',
+  'dropindexes',
+  'find',
+  'findandmodify',
+  'insert',
+  'listindexes',
+  'update',
+]);
+
 /** mongodb instrumentation plugin for OpenTelemetry */
 export class MongoDBInstrumentation extends InstrumentationBase<MongoDBInstrumentationConfig> {
   declare private _connectionsCount: UpDownCounter;
@@ -836,6 +855,31 @@ export class MongoDBInstrumentation extends InstrumentationBase<MongoDBInstrumen
   }
 
   /**
+   * Some commands (e.g. `findAndModify`, `aggregate`, `createIndexes`) are sent
+   * against the virtual `<db>.$cmd` namespace. For those, the target collection
+   * is the value of the command's first key, e.g. `{ findAndModify: 'users' }`.
+   * Only known collection commands are resolved: a string first value is not
+   * necessarily a collection (e.g. `{ dropUser: 'alice' }`).
+   */
+  private static _resolveCollectionName(
+    collection: string | undefined,
+    command?: object
+  ): string | undefined {
+    if (collection && collection !== '$cmd') {
+      return collection;
+    }
+    if (!command || typeof command !== 'object') {
+      return undefined;
+    }
+    const firstKey = Object.keys(command)[0];
+    if (!firstKey || !COLLECTION_COMMANDS.has(firstKey.toLowerCase())) {
+      return undefined;
+    }
+    const value = (command as Record<string, unknown>)[firstKey];
+    return typeof value === 'string' && value.length > 0 ? value : undefined;
+  }
+
+  /**
    * Determine a span's attributes by fetching related metadata from the context
    * @param connectionCtx mongodb internal connection context
    * @param ns mongodb namespace
@@ -870,7 +914,7 @@ export class MongoDBInstrumentation extends InstrumentationBase<MongoDBInstrumen
 
     return this._getSpanAttributes(
       ns.db,
-      ns.collection,
+      MongoDBInstrumentation._resolveCollectionName(ns.collection, command),
       host,
       port,
       commandObj,
@@ -910,7 +954,11 @@ export class MongoDBInstrumentation extends InstrumentationBase<MongoDBInstrumen
     // collection or index, like so: [database-name].[collection-or-index-name].
     // It could be a string or an instance of MongoDBNamespace, as such we
     // always coerce to a string to extract db and collection.
-    const [dbName, dbCollection] = ns.toString().split('.');
+    const [dbName, rawCollection] = ns.toString().split('.');
+    const dbCollection = MongoDBInstrumentation._resolveCollectionName(
+      rawCollection,
+      command
+    );
     // capture parameters within the query as well if enhancedDatabaseReporting is enabled.
     const commandObj = command?.query ?? command?.q ?? command;
 

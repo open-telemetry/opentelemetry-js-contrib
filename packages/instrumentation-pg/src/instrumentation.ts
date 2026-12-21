@@ -8,7 +8,9 @@ import {
   InstrumentationNodeModuleDefinition,
   safeExecuteInTheMiddle,
   InstrumentationNodeModuleFile,
+  readDeclarativeConfig,
 } from '@opentelemetry/instrumentation';
+import type { ConfigProvider } from '@opentelemetry/api-config';
 import {
   context,
   trace,
@@ -94,6 +96,33 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
 
   constructor(config: PgInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
+  }
+
+  /** Merges settings from declarative config into the current config. */
+  setConfigProvider(configProvider: ConfigProvider): void {
+    const config = readDeclarativeConfig({
+      configProvider,
+      instrumentationName: this.instrumentationName,
+      currentConfig: this.getConfig() as Record<string, unknown>,
+      diag: this._diag,
+      reader: (own): Partial<PgInstrumentationConfig> => ({
+        enhancedDatabaseReporting: own.getBoolean(
+          'enhanced_database_reporting'
+        ),
+        requireParentSpan: own.getBoolean('require_parent_span'),
+        addSqlCommenterCommentToQueries: own.getBoolean(
+          'add_sql_commenter_comment_to_queries'
+        ),
+        ignoreConnectSpans: own.getBoolean('ignore_connect_spans'),
+        enableTraceContextPropagation: own.getBoolean(
+          'enable_trace_context_propagation'
+        ),
+      }),
+    });
+
+    if (Object.keys(config).length > 0) {
+      this.setConfig({ ...this.getConfig(), ...config });
+    }
   }
 
   override _updateMetricInstruments() {
@@ -271,7 +300,7 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
   private _getClientConnectPatch() {
     const plugin = this;
     return (original: PgClientConnect) => {
-      return function connect(this: pgTypes.Client, callback?: Function) {
+      return function connect(this: PgClientExtended, callback?: Function) {
         const config = plugin.getConfig();
 
         if (
@@ -285,6 +314,18 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
           kind: SpanKind.CLIENT,
           attributes: utils.getSemanticAttributesFromConnection(this),
         });
+
+        utils.handleConnectionHook(
+          config,
+          span,
+          () => {
+            // pick keys to expose explicitly, so we're not leaking pg package
+            // internals that are subject to change
+            const { database, host, port, user } = this.connectionParameters;
+            return { database, host, port, user };
+          },
+          err => plugin._diag.error('Error running connection hook', err)
+        );
 
         if (callback) {
           const parentSpan = trace.getSpan(context.active());
@@ -565,6 +606,14 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
             })
             .catch((error: Error) => {
               return new Promise((_, reject) => {
+                if (
+                  error != null &&
+                  Object.prototype.hasOwnProperty.call(error, 'code')
+                ) {
+                  attributes[ATTR_ERROR_TYPE] = (
+                    error as Error & { code: string }
+                  ).code;
+                }
                 if (error instanceof Error) {
                   span.recordException(utils.sanitizedErrorMessage(error));
                 }
@@ -675,6 +724,13 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
             this.options
           ),
         });
+
+        utils.handleConnectionHook(
+          config,
+          span,
+          () => utils.getConnectionInfoFromPoolConnection(this.options),
+          err => plugin._diag.error('Error running connection hook', err)
+        );
 
         if (callback) {
           const parentSpan = trace.getSpan(context.active());
