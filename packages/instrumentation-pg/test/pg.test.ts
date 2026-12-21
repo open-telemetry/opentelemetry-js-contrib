@@ -201,7 +201,7 @@ describe('pg', () => {
       const event = exceptionEvents[0];
       assert.strictEqual(
         event.attributes!['exception.message'],
-        "PostgreSQL error of type 'TypeError' occurred (code: UNKNOWN)"
+        'Client was passed a null or undefined query'
       );
       assert.ok(event.time.length === 2, 'Event time should be a HrTime array');
 
@@ -826,7 +826,12 @@ describe('pg', () => {
       });
 
       it('does not record the sqlcommenter comment it appends to the wire query', async () => {
-        create({ addSqlCommenterCommentToQueries: true });
+        // Sanitization is skipped because it removes comments, which would hide
+        // one that had been recorded.
+        create({
+          addSqlCommenterCommentToQueries: true,
+          skipQueryTextSanitization: true,
+        });
 
         const span = tracer.startSpan('test span');
         await context.with(trace.setSpan(context.active(), span), async () => {
@@ -835,7 +840,7 @@ describe('pg', () => {
           const [pgSpan] = memoryExporter.getFinishedSpans();
           assert.strictEqual(
             pgSpan.attributes[ATTR_DB_QUERY_TEXT],
-            'SELECT ? as msg'
+            "SELECT 'hunter2' as msg"
           );
 
           const executedQueries = getExecutedQueries();

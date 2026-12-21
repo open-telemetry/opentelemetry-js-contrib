@@ -67,17 +67,18 @@ export function getQuerySpanName(
   dbName: string | undefined,
   queryConfig?: { text: string; name?: unknown }
 ) {
-  // NB: when the query config is invalid, we omit the dbName too, so that
-  // someone (or some tool) reading the span name doesn't misinterpret the
-  // dbName as being a prepared statement or sql commit name.
+  // NB: when there is nothing to put before the dbName, we omit the dbName too,
+  // so that someone (or some tool) reading the span name doesn't misinterpret
+  // the dbName as being a prepared statement or sql command name.
   if (!queryConfig) return SpanNames.QUERY_PREFIX;
 
   // Either the name of a prepared statement; or an attempted parse
-  // of the SQL command, normalized to uppercase; or unknown.
+  // of the SQL command, normalized to uppercase; or empty if unknown.
   const command =
     typeof queryConfig.name === 'string' && queryConfig.name
       ? queryConfig.name
       : parseNormalizedOperationName(queryConfig.text);
+  if (!command) return SpanNames.QUERY_PREFIX;
 
   return `${SpanNames.QUERY_PREFIX}:${command}${dbName ? ` ${dbName}` : ''}`;
 }
@@ -85,13 +86,15 @@ export function getQuerySpanName(
 const LEADING_KEYWORD = /^[\s(]*([A-Za-z]+)/;
 
 /**
- * Returns the command a statement starts with, in upper case, or an empty
- * string if it does not start with one. Safe to use where the query text is
- * not: the result never includes a literal or any part of a comment.
+ * Returns the leading word of a statement, in upper case, or an empty string if
+ * it does not start with one. This is the command when the statement is valid.
+ * Safe to use where the query text is not: the result never includes the
+ * contents of a quoted literal or any part of a comment.
  */
 export function parseNormalizedOperationName(queryText: string) {
   // Comments are left to the sanitizer because they nest, which a pattern
-  // cannot follow. A small limit is enough to reach the first keyword.
+  // cannot follow. They do not count towards the limit, so a small one is enough
+  // to reach the first word.
   const match =
     LEADING_KEYWORD.exec(queryText) ??
     LEADING_KEYWORD.exec(
@@ -234,11 +237,10 @@ function defaultQueryTextSanitizationHook(query: string): string {
 
 /**
  * Resolves the value for the `db.query.text` attribute, returning undefined
- * when the attribute should be left off the span.
- *
- * A sanitization hook that fails is treated as a refusal to record the text
- * rather than as a reason to fall back to it: falling back would turn a bug in
- * the hook into the data leak that sanitization was enabled to prevent.
+ * when the attribute should be left off the span. The text is returned unchanged
+ * when `skipQueryTextSanitization` is true, and otherwise passed through the
+ * configured hook or the default. Whether the query is parameterized is left to
+ * the caller to consider.
  */
 export function sanitizeQueryText(
   text: string,
@@ -254,6 +256,8 @@ export function sanitizeQueryText(
     instrumentationConfig.queryTextSanitizationHook ??
     defaultQueryTextSanitizationHook;
 
+  // A hook that fails is treated as a refusal to record the text. Falling back to
+  // the raw text would turn a bug in the hook into a data leak.
   let sanitized: unknown;
   try {
     sanitized = hook(text);
@@ -275,8 +279,6 @@ export function sanitizeQueryText(
     return undefined;
   }
 
-  // Empty text carries no information, so it is treated like a query that had
-  // no text to begin with.
   return sanitized === '' ? undefined : sanitized;
 }
 
@@ -298,8 +300,8 @@ export function handleConfigQuery(
     attributes: getSemanticAttributesFromConnection(connectionParameters),
   });
 
-  // An unsampled span does not pay for sanitizing the query text or
-  // stringifying the parameter values.
+  // A span that is not recording drops its attributes, so computing them would be
+  // wasted work.
   if (!queryConfig || !span.isRecording()) {
     return span;
   }
@@ -401,7 +403,6 @@ export function patchCallback(
       }
       span.setStatus({
         code: SpanStatusCode.ERROR,
-        // The server's message can quote values from the query.
         message: sanitizedErrorMessage(err),
       });
     } else {
@@ -525,10 +526,33 @@ export type ObjectWithText = {
 };
 
 /**
- * Generates a sanitized message for the error.
- * Only includes the error type and PostgreSQL error code, omitting any sensitive details.
+ * Messages of errors that `pg` raises itself on the way to running a query.
+ */
+const FIXED_CLIENT_MESSAGES: ReadonlySet<unknown> = new Set([
+  'A query must have either text or a name. Supplying neither is unsupported.',
+  'Client has encountered a connection error and is not queryable',
+  'Client was closed and is not queryable',
+  'Client was passed a null or undefined query',
+  'Connection terminated',
+  'Connection terminated unexpectedly',
+  'Query read timeout',
+  'Query values must be an array',
+]);
+
+/**
+ * Returns a message for the error that is safe to record: the original message
+ * if it is one of the fixed messages of the `pg` client, and otherwise only the
+ * error type and code.
  */
 export function sanitizedErrorMessage(error: unknown): string {
+  // Only an exact match shows that a message carries no data. The absence of a
+  // code does not, because errors raised while reading a result have none and
+  // can quote the values being read.
+  const message = (error as any)?.message;
+  if ((error as any)?.code == null && FIXED_CLIENT_MESSAGES.has(message)) {
+    return message;
+  }
+
   const name = (error as any)?.name ?? 'PostgreSQLError';
   const code = (error as any)?.code ?? 'UNKNOWN';
 

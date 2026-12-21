@@ -26,8 +26,8 @@ import * as sinon from 'sinon';
 import { PgInstrumentation } from '../src';
 import { PgClientExtended } from '../src/internal-types';
 
-// Exercise Promise completion without requiring a PostgreSQL server.
-describe('pg query Promise metrics', () => {
+// Exercise query completion without requiring a PostgreSQL server.
+describe('pg query completion without a server', () => {
   const exporter = new InMemorySpanExporter();
   const provider = new TracerProvider({
     spanProcessors: [new SimpleSpanProcessor({ exporter })],
@@ -101,6 +101,56 @@ describe('pg query Promise metrics', () => {
         error instanceof Error ? 1 : 0
       );
     });
+  }
+
+  for (const [path, run] of [
+    [
+      'callback',
+      (error: Error) => {
+        const original = sinon
+          .stub()
+          .callsFake((_text: string, cb: (err: Error) => void) => cb(error));
+        const query = instrumentation['_getClientQueryPatch']()(original);
+        query.call(client, 'SELECT 1', () => {});
+      },
+    ],
+    [
+      'promise',
+      async (error: Error) => {
+        const original = sinon.stub().callsFake(() => Promise.reject(error));
+        const query = instrumentation['_getClientQueryPatch']()(original);
+        await assert.rejects(query.call(client, 'SELECT 1') as Promise<any>);
+      },
+    ],
+    [
+      'synchronous throw',
+      (error: Error) => {
+        const original = sinon.stub().throws(error);
+        const query = instrumentation['_getClientQueryPatch']()(original);
+        assert.throws(() => query.call(client, 'SELECT 1'));
+      },
+    ],
+  ] as const) {
+    for (const [description, message, expected] of [
+      ['a fixed client message', 'Query read timeout', 'Query read timeout'],
+      [
+        'no other message',
+        "invalid value 'hunter2'",
+        "PostgreSQL error of type 'Error' occurred (code: UNKNOWN)",
+      ],
+    ]) {
+      it(`should record ${description} when a query fails (${path})`, async () => {
+        await run(new Error(message));
+
+        const [span] = exporter.getFinishedSpans();
+        assert.strictEqual(span.status.code, SpanStatusCode.ERROR);
+        assert.strictEqual(span.status.message, expected);
+        assert.strictEqual(
+          span.events[0].attributes?.['exception.message'],
+          expected
+        );
+      });
+    }
   }
 
   it('should omit the operation name when the text has no command', async () => {

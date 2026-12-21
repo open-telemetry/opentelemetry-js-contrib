@@ -68,20 +68,22 @@ export interface PgInstrumentationConfig extends InstrumentationConfig {
 
   /**
    * Hook that sanitizes the query text before it is recorded as the
-   * `db.query.text` attribute. Called for every query, parameterized or not,
-   * unless {@link skipQueryTextSanitization} is true. Never applied to the
-   * query sent to the server or to the text passed to {@link requestHook}.
+   * `db.query.text` attribute. Called for every query whose span is recording,
+   * parameterized or not, unless {@link skipQueryTextSanitization} is true.
+   * Never applied to the query sent to the server or to the text passed to
+   * {@link requestHook}.
    *
-   * The default replaces literals with `?` while preserving parameter
-   * placeholders and identifiers, and is applied only to queries without
-   * parameter values. It is `sanitizeSql` from `@opentelemetry/sql-common`, so
-   * a custom hook can build on it.
+   * When unset, `sanitizeSql` from `@opentelemetry/sql-common` is applied, and
+   * only to queries without parameter values. It replaces string and numeric
+   * literals with `?` while preserving parameter placeholders, identifiers and
+   * the keywords `TRUE`, `FALSE` and `NULL`. A custom hook can build on it.
    *
    * The hook must be synchronous. If it throws or returns an empty string or
    * something other than a string, `db.query.text` is omitted rather than
-   * falling back to the raw text.
+   * falling back to the raw text. An error it throws is logged through the API
+   * diagnostic logger, so its message should not quote the query.
    *
-   * @default (query) => sanitizeSql(query, { dialect: 'postgresql' })
+   * @default undefined
    */
   queryTextSanitizationHook?: PgInstrumentationQueryTextSanitizationHook;
 

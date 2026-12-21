@@ -154,6 +154,13 @@ describe('utils.ts', () => {
       );
     });
 
+    it('omits the db name when the query text has no command', () => {
+      assert.strictEqual(
+        utils.getQuerySpanName('db-name-ignored', { text: '-- ping' }),
+        'pg.query'
+      );
+    });
+
     it('should omit all info if the queryConfig is invalid', () => {
       assert.strictEqual(
         utils.getQuerySpanName('db-name-ignored', undefined),
@@ -469,6 +476,23 @@ describe('utils.ts', () => {
       );
     });
 
+    it('sanitizes the text of a named statement without values', () => {
+      const querySpan = utils.handleConfigQuery.call(
+        client,
+        tracer,
+        instrumentationConfig,
+        { name: 'a-plan', text: "SELECT * FROM t WHERE label = 'literal'" }
+      );
+      querySpan.end();
+
+      const { attributes } = getLatestSpan();
+      assert.strictEqual(
+        attributes[ATTR_DB_QUERY_TEXT],
+        'SELECT * FROM t WHERE label = ?'
+      );
+      assert.strictEqual(attributes[AttributeNames.PG_PLAN], 'a-plan');
+    });
+
     it('omits only the query text when the sanitization hook fails', () => {
       const querySpan = utils.handleConfigQuery.call(
         client,
@@ -512,9 +536,7 @@ describe('utils.ts', () => {
             return text;
           },
         },
-        // Non-parameterized: a parameterized queryConfig would also skip the
-        // hook, which would leave this assertion true for the wrong reason.
-        { text: queryConfig.text }
+        queryConfig
       );
       querySpan.end();
 
@@ -542,6 +564,66 @@ describe('utils.ts', () => {
       querySpan.end();
 
       assert.strictEqual(converted, false);
+    });
+  });
+
+  describe('.sanitizedErrorMessage()', () => {
+    for (const error of [
+      new Error('Query read timeout'),
+      new Error('Connection terminated'),
+      new Error('Connection terminated unexpectedly'),
+      new Error(
+        'Client has encountered a connection error and is not queryable'
+      ),
+      new Error('Client was closed and is not queryable'),
+      new TypeError('Client was passed a null or undefined query'),
+      new Error('Query values must be an array'),
+      new Error(
+        'A query must have either text or a name. Supplying neither is unsupported.'
+      ),
+    ]) {
+      it(`keeps the fixed pg client message "${error.message}"`, () => {
+        assert.strictEqual(utils.sanitizedErrorMessage(error), error.message);
+      });
+    }
+
+    it('omits a message that is not a known client message', () => {
+      // A type parser's exception reaches the span without a code, and can
+      // quote the row it failed on.
+      let error: unknown;
+      try {
+        JSON.parse('hunter2');
+      } catch (e) {
+        error = e;
+      }
+      assert.ok((error as Error).message.includes('hunter2'));
+      assert.strictEqual(
+        utils.sanitizedErrorMessage(error),
+        "PostgreSQL error of type 'SyntaxError' occurred (code: UNKNOWN)"
+      );
+    });
+
+    it('omits a message that only contains a known client message', () => {
+      assert.strictEqual(
+        utils.sanitizedErrorMessage(new Error("Query read timeout: 'hunter2'")),
+        "PostgreSQL error of type 'Error' occurred (code: UNKNOWN)"
+      );
+    });
+
+    it('reports the code of an error that has one', () => {
+      const error = Object.assign(new Error('Query read timeout'), {
+        code: 'P0001',
+      });
+      assert.strictEqual(
+        utils.sanitizedErrorMessage(error),
+        "PostgreSQL error of type 'Error' occurred (code: P0001)"
+      );
+    });
+
+    it('accepts a thrown value that is not an object', () => {
+      for (const value of [undefined, null, 'hunter2']) {
+        assert.ok(!utils.sanitizedErrorMessage(value).includes('hunter2'));
+      }
     });
   });
 

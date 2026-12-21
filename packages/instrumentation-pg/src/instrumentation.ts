@@ -626,7 +626,6 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
                 }
                 span.setStatus({
                   code: SpanStatusCode.ERROR,
-                  // The server's message can quote values from the query.
                   message: utils.sanitizedErrorMessage(error),
                 });
                 recordDuration();
