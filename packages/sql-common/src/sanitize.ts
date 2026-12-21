@@ -25,8 +25,8 @@ export interface SanitizeSqlOptions {
 }
 
 /**
- * The string that replaces a literal value. `?` is the character the semantic
- * conventions use throughout their sanitization examples.
+ * The string that replaces a literal value, as the semantic conventions
+ * specify.
  */
 const PLACEHOLDER = '?';
 
@@ -36,136 +36,45 @@ const PLACEHOLDER = '?';
  */
 const DEFAULT_MAX_LENGTH = 32 * 1024;
 
+// The patterns below are sticky so that each can be matched at an offset
+// without re-slicing the statement. None of them can match in more than one
+// way, which keeps scanning linear in the length of the input. PostgreSQL
+// admits every non-ASCII character in an identifier, hence `\u0080-\uffff`.
+
+/** Whitespace, or a line comment, which ends at either newline character. */
+const GAP = /[ \t\n\r\f\v]+|--[^\r\n]*/y;
+
 /**
- * Opening delimiter of a dollar-quoted string: `$$`, or `$tag$` for a tag
- * shaped like an unquoted identifier without the dollar signs. The same
- * delimiter closes the string.
- *
- * Sticky so it can be matched at an offset without re-slicing the statement. A
- * tag may hold any character PostgreSQL accepts in an identifier, including
- * every non-ASCII one;
- * recognizing a narrower set would emit the body of a string tagged with
- * anything else as ordinary tokens.
+ * Opening of a single-quoted string, with its optional prefix: `E` for
+ * backslash escapes, `U&` for Unicode escapes, `B`/`X` for bit strings.
+ */
+const STRING_OPENER = /(?:[eEbBxX]|[uU]&)?'/y;
+
+/**
+ * Delimiter of a dollar-quoted string: `$$`, or `$tag$` for a tag shaped like
+ * an unquoted identifier without the dollar signs. The same delimiter closes
+ * the string.
  */
 const DOLLAR_QUOTE_DELIMITER =
-  /\$([A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
-
-const NON_DECIMAL_PREFIX = /[xXoObB]/;
-const NON_DECIMAL_DIGIT = /[0-9a-fA-F_]/;
-
-function isDigit(ch: string | undefined): boolean {
-  return ch !== undefined && ch >= '0' && ch <= '9';
-}
-
-/** PostgreSQL 16 and later permit underscores between a numeral's digits. */
-function isDigitOrSeparator(ch: string | undefined): boolean {
-  return isDigit(ch) || ch === '_';
-}
-
-function isWhitespace(ch: string): boolean {
-  return (
-    ch === ' ' ||
-    ch === '\t' ||
-    ch === '\n' ||
-    ch === '\r' ||
-    ch === '\f' ||
-    ch === '\v'
-  );
-}
+  /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
 
 /**
- * Whether a character can begin an unquoted identifier. PostgreSQL admits every
- * non-ASCII character here, so this is a range rather than a list of letters.
+ * An unsigned numeric literal. An exponent marker belongs to the number only
+ * when digits follow it; otherwise it starts the next token.
  */
-function isIdentifierStart(ch: string | undefined): boolean {
-  return (
-    ch !== undefined &&
-    ((ch >= 'a' && ch <= 'z') ||
-      (ch >= 'A' && ch <= 'Z') ||
-      ch === '_' ||
-      ch >= '\u0080')
-  );
-}
+const NUMBER =
+  /0[xXoObB][0-9a-fA-F_]*|(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?/y;
 
 /**
- * Whether a character can continue an unquoted identifier. `$` counts, which is
- * what separates the identifier `a$1` from the placeholder `$1`.
+ * An unquoted identifier or keyword, or a `$n` parameter placeholder. `$`
+ * continues an identifier, which separates `a$1` from the placeholder `$1`.
  */
-function isIdentifierChar(ch: string | undefined): boolean {
-  return (
-    ch !== undefined && (isIdentifierStart(ch) || isDigit(ch) || ch === '$')
-  );
-}
+const WORD = /[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*|\$[0-9]+/y;
 
-/**
- * Returns the index just past the digits of a numeric literal starting at
- * `start`, which must be a digit.
- */
-function endOfDigits(sql: string, start: number): number {
-  const n = sql.length;
-  let i = start;
-
-  // Hexadecimal, octal and binary integers.
-  if (sql[i] === '0' && NON_DECIMAL_PREFIX.test(sql[i + 1] ?? '')) {
-    i += 2;
-    while (i < n && NON_DECIMAL_DIGIT.test(sql[i])) i++;
-    return i;
-  }
-
-  while (i < n && isDigitOrSeparator(sql[i])) i++;
-
-  if (sql[i] === '.') {
-    i++;
-    while (i < n && isDigitOrSeparator(sql[i])) i++;
-  }
-
-  // An exponent marker belongs to the number only when digits follow it;
-  // otherwise it starts the next token.
-  if (sql[i] === 'e' || sql[i] === 'E') {
-    let j = i + 1;
-    if (sql[j] === '+' || sql[j] === '-') j++;
-    if (isDigit(sql[j])) {
-      i = j;
-      while (i < n && isDigitOrSeparator(sql[i])) i++;
-    }
-  }
-
-  return i;
-}
-
-/**
- * Returns the index just past the numeric literal starting at `i`, or
- * undefined if no literal starts there.
- *
- * `valueEnded` says whether the last token emitted was one a value cannot
- * follow. That is what tells a sign apart from an operator: in `= -5` the minus
- * belongs to the number, in `amount-5` it does not. A decimal point binds
- * tightly instead, so `.5` is a number only when nothing at all is attached
- * directly in front of it.
- */
-function endOfNumber(
-  sql: string,
-  i: number,
-  prevIsIdentifierChar: boolean,
-  valueEnded: boolean
-): number | undefined {
-  const ch = sql[i];
-
-  if (ch === '-' || ch === '+') {
-    if (valueEnded) return undefined;
-    if (isDigit(sql[i + 1])) return endOfDigits(sql, i + 1);
-    if (sql[i + 1] === '.' && isDigit(sql[i + 2])) {
-      return endOfDigits(sql, i + 2);
-    }
-    return undefined;
-  }
-
-  if (prevIsIdentifierChar) return undefined;
-
-  if (isDigit(ch)) return endOfDigits(sql, i);
-  if (ch === '.' && isDigit(sql[i + 1])) return endOfDigits(sql, i + 1);
-
-  return undefined;
+/** Returns the index just past a match of a sticky `pattern` at `i`, if any. */
+function matchEnd(pattern: RegExp, sql: string, i: number): number | undefined {
+  pattern.lastIndex = i;
+  return pattern.test(sql) ? pattern.lastIndex : undefined;
 }
 
 /**
@@ -180,6 +89,8 @@ function endOfDelimited(
   quote: string,
   backslashEscapes: boolean
 ): number | undefined {
+  // Scanned by hand because a backtracking pattern can settle for ending an
+  // unterminated run at an escaped delimiter.
   const n = sql.length;
   let i = contentsAt;
   while (i < n) {
@@ -203,80 +114,35 @@ function endOfDelimited(
  * separate them and a newline is among the separators.
  */
 function continuedContentsAt(sql: string, i: number): number | undefined {
-  const n = sql.length;
-  let sawNewline = false;
   let j = i;
-  while (j < n) {
-    if (isWhitespace(sql[j])) {
-      if (sql[j] === '\n' || sql[j] === '\r') sawNewline = true;
-      j++;
-    } else if (sql[j] === '-' && sql[j + 1] === '-') {
-      while (j < n && sql[j] !== '\n' && sql[j] !== '\r') j++;
-    } else {
-      break;
-    }
+  let gapEnd = matchEnd(GAP, sql, j);
+  while (gapEnd !== undefined) {
+    j = gapEnd;
+    gapEnd = matchEnd(GAP, sql, j);
   }
-  return sawNewline && sql[j] === "'" ? j + 1 : undefined;
+  return sql[j] === "'" && /[\r\n]/.test(sql.slice(i, j)) ? j + 1 : undefined;
 }
 
 /**
  * Returns the index just past a string whose contents begin at `contentsAt`.
- * Continuation segments keep the escape rules the string opened with.
+ * A string that is never closed runs to the end of the input, which is what
+ * keeps its contents out of the result.
  */
 function endOfString(
   sql: string,
   contentsAt: number,
   backslashEscapes: boolean
 ): number {
-  let next: number | undefined = contentsAt;
   let end = contentsAt;
+  let next: number | undefined = contentsAt;
   while (next !== undefined) {
+    // Continuation segments keep the escape rules the string opened with.
     const segmentEnd = endOfDelimited(sql, next, "'", backslashEscapes);
     if (segmentEnd === undefined) return sql.length;
     end = segmentEnd;
     next = continuedContentsAt(sql, end);
   }
   return end;
-}
-
-/**
- * Returns the index just past a single-quoted string starting at `i`, or
- * undefined if no string starts there. An unterminated string runs to the end
- * of the input, which is what keeps its contents out of the result.
- *
- * PostgreSQL allows prefixes in front of a string: `E` for backslash escapes,
- * `U&` for Unicode escapes, and `B`/`X` for bit and hexadecimal strings. A
- * prefix is only a prefix when the quote follows it immediately and nothing is
- * attached in front, so the `e` ending an identifier is never mistaken for an
- * escape-string marker.
- *
- * Only `E` gives a backslash meaning to the lexer. A `U&` string's Unicode
- * escapes are decoded after it has been lexed, so its backslashes are ordinary
- * characters when finding where it ends.
- */
-function endOfStringLiteral(
-  sql: string,
-  i: number,
-  prevIsIdentifierChar: boolean
-): number | undefined {
-  if (sql[i] === "'") return endOfString(sql, i + 1, false);
-
-  const next = sql[i + 1];
-  if (next !== "'" && next !== '&') return undefined;
-  if (prevIsIdentifierChar) return undefined;
-
-  const prefix = sql[i].toUpperCase();
-  if (next === "'") {
-    if (prefix === 'E') return endOfString(sql, i + 2, true);
-    if (prefix === 'B' || prefix === 'X') {
-      return endOfString(sql, i + 2, false);
-    }
-    return undefined;
-  }
-  if (prefix === 'U' && sql[i + 2] === "'") {
-    return endOfString(sql, i + 3, false);
-  }
-  return undefined;
 }
 
 /**
@@ -302,135 +168,86 @@ function endOfBlockComment(sql: string, i: number): number {
   return j;
 }
 
+/**
+ * Returns the index just past the literal starting at `i`, or undefined if none
+ * starts there. `afterValue` says whether the previous token can end a value.
+ */
+function endOfLiteral(
+  sql: string,
+  i: number,
+  afterValue: boolean
+): number | undefined {
+  const contentsAt = matchEnd(STRING_OPENER, sql, i);
+  if (contentsAt !== undefined) {
+    // Only `E` gives a backslash meaning to the lexer. A `U&` string's escapes
+    // are decoded after it has been lexed.
+    const backslashEscapes = sql[i] === 'E' || sql[i] === 'e';
+    return endOfString(sql, contentsAt, backslashEscapes);
+  }
+
+  const bodyAt = matchEnd(DOLLAR_QUOTE_DELIMITER, sql, i);
+  if (bodyAt !== undefined) {
+    const delimiter = sql.slice(i, bodyAt);
+    const closeAt = sql.indexOf(delimiter, bodyAt);
+    return closeAt === -1 ? sql.length : closeAt + delimiter.length;
+  }
+
+  // A sign belongs to the number unless a value precedes it, in which case it
+  // is an operator: `= -5` against `amount-5`.
+  const signed = !afterValue && (sql[i] === '-' || sql[i] === '+');
+  return matchEnd(NUMBER, sql, signed ? i + 1 : i);
+}
+
 function sanitizePostgresql(sql: string, maxLength: number): string {
   const n = sql.length;
   let out = '';
-  let prev = '';
-  let prevIsIdent = false;
-  let valueEnded = false;
-  let full = false;
+  let afterGap = false;
+  let afterValue = false;
   let i = 0;
 
-  const append = (text: string) => {
-    if (out.length + text.length > maxLength) {
-      full = true;
-      return;
-    }
-    out += text;
-    prev = text.charAt(text.length - 1);
-    prevIsIdent = isIdentifierChar(prev);
-  };
-
-  // Collapsing runs of whitespace keeps statements that differ only in layout
-  // from looking like different statements. A dropped comment collapses the
-  // same way, which is why this looks at what was last emitted rather than at
-  // the input.
-  const appendSpace = () => {
-    if (out.length > 0 && prev !== ' ') append(' ');
-  };
-
-  // Every token is emitted whole or not at all, which is what makes truncation
-  // safe: half a replaced literal never reaches the output. `endsValue` records
-  // whether a value could follow this token, since the emitted text no longer
-  // says -- a `?` may be either a replaced literal or a jsonb operator.
-  const appendToken = (text: string, endsValue = true) => {
-    append(text);
-    valueEnded = endsValue;
-  };
-
-  while (i < n && !full) {
-    const ch = sql[i];
-
-    if (isWhitespace(ch)) {
-      i++;
-      appendSpace();
-      continue;
-    }
-
+  while (i < n) {
     // Comments are dropped rather than kept. A comment can hold a literal of
     // its own, and nothing distinguishes a benign one from a sensitive one.
-    // A line comment ends at either newline character, as the server's lexer
-    // has it.
-    if (ch === '-' && sql[i + 1] === '-') {
-      let j = i + 2;
-      while (j < n && sql[j] !== '\n' && sql[j] !== '\r') j++;
-      i = j;
-      appendSpace();
+    const gapEnd = sql.startsWith('/*', i)
+      ? endOfBlockComment(sql, i)
+      : matchEnd(GAP, sql, i);
+    if (gapEnd !== undefined) {
+      afterGap = true;
+      i = gapEnd;
       continue;
     }
 
-    if (ch === '/' && sql[i + 1] === '*') {
-      i = endOfBlockComment(sql, i);
-      appendSpace();
-      continue;
+    let token: string;
+    let end = endOfLiteral(sql, i, afterValue);
+    if (end !== undefined) {
+      token = PLACEHOLDER;
+      afterValue = true;
+    } else if (sql[i] === '"') {
+      // Double quotes delimit an identifier, which is kept -- unless it is
+      // never closed, when the rest of the input cannot be read as a name.
+      end = endOfDelimited(sql, i + 1, '"', false);
+      token = end === undefined ? PLACEHOLDER : sql.slice(i, end);
+      end ??= n;
+      afterValue = true;
+    } else {
+      const wordEnd = matchEnd(WORD, sql, i);
+      end = wordEnd ?? i + 1;
+      token = sql.slice(i, end);
+      // A keyword is not told apart from a column name: several keywords end a
+      // value themselves, and mistaking an operator for a sign would remove it.
+      afterValue = wordEnd !== undefined || token === ')' || token === ']';
     }
 
-    // Tried ahead of the identifier below, whose leading letter would otherwise
-    // swallow the prefix of a string such as `E'...'`.
-    const stringEnd = endOfStringLiteral(sql, i, prevIsIdent);
-    if (stringEnd !== undefined) {
-      i = stringEnd;
-      appendToken(PLACEHOLDER);
-      continue;
-    }
-
-    // An identifier is taken whole because `$` continues one, and PostgreSQL
-    // resolves that overlap in favour of the longer token: `a$$b` is a single
-    // identifier, not `a` followed by an empty dollar-quoted string.
-    if (isIdentifierStart(ch)) {
-      let j = i + 1;
-      while (j < n && isIdentifierChar(sql[j])) j++;
-      appendToken(sql.slice(i, j));
-      i = j;
-      continue;
-    }
-
-    if (ch === '$') {
-      DOLLAR_QUOTE_DELIMITER.lastIndex = i;
-      const delimiter = DOLLAR_QUOTE_DELIMITER.exec(sql)?.[0];
-      if (delimiter !== undefined) {
-        const end = sql.indexOf(delimiter, i + delimiter.length);
-        i = end === -1 ? n : end + delimiter.length;
-        appendToken(PLACEHOLDER);
-        continue;
-      }
-      // `$1`, `$2`, ... stand in for values that travel separately and never
-      // appear in the statement, so there is nothing here to replace.
-      if (isDigit(sql[i + 1])) {
-        let j = i + 1;
-        while (j < n && isDigit(sql[j])) j++;
-        appendToken(sql.slice(i, j));
-        i = j;
-        continue;
-      }
-      appendToken(ch);
-      i++;
-      continue;
-    }
-
-    // Double quotes delimit an identifier in PostgreSQL, so what they hold is a
-    // table or column name and is kept. An unbalanced quote is the exception:
-    // the remainder of the statement cannot be read as a name, so it is replaced
-    // like any other construct that runs off the end of the input.
-    if (ch === '"') {
-      const end = endOfDelimited(sql, i + 1, '"', false);
-      appendToken(end === undefined ? PLACEHOLDER : sql.slice(i, end));
-      i = end ?? n;
-      continue;
-    }
-
-    const numberEnd = endOfNumber(sql, i, prevIsIdent, valueEnded);
-    if (numberEnd !== undefined) {
-      i = numberEnd;
-      appendToken(PLACEHOLDER);
-      continue;
-    }
-
-    appendToken(ch, ch === ')' || ch === ']');
-    i++;
+    // Every token is emitted whole or not at all, which is what makes
+    // truncation safe: half a replaced literal never reaches the output.
+    if (afterGap && out !== '') token = ` ${token}`;
+    if (out.length + token.length > maxLength) break;
+    out += token;
+    afterGap = false;
+    i = end;
   }
 
-  return out.trim();
+  return out;
 }
 
 /**
