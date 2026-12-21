@@ -42,7 +42,14 @@ export interface MongooseInstrumentationConfig extends InstrumentationConfig {
    */
   suppressInternalInstrumentation?: boolean;
 
-  /** Custom serializer function for the db.statement tag */
+  /**
+   * Synchronously serialize the operation for db.query.text. If the serializer
+   * throws, the operation continues without db.query.text.
+   *
+   * Treat the payload and its nested objects as read-only. Mongoose may use
+   * the same objects, so mutations can affect the operation even if the
+   * serializer throws.
+   */
   dbStatementSerializer?: DbStatementSerializer;
 
   /** hook for adding custom attributes using the response payload */

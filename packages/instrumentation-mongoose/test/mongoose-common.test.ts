@@ -5,7 +5,7 @@
 import 'mocha';
 import * as assert from 'assert';
 import { expect } from 'expect';
-import { context, ROOT_CONTEXT } from '@opentelemetry/api';
+import { context, ROOT_CONTEXT, SpanStatusCode } from '@opentelemetry/api';
 import * as testUtils from '@opentelemetry/contrib-test-utils';
 import { MongooseInstrumentation } from '../src';
 import {
@@ -486,6 +486,69 @@ describe('mongoose instrumentation [common]', () => {
     expect(spans.length).toBe(1);
     assertSpan(spans[0] as ReadableSpan);
     expect(spans[0].attributes[ATTR_DB_QUERY_TEXT]).toBe(undefined);
+  });
+
+  describe('when dbStatementSerializer throws', () => {
+    let operations: string[];
+
+    beforeEach(() => {
+      operations = [];
+      instrumentation.setConfig({
+        dbStatementSerializer: operation => {
+          operations.push(operation);
+          throw new Error('serializer failed');
+        },
+      });
+    });
+
+    it('preserves query results and applies a document update once', async () => {
+      const user = await User.findOne({ firstName: 'John' }).exec();
+      assert.ok(user);
+      expect(user.age).toBe(18);
+      await user.updateOne({ $inc: { age: 1 } });
+      const [updated] = await User.aggregate([
+        { $match: { firstName: 'John' } },
+      ]);
+
+      expect(updated.age).toBe(19);
+      expect(operations).toEqual(['findOne', 'updateOne', 'aggregate']);
+      const spans = getTestSpans();
+      expect(
+        spans.map(span => span.attributes[ATTR_DB_OPERATION_NAME])
+      ).toEqual(operations);
+      for (const span of spans) {
+        assertSpan(span);
+        expect(span.attributes[ATTR_DB_QUERY_TEXT]).toBeUndefined();
+      }
+    });
+
+    it('preserves insertMany results', async () => {
+      const [user] = await User.insertMany([
+        { firstName: 'Alex', lastName: 'Doe', email: 'alex@example.com' },
+      ]);
+
+      expect(user.email).toBe('alex@example.com');
+      expect(operations).toEqual(['insertMany']);
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(1);
+      assertSpan(spans[0]);
+      expect(spans[0].attributes[ATTR_DB_QUERY_TEXT]).toBeUndefined();
+    });
+
+    it('preserves a duplicate key error from save', async () => {
+      const user = new User({
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'john.doe@example.com',
+      });
+
+      await expect(user.save()).rejects.toMatchObject({ code: 11000 });
+      expect(operations).toEqual(['save']);
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(1);
+      expect(spans[0].status.code).toBe(SpanStatusCode.ERROR);
+      expect(spans[0].attributes[ATTR_DB_QUERY_TEXT]).toBeUndefined();
+    });
   });
 
   it('projection is sent to serializer', async () => {
