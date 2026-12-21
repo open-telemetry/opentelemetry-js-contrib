@@ -62,8 +62,8 @@ PostgreSQL instrumentation has few options available to choose from. You can set
 | `requireParentSpan` | `boolean` | If true, requires a parent span to create new spans (default false) |
 | `addSqlCommenterCommentToQueries` | `boolean` | If true, adds [sqlcommenter](https://github.com/open-telemetry/opentelemetry-sqlcommenter) specification compliant comment to queries with tracing context (default false). _NOTE: A comment will not be added to queries that already contain `--` or `/* ... */` in them, even if these are not actually part of comments_ |
 | `ignoreConnectSpans` | `boolean` | If true, `pg.connect` and `pg-pool.connect` spans will not be created. Query spans and pool metrics are still recorded (default false) |
-| `skipQueryTextSanitization` | `boolean` | If true, the `db.query.text` attribute is recorded as-is instead of being sanitized by `queryTextSanitizationHook` (default false, i.e. sanitized by default). The query sent to the server is never modified |
-| `queryTextSanitizationHook` | `PgInstrumentationQueryTextSanitizationHook` (function) | Function used to sanitize `db.query.text` unless `skipQueryTextSanitization` is true. Defaults to `sanitizeSql` from [`@opentelemetry/sql-common`](../sql-common). If it throws or returns a non-string, `db.query.text` is omitted |
+| `skipQueryTextSanitization` | `boolean` | If true, the `db.query.text` attribute is recorded as-is instead of being sanitized (default false, i.e. sanitized by default). Does not affect the query sent to the server |
+| `queryTextSanitizationHook` | `PgInstrumentationQueryTextSanitizationHook` (function) | Function used to sanitize `db.query.text` unless `skipQueryTextSanitization` is true. Must be synchronous. Defaults to `sanitizeSql` from [`@opentelemetry/sql-common`](../sql-common), applied to non-parameterized queries only. If it throws or returns a non-string, `db.query.text` is omitted |
 | `enableTraceContextPropagation` | `boolean` | If true, injects the current span's W3C traceparent into the PostgreSQL session via `SET application_name` before each query (default false). _NOTE: this adds a round-trip per query_ |
 
 ## Declarative Configuration
@@ -131,25 +131,18 @@ The `@opentelemetry/instrumentation-pg` versions 0.72.0 and later emit the stabl
 > queries by default. Earlier versions recorded it verbatim. Queries built by
 > string concatenation therefore record `?` in place of their literals, which
 > changes the value of an attribute existing dashboards and saved queries may
-> match on. Set `skipQueryTextSanitization: true` to restore the previous
-> behaviour.
-
-The `pg` driver never interpolates parameter values into the query text, so a
-parameterized query records placeholders rather than values — which is why
-the specification advises against
-[sanitizing](https://opentelemetry.io/docs/specs/semconv/database/database-spans/#sanitization-of-dbquerytext)
-parameterized query text. A parameterized call — one made with a non-empty
-`values` array — always has its `db.query.text` recorded exactly as passed to
-`client.query()`, regardless of `skipQueryTextSanitization`. An empty `values`
-array does not count: nothing is travelling beside the text, so the text is
-sanitized as it would be for any other non-parameterized query. This matters
-for the common wrapper `query(text, params = [])`, which would otherwise send
-every concatenated query down the unsanitized path.
+> match on. Set `skipQueryTextSanitization: true` to record the text verbatim
+> again.
+>
+> Two related values change as well, whatever that option is set to. The status
+> message of a failed query holds the error type and SQLSTATE code rather than
+> the server's message, which can quote values from the query. When taken from
+> the query text, the span name and `db.operation.name` hold only the leading SQL
+> keyword.
 
 Applications that build SQL by string concatenation put literals into the query
-text, and therefore onto the span. For a non-parameterized query, `db.query.text`
-is sanitized by default to strip those out; set `skipQueryTextSanitization: true`
-to record it verbatim instead. By default:
+text, and therefore onto the span. For a non-parameterized query, the default
+strips those out:
 
 - string, numeric, bit-string and dollar-quoted literals become `?`
 - `--` and (nestable) `/* */` comments are removed
@@ -161,9 +154,22 @@ So `SELECT * FROM users WHERE email = 'a@b.c' -- lookup` is recorded as
 `SELECT * FROM users WHERE email = ?`, while
 `SELECT * FROM users WHERE id = $1` is recorded unchanged.
 
+The default is not applied to a parameterized query, meaning one made with a
+non-empty `values` array. (An empty array, as a wrapper like
+`query(text, params = [])` passes, does not count.) The specification
+[advises against it](https://opentelemetry.io/docs/specs/semconv/db/database-spans/#sanitization-of-dbquerytext),
+because passing values separately signals that sensitive data is not in the text.
+That is a convention rather than a guarantee: a literal concatenated into a query
+that also has parameters is recorded verbatim. Supply a
+`queryTextSanitizationHook` if your application does this.
+
+A `queryTextSanitizationHook` replaces the default and is called for every query,
+parameterized or not. It must be synchronous.
+
 The default is `sanitizeSql` from
 [`@opentelemetry/sql-common`](../sql-common) called with no options beyond the
-dialect, so a hook that wants a different truncation limit can call it directly:
+dialect, so a hook that wants a different truncation limit, or to sanitize
+parameterized queries as well, can call it directly:
 
 ```js
 const { sanitizeSql } = require('@opentelemetry/sql-common');
@@ -178,22 +184,14 @@ Limits worth knowing:
 
 - Only `db.query.text` is sanitized. The query sent to PostgreSQL is untouched,
   and `requestHook` still receives the original text.
-- `db.operation.name` and the span name are derived from the raw query text, not
-  the sanitized text -- and because `db.operation.name` is also a dimension of
-  the `db.client.operation.duration` metric, that text reaches metrics as well.
-  Only the leading keyword is used, though, so this is limited to the SQL
-  command name (`SELECT`, `INSERT`, etc.), never a literal.
 - Double-quoted identifiers are preserved, because in PostgreSQL `"` delimits an
   identifier rather than a string literal. An application that quotes _dynamic_
   identifiers should supply its own `queryTextSanitizationHook`.
 - `db.postgresql.values` (see `enhancedDatabaseReporting`) and
   `db.postgresql.plan` (the prepared-statement name) are not sanitized.
-  `db.postgresql.values` is only ever populated for a parameterized query, and
-  a parameterized query's `db.query.text` is always recorded as-is (see
-  above), so the two are never a mix of sanitized text and raw values.
 - If `queryTextSanitizationHook` throws or returns a non-string, `db.query.text`
   is omitted rather than falling back to the raw text, and a warning is logged
-  through the API diagnostic logger.
+  through the API diagnostic logger. An empty result is omitted without one.
 - The default hook assumes `standard_conforming_strings` is on, which has been
   PostgreSQL's default since version 9.1. A server with it explicitly turned
   off can use a backslash to escape a quote inside an ordinary string, which
