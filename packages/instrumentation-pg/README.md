@@ -84,6 +84,7 @@ Its properties live under `instrumentation/development.js.@opentelemetry/instrum
 | `add_sql_commenter_comment_to_queries` | boolean | `addSqlCommenterCommentToQueries` |
 | `ignore_connect_spans` | boolean | `ignoreConnectSpans` |
 | `enable_trace_context_propagation` | boolean | `enableTraceContextPropagation` |
+| `skip_query_text_sanitization` | boolean | `skipQueryTextSanitization` |
 
 For example:
 
@@ -126,7 +127,7 @@ The `@opentelemetry/instrumentation-pg` versions 0.72.0 and later emit the stabl
 ### Sanitizing `db.query.text`
 
 > [!IMPORTANT]
-> Versions 0.74.0 and later sanitize `db.query.text` for non-parameterized
+> Versions 0.81.0 and later sanitize `db.query.text` for non-parameterized
 > queries by default. Earlier versions recorded it verbatim. Queries built by
 > string concatenation therefore record `?` in place of their literals, which
 > changes the value of an attribute existing dashboards and saved queries may

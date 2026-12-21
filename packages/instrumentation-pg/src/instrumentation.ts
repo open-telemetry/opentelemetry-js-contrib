@@ -117,6 +117,9 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
         enableTraceContextPropagation: own.getBoolean(
           'enable_trace_context_propagation'
         ),
+        skipQueryTextSanitization: own.getBoolean(
+          'skip_query_text_sanitization'
+        ),
       }),
     });
 
