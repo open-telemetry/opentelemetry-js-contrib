@@ -410,7 +410,7 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
             }
           : firstArgIsQueryObjectWithText
             ? {
-                ...(arg0 as any),
+                // No `callback` here, the closures below keep this object alive.
                 name: arg0.name,
                 text: arg0.text,
                 values:
@@ -483,12 +483,15 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
                 args[args.length - 1]
               );
             }
-          } else if (typeof queryConfig?.callback === 'function') {
+          } else if (
+            firstArgIsQueryObjectWithText &&
+            typeof arg0.callback === 'function'
+          ) {
             // Patch ConfigQuery callback
             let callback = utils.patchCallback(
               plugin.getConfig(),
               span,
-              queryConfig.callback as PostgresCallback, // nb: not type safe.
+              arg0.callback as PostgresCallback, // nb: not type safe.
               attributes,
               recordDuration
             );
