@@ -133,16 +133,15 @@ function endOfString(
   contentsAt: number,
   backslashEscapes: boolean
 ): number {
-  let end = contentsAt;
-  let next: number | undefined = contentsAt;
-  while (next !== undefined) {
+  let segmentAt = contentsAt;
+  for (;;) {
     // Continuation segments keep the escape rules the string opened with.
-    const segmentEnd = endOfDelimited(sql, next, "'", backslashEscapes);
-    if (segmentEnd === undefined) return sql.length;
-    end = segmentEnd;
-    next = continuedContentsAt(sql, end);
+    const end = endOfDelimited(sql, segmentAt, "'", backslashEscapes);
+    if (end === undefined) return sql.length;
+    const nextSegmentAt = continuedContentsAt(sql, end);
+    if (nextSegmentAt === undefined) return end;
+    segmentAt = nextSegmentAt;
   }
-  return end;
 }
 
 /**
