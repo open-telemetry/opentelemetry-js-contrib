@@ -163,30 +163,12 @@ describe('utils.ts', () => {
   });
 
   describe('.parseNormalizedOperationName()', () => {
-    it('splits on a tab as well as a space', () => {
-      assert.strictEqual(
-        utils.parseNormalizedOperationName("SELECT\t'x' FROM t"),
-        'SELECT'
-      );
-    });
-
-    it('splits on a newline', () => {
-      assert.strictEqual(
-        utils.parseNormalizedOperationName("SELECT\n'secret'"),
-        'SELECT'
-      );
-    });
-
-    it('splits on a carriage return', () => {
-      assert.strictEqual(
-        utils.parseNormalizedOperationName("UPDATE\r\nt SET c='x'"),
-        'UPDATE'
-      );
-    });
-
     for (const [text, expected] of [
       ['  SELECT  ', 'SELECT'],
       ['COMMIT;', 'COMMIT'],
+      ["SELECT\t'x' FROM t", 'SELECT'],
+      ["SELECT\n'secret'", 'SELECT'],
+      ["UPDATE\r\nt SET c='x'", 'UPDATE'],
       ["SELECT'hunter2'", 'SELECT'],
       ["VALUES('hunter2')", 'VALUES'],
       ['SELECT$$hunter2$$', 'SELECT'],
@@ -269,26 +251,9 @@ describe('utils.ts', () => {
       });
     }
 
-    it('applies the default hook when skipQueryTextSanitization is explicitly false', () => {
-      assert.strictEqual(
-        utils.sanitizeQueryText(query, { skipQueryTextSanitization: false }),
-        'SELECT * FROM t WHERE a = ? AND b = ?'
-      );
-    });
-
-    it('preserves parameter placeholders', () => {
-      assert.strictEqual(
-        utils.sanitizeQueryText('SELECT * FROM t WHERE a = $1', {
-          skipQueryTextSanitization: false,
-        }),
-        'SELECT * FROM t WHERE a = $1'
-      );
-    });
-
     it('applies a custom hook to the raw query text', () => {
       const seen: string[] = [];
       const sanitized = utils.sanitizeQueryText(query, {
-        skipQueryTextSanitization: false,
         queryTextSanitizationHook: text => {
           seen.push(text);
           return 'REDACTED';
@@ -315,7 +280,6 @@ describe('utils.ts', () => {
     it('omits the text and warns when the hook throws', () => {
       const warnings = captureDiagWarnings();
       const sanitized = utils.sanitizeQueryText(query, {
-        skipQueryTextSanitization: false,
         queryTextSanitizationHook: () => {
           throw new Error('hook failure');
         },
@@ -362,7 +326,6 @@ describe('utils.ts', () => {
       it(`omits the text and warns when the hook returns ${description}`, () => {
         const warnings = captureDiagWarnings();
         const sanitized = utils.sanitizeQueryText(query, {
-          skipQueryTextSanitization: false,
           queryTextSanitizationHook: (() => value) as unknown as (
             q: string
           ) => string,
@@ -377,7 +340,6 @@ describe('utils.ts', () => {
     it('omits the text when sanitization leaves it empty', () => {
       assert.strictEqual(
         utils.sanitizeQueryText(query, {
-          skipQueryTextSanitization: false,
           queryTextSanitizationHook: () => '',
         }),
         undefined
@@ -425,26 +387,11 @@ describe('utils.ts', () => {
       assert.deepStrictEqual(pgValues, ['0']);
     });
 
-    it("records a parameterized query's text verbatim", () => {
-      const querySpan = utils.handleConfigQuery.call(
-        client,
-        tracer,
-        instrumentationConfig,
-        queryConfig
-      );
-      querySpan.end();
-
-      assert.strictEqual(
-        getLatestSpan().attributes[ATTR_DB_QUERY_TEXT],
-        'SELECT $1::text'
-      );
-    });
-
     it('does not apply the default hook to the text of a parameterized query', () => {
       const querySpan = utils.handleConfigQuery.call(
         client,
         tracer,
-        { ...instrumentationConfig, skipQueryTextSanitization: false },
+        instrumentationConfig,
         { text: "SELECT $1::text WHERE label = 'literal'", values: ['0'] }
       );
       querySpan.end();
@@ -507,11 +454,11 @@ describe('utils.ts', () => {
       );
     });
 
-    it('records sanitized query text when sanitization is not skipped', () => {
+    it('sanitizes the text of a query without values', () => {
       const querySpan = utils.handleConfigQuery.call(
         client,
         tracer,
-        { ...instrumentationConfig, skipQueryTextSanitization: false },
+        instrumentationConfig,
         { text: "SELECT 'secret'::text" }
       );
       querySpan.end();
@@ -528,7 +475,6 @@ describe('utils.ts', () => {
         tracer,
         {
           ...instrumentationConfig,
-          skipQueryTextSanitization: false,
           queryTextSanitizationHook: () => {
             throw new Error('hook failure');
           },
@@ -554,30 +500,6 @@ describe('utils.ts', () => {
       );
     });
 
-    it('still records raw values when enhancedDatabaseReporting is combined with sanitization', () => {
-      const querySpan = utils.handleConfigQuery.call(
-        client,
-        tracer,
-        {
-          ...instrumentationConfig,
-          skipQueryTextSanitization: false,
-          enhancedDatabaseReporting: true,
-        },
-        queryConfig
-      );
-      querySpan.end();
-
-      const readableSpan = getLatestSpan();
-      assert.strictEqual(
-        readableSpan.attributes[ATTR_DB_QUERY_TEXT],
-        'SELECT $1::text'
-      );
-      assert.deepStrictEqual(
-        readableSpan.attributes[AttributeNames.PG_VALUES],
-        ['0']
-      );
-    });
-
     it('does not run the sanitization hook for a non-recording span', () => {
       let called = false;
       const querySpan = utils.handleConfigQuery.call(
@@ -585,7 +507,6 @@ describe('utils.ts', () => {
         nonRecordingTracer,
         {
           ...instrumentationConfig,
-          skipQueryTextSanitization: false,
           queryTextSanitizationHook: (text: string) => {
             called = true;
             return text;
