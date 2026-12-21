@@ -144,8 +144,8 @@ describe('sanitizeSql', () => {
         ],
         [
           'does not treat a word ending in a prefix letter as a prefix',
-          'SELECT Encoding, Extract FROM t',
-          'SELECT Encoding, Extract FROM t',
+          "SELECT date'C:\\', 'hunter2'",
+          'SELECT date?, ?',
         ],
         [
           'leaves bare prefix letters used as column names alone',
@@ -171,6 +171,11 @@ describe('sanitizeSql', () => {
           'replaces a dollar-quoted string whose tag contains a digit',
           'SELECT $t1$hunter2$t1$',
           'SELECT ?',
+        ],
+        [
+          'replaces a dollar-quoted string whose tag contains an underscore',
+          'SELECT $my_tag$hunter2$my_tag$, $_$hunter2$_$',
+          'SELECT ?, ?',
         ],
         [
           'does not end a tagged string at a different tag',
@@ -261,6 +266,11 @@ describe('sanitizeSql', () => {
           'SELECT caf\u00e9 FROM \u0442\u0430\u0431\u043b\u0438\u0446\u0430',
         ],
         [
+          'preserves a digit that continues a non-ASCII identifier',
+          'SELECT caf\u00e92 FROM t',
+          'SELECT caf\u00e92 FROM t',
+        ],
+        [
           'replaces an unterminated identifier through end of input',
           'SELECT * FROM "never closed',
           'SELECT * FROM ?',
@@ -269,6 +279,21 @@ describe('sanitizeSql', () => {
           'does not keep literals trailing an unbalanced quote',
           'SELECT * FROM "us"er" WHERE ssn = 123456789 AND pw = \'hunter2\'',
           'SELECT * FROM "us"er?',
+        ],
+      ]);
+    });
+
+    describe('keyword literals', () => {
+      run([
+        [
+          'preserves boolean and null keywords',
+          'SELECT * FROM t WHERE a = TRUE AND b IS NOT NULL AND c = false',
+          'SELECT * FROM t WHERE a = TRUE AND b IS NOT NULL AND c = false',
+        ],
+        [
+          'replaces a boolean spelled as a string',
+          "SELECT * FROM t WHERE a = 't'::boolean",
+          'SELECT * FROM t WHERE a = ?::boolean',
         ],
       ]);
     });
@@ -327,9 +352,21 @@ describe('sanitizeSql', () => {
           'SELECT 1e123_456',
           'SELECT ?',
         ],
-        ['replaces hexadecimal', 'SELECT 0x1F, 0XFF', 'SELECT ?, ?'],
-        ['replaces octal and binary', 'SELECT 0o17, 0b1010', 'SELECT ?, ?'],
-        ['replaces digit group separators', 'SELECT 1_000_000', 'SELECT ?'],
+        [
+          'replaces hexadecimal',
+          'SELECT 0x1F, 0XFF, 0xdeadbeef',
+          'SELECT ?, ?, ?',
+        ],
+        [
+          'replaces octal and binary',
+          'SELECT 0o17, 0O17, 0b1010, 0B1010',
+          'SELECT ?, ?, ?, ?',
+        ],
+        [
+          'replaces digit group separators',
+          'SELECT 1_000_000, 1.234_567, 0xDEAD_BEEF',
+          'SELECT ?, ?, ?',
+        ],
         [
           'absorbs a sign where a value is expected',
           'SELECT * FROM t WHERE id = -12 AND n = +7',

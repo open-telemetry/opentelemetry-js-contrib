@@ -3,14 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/**
- * A SQL dialect the sanitizer knows how to lex. Required, with no default:
- * dialects disagree about which characters are data and which are structure, so
- * guessing either hides structure or leaks data.
- */
+/** A SQL dialect the sanitizer knows how to lex. */
 export type SqlDialect = 'postgresql';
 
 export interface SanitizeSqlOptions {
+  /**
+   * The dialect to lex the statement as. There is no default because dialects
+   * disagree about which characters are data and which are structure, so guessing
+   * either hides structure or leaks data.
+   */
   dialect: SqlDialect;
   /**
    * Maximum length of the returned statement. Scanning stops at the last whole
@@ -25,21 +26,22 @@ export interface SanitizeSqlOptions {
 }
 
 /**
- * The string that replaces a literal value, as the semantic conventions
- * specify.
+ * The string that replaces a literal value. The semantic conventions recommend
+ * it, and allow a different one where it already has a meaning in the database.
  */
 const PLACEHOLDER = '?';
 
 /**
- * A bound on the result, so that a statement with thousands of inlined rows
- * cannot put an unbounded string on a span. Callers may override it.
+ * Bounds the size of the result when the caller does not, because the length of
+ * a statement is otherwise unlimited.
  */
 const DEFAULT_MAX_LENGTH = 32 * 1024;
 
 // The patterns below are sticky so that each can be matched at an offset
-// without re-slicing the statement. None of them can match in more than one
-// way, which keeps scanning linear in the length of the input. PostgreSQL
-// admits every non-ASCII character in an identifier, hence `\u0080-\uffff`.
+// without re-slicing the statement. No pattern has nested repetitions, or
+// adjacent ones that can match the same characters, so backtracking cannot make
+// scanning worse than linear. PostgreSQL admits every non-ASCII character in an
+// identifier, hence `\u0080-\uffff`.
 
 /** Whitespace, or a line comment, which ends at either newline character. */
 const GAP = /[ \t\n\r\f\v]+|--[^\r\n]*/y;
@@ -145,11 +147,12 @@ function endOfString(
 }
 
 /**
- * Returns the index just past a block comment starting at `i`. Block comments
- * nest in PostgreSQL, so this counts depth rather than stopping at the first
- * closing delimiter.
+ * Returns the index just past a block comment starting at `i`. A comment that is
+ * never closed runs to the end of the input.
  */
 function endOfBlockComment(sql: string, i: number): number {
+  // Block comments nest in PostgreSQL, so the first closing delimiter does not
+  // necessarily end the comment.
   const n = sql.length;
   let depth = 1;
   let j = i + 2;
@@ -191,13 +194,17 @@ function endOfLiteral(
     return closeAt === -1 ? sql.length : closeAt + delimiter.length;
   }
 
-  // A sign belongs to the number unless a value precedes it, in which case it
-  // is an operator: `= -5` against `amount-5`.
+  // PostgreSQL lexes a sign as an operator. It is replaced along with the digits
+  // it touches only where it cannot be a binary operator, as in `= -5` but not
+  // `amount-5`: keeping a sign reveals little, but dropping an operator changes
+  // the structure of the statement.
   const signed = !afterValue && (sql[i] === '-' || sql[i] === '+');
   return matchEnd(NUMBER, sql, signed ? i + 1 : i);
 }
 
 function sanitizePostgresql(sql: string, maxLength: number): string {
+  // This lexes without parsing: it finds where tokens begin and end, and gives
+  // no meaning to how they combine.
   const n = sql.length;
   let out = '';
   let afterGap = false;
@@ -255,13 +262,13 @@ function sanitizePostgresql(sql: string, maxLength: number): string {
  *
  * Parameter placeholders and identifiers -- including quoted ones -- are left
  * alone. Neither holds a value, and replacing them would cost the statement the
- * structure that makes it worth recording at all. Comments are removed, runs of
- * whitespace collapse to a single space, and the result is truncated at
- * `maxLength`.
+ * structure that makes it worth recording at all. The keywords `TRUE`, `FALSE`
+ * and `NULL` are left alone too, because they are also part of SQL syntax, as in
+ * `IS NOT NULL`. Comments are removed, runs of whitespace collapse to a single
+ * space, and the result is truncated at `maxLength`.
  *
- * This is a lexer, not a parser: it finds where literals begin and end, and it
- * treats anything it cannot terminate as running to the end of the statement
- * rather than guessing.
+ * A literal, quoted identifier or comment that is never closed is treated as
+ * running to the end of the statement, so none of its contents are returned.
  *
  * @param sql the statement to sanitize
  * @param options the dialect to lex as, and an optional length limit
@@ -271,9 +278,8 @@ export function sanitizeSql(sql: string, options: SanitizeSqlOptions): string {
   if (options.dialect !== 'postgresql') {
     throw new TypeError(`unsupported SQL dialect: ${options.dialect}`);
   }
-  // A limit that is not a positive finite number cannot bound anything: every
-  // comparison against NaN is false, which would silently drop the limit
-  // altogether rather than fall back to the default.
+  // `NaN` and `Infinity` would disable the limit, because no length compares
+  // greater than either, and zero or less would always yield an empty result.
   const { maxLength } = options;
   const limit =
     typeof maxLength === 'number' && Number.isFinite(maxLength) && maxLength > 0

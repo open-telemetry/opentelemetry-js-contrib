@@ -19,21 +19,21 @@ This is an internal utils package used for the different SQL instrumentations:
 A single-pass, dependency-free lexer. It replaces string, numeric, bit-string
 and dollar-quoted literals with `?`, drops `--` and (nestable) `/* */` comments,
 collapses runs of whitespace, and preserves identifiers — including `"quoted"`
-ones — and `$n` parameter placeholders. Output is truncated at `maxLength`
-(default 32768) at a token boundary, so a replaced value is never cut in half.
+ones — `$n` parameter placeholders, and the keywords `TRUE`, `FALSE` and `NULL`.
+Output is truncated at `maxLength` (default 32768) at a token boundary, so a
+replaced value is never cut in half.
 
 PostgreSQL spells some operators with a question mark as well — `?`, `?|` and
 `?&` on jsonb among them — so a `?` in the output does not on its own mean a
-value was replaced there. `?` is the character the semantic conventions use
-throughout their sanitization examples, and an operator is recoverable from the
-statement around it in a way a value is not.
+value was replaced there. The semantic conventions recommend `?` as the
+placeholder, and allow a different one where `?` already has a meaning in the
+database. It is kept here so that the output is consistent across databases.
 
 `dialect` is required and only `'postgresql'` is implemented. There is no
 default because the rules differ in ways that decide whether characters are
 data or structure: in PostgreSQL `"..."` is an identifier, while in MySQL's
 default `sql_mode` it is a string literal.
 
-`IN (...)` lists are deliberately not collapsed to `IN (?)`. Once the literals
-are replaced the list carries no data, collapsing hides pathologically large
-lists, and the only consumers that would benefit are ones that do not exist
-yet.
+`IN (...)` lists are deliberately not collapsed to `IN (?)`, which the semantic
+conventions allow but do not require. Collapsing would shorten the text and lower
+its cardinality, but it would also hide pathologically large lists.
