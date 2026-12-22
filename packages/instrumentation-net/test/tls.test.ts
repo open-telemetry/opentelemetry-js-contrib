@@ -134,25 +134,6 @@ describe('NetInstrumentation', () => {
       );
     });
 
-    it('should set tls.established even if the certificate is not authorized', done => {
-      tlsSocket = tls.connect(
-        PORT,
-        HOST,
-        {
-          ca: [],
-          rejectUnauthorized: false,
-          checkServerIdentity: () => {
-            return undefined;
-          },
-        },
-        () => {
-          assert.strictEqual(tlsSocket.authorized, false);
-          assertTLSSpan(getTLSSpans(), tlsSocket);
-          done();
-        }
-      );
-    });
-
     it('should record TLS 1.3 connections', done => {
       const tls13Server = tls.createServer({
         cert: TLS_SERVER_CERT,

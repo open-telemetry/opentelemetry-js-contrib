@@ -64,6 +64,13 @@ describe('utils', () => {
       });
     });
 
+    it('should set tls.established even if the server certificate is not authorized', () => {
+      // A client that does not reject unauthorized certificates still gets
+      // 'secureConnect' with `authorized: false`: the tunnel is established.
+      const socket = stubSocket({ authorized: false });
+      assert.strictEqual(getTLSAttributes(socket)[ATTR_TLS_ESTABLISHED], true);
+    });
+
     it('should not throw when socket details are no longer available', () => {
       const socket = stubSocket({
         getProtocol: () => null,
