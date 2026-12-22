@@ -4,7 +4,6 @@
  */
 
 import {
-  Baggage,
   Context,
   trace,
   propagation,
@@ -22,6 +21,12 @@ export const OT_TRACE_ID_HEADER = 'ot-tracer-traceid';
 export const OT_SPAN_ID_HEADER = 'ot-tracer-spanid';
 export const OT_SAMPLED_HEADER = 'ot-tracer-sampled';
 export const OT_BAGGAGE_PREFIX = 'ot-baggage-';
+
+// W3C Baggage limits (https://www.w3.org/TR/baggage/#limits), applied as a
+// defense-in-depth measure to bound work on untrusted inbound headers.
+const MAX_BAGGAGE_ENTRIES = 180;
+const MAX_BAGGAGE_ENTRY_BYTES = 4096;
+const MAX_BAGGAGE_TOTAL_BYTES = 8192;
 
 const FIELDS = [OT_TRACE_ID_HEADER, OT_SPAN_ID_HEADER, OT_SAMPLED_HEADER];
 const PADDING = '0'.repeat(16);
@@ -97,19 +102,36 @@ export class OTTracePropagator implements TextMapPropagator {
         })
       );
 
-      let baggage: Baggage =
-        propagation.getBaggage(context) || propagation.createBaggage();
+      const existing = propagation.getBaggage(context);
+      const entries: Record<string, { value: string }> = {};
+      if (existing) {
+        for (const [k, v] of existing.getAllEntries()) entries[k] = v;
+      }
 
-      getter.keys(carrier).forEach(k => {
-        if (!k.startsWith(OT_BAGGAGE_PREFIX)) return;
+      // Bound the work on untrusted inbound headers: cap the entry count and
+      // total size, and skip oversized entries. Collect entries first and build
+      // the Baggage once, instead of copying the map on every setEntry call.
+      let count = Object.keys(entries).length;
+      let totalBytes = 0;
+      const keys = getter.keys(carrier);
+      for (let i = 0; i < keys.length && count < MAX_BAGGAGE_ENTRIES; i++) {
+        const k = keys[i];
+        if (!k.startsWith(OT_BAGGAGE_PREFIX)) continue;
         const value = readHeader(carrier, getter, k);
-        baggage = baggage.setEntry(k.substring(OT_BAGGAGE_PREFIX.length), {
-          value,
-        });
-      });
+        const name = k.substring(OT_BAGGAGE_PREFIX.length);
+        const entryBytes = name.length + value.length;
+        if (entryBytes > MAX_BAGGAGE_ENTRY_BYTES) continue;
+        if (totalBytes + entryBytes > MAX_BAGGAGE_TOTAL_BYTES) break;
+        totalBytes += entryBytes;
+        if (!(name in entries)) count++;
+        entries[name] = { value };
+      }
 
-      if (baggage.getAllEntries().length > 0) {
-        context = propagation.setBaggage(context, baggage);
+      if (Object.keys(entries).length > 0) {
+        context = propagation.setBaggage(
+          context,
+          propagation.createBaggage(entries)
+        );
       }
     }
 
