@@ -58,7 +58,7 @@ describe('LangChain donated tool callbacks', () => {
     reader = new TestMetricReader();
     meter = new MeterProvider({ readers: [reader] });
     instrumentation.setMeterProvider(meter);
-    instrumentation.setConfig({ captureMessageContent: 'none' });
+    instrumentation.setConfig({ captureContent: 'no_content' });
     instrumentation.enable();
     resetMemoryExporter();
   });
@@ -84,10 +84,10 @@ describe('LangChain donated tool callbacks', () => {
     );
   }
 
-  for (const capture of ['none', 'span_only'] as const) {
+  for (const capture of ['no_content', 'span_only'] as const) {
     it(`migrates the donated public tool invocation (capture=${capture})`, async () => {
       const startTool = sinon.spy(TelemetryHandler.prototype, 'startTool');
-      instrumentation.setConfig({ captureMessageContent: capture });
+      instrumentation.setConfig({ captureContent: capture });
       const sourceTool = tool(async () => 'this is a test tool', {
         name: 'test_tool',
         description: 'Local donated scenario',
@@ -115,7 +115,7 @@ describe('LangChain donated tool callbacks', () => {
       };
       assert.deepEqual(
         spans[0].attributes,
-        capture === 'none'
+        capture === 'no_content'
           ? attributes
           : {
               ...attributes,
@@ -139,7 +139,7 @@ describe('LangChain donated tool callbacks', () => {
   }
 
   it('retains structured tool arguments and results as JSON objects', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const output = { forecast: 'sunny' };
     const weather = new DynamicStructuredTool({
       name: 'weather',
@@ -159,7 +159,7 @@ describe('LangChain donated tool callbacks', () => {
     );
   });
 
-  for (const capture of ['none', 'span_only'] as const) {
+  for (const capture of ['no_content', 'span_only'] as const) {
     for (const input of [
       42,
       0,
@@ -172,7 +172,7 @@ describe('LangChain donated tool callbacks', () => {
       '{invalid json',
     ]) {
       it(`retains scalar and array tool arguments (${JSON.stringify(input)}, capture=${capture})`, async () => {
-        instrumentation.setConfig({ captureMessageContent: capture });
+        instrumentation.setConfig({ captureContent: capture });
         const operation = new DynamicStructuredTool({
           name: 'argument-shapes',
           description: 'Scalar and array arguments',
@@ -184,11 +184,13 @@ describe('LangChain donated tool callbacks', () => {
         assert.equal(spans.length, 1);
         assert.equal(
           spans[0].attributes['gen_ai.tool.call.arguments'],
-          capture === 'none' ? undefined : JSON.stringify({ input })
+          capture === 'no_content' ? undefined : JSON.stringify({ input })
         );
         assert.equal(
           spans[0].attributes['gen_ai.tool.call.result'],
-          capture === 'none' ? undefined : JSON.stringify({ output: input })
+          capture === 'no_content'
+            ? undefined
+            : JSON.stringify({ output: input })
         );
       });
     }
@@ -208,7 +210,7 @@ describe('LangChain donated tool callbacks', () => {
     undefined,
   ]) {
     it(`retains the SDK result and represents non-object content (${JSON.stringify(output)})`, async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const operation = new DynamicStructuredTool({
         name: 'result',
         description: 'Synthetic result shapes',
@@ -224,7 +226,7 @@ describe('LangChain donated tool callbacks', () => {
   }
 
   it('records the available tool-call ID without replacing the ToolMessage', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const result: unknown = await echo().invoke({
       type: 'tool_call',
       id: 'call-1',
@@ -300,7 +302,7 @@ describe('LangChain donated tool callbacks', () => {
     { value: { answer: 'yes' }, expected: { answer: 'yes' } },
   ]) {
     it(`normalizes the serialized result shape (${JSON.stringify(value)})`, async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const toJSON = sinon.spy(() => value);
       const output = { toJSON };
       const operation = new DynamicStructuredTool({
@@ -830,7 +832,7 @@ describe('LangChain donated tool callbacks', () => {
     assert.equal(getTestSpans()[3].parentSpanContext, undefined);
   });
 
-  for (const capture of ['none', 'span_only'] as const) {
+  for (const capture of ['no_content', 'span_only'] as const) {
     it(`keeps 1000 active runs and skips new telemetry until space opens (capture=${capture})`, async function () {
       this.timeout(15000);
       const warn = sinon.spy();
@@ -838,7 +840,7 @@ describe('LangChain donated tool callbacks', () => {
         { warn, error() {}, info() {}, debug() {}, verbose() {} },
         DiagLogLevel.WARN
       );
-      instrumentation.setConfig({ captureMessageContent: capture });
+      instrumentation.setConfig({ captureContent: capture });
       const startTool = sinon.spy(TelemetryHandler.prototype, 'startTool');
       const onEnd = sinon.spy();
       const onError = sinon.spy();
@@ -929,11 +931,11 @@ describe('LangChain donated tool callbacks', () => {
         assert.equal(span.attributes['error.type'], undefined);
         assert.equal(
           span.attributes['gen_ai.tool.call.arguments'],
-          capture === 'none' ? undefined : '{"input":"private-input-0"}'
+          capture === 'no_content' ? undefined : '{"input":"private-input-0"}'
         );
         assert.equal(
           span.attributes['gen_ai.tool.call.result'],
-          capture === 'none' ? undefined : '{"output":"private-input-0"}'
+          capture === 'no_content' ? undefined : '{"output":"private-input-0"}'
         );
         assert.deepEqual(span.events, []);
         assert.equal((await points())[0].value.count, 1);
@@ -1016,7 +1018,7 @@ describe('LangChain donated tool callbacks', () => {
   for (const ending of ['end', 'error'] as const) {
     it(`ignores skipped ${ending} callbacks and resumes tracking after ${ending} with a reused run ID`, async function () {
       this.timeout(15000);
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const callbacks = CallbackManager.configure([]);
       assert.ok(callbacks);
       const pending: Awaited<ReturnType<CallbackManager['handleToolStart']>>[] =
@@ -1085,7 +1087,7 @@ describe('LangChain donated tool callbacks', () => {
 
   for (const first of ['older', 'newer'] as const) {
     it(`keeps overlapping runs with the same ID independent when the ${first} run finishes first`, async () => {
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
+      instrumentation.setConfig({ captureContent: 'span_only' });
       const callbacks = CallbackManager.configure([]);
       assert.ok(callbacks);
       const serialized = echo().toJSON();
@@ -1140,9 +1142,9 @@ describe('LangChain donated tool callbacks', () => {
     });
   }
 
-  for (const capture of ['none', 'span_only'] as const) {
+  for (const capture of ['no_content', 'span_only'] as const) {
     it(`preserves SDK failures and records only content-free errors (capture=${capture})`, async () => {
-      instrumentation.setConfig({ captureMessageContent: capture });
+      instrumentation.setConfig({ captureContent: capture });
       const failure = new TypeError('private-failure');
       const operation = new DynamicTool({
         name: 'failure',
@@ -1355,7 +1357,7 @@ describe('LangChain donated tool callbacks', () => {
   });
 
   it('keeps in-flight callbacks on their original provider and capture mode', async () => {
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     let enter!: () => void;
     let finish!: (value: string) => void;
     const started = new Promise<void>(resolve => {
@@ -1383,7 +1385,7 @@ describe('LangChain donated tool callbacks', () => {
     try {
       instrumentation.setTracerProvider(provider);
       instrumentation.setMeterProvider(nextMeter);
-      instrumentation.setConfig({ captureMessageContent: 'none' });
+      instrumentation.setConfig({ captureContent: 'no_content' });
       instrumentation.disable();
       finish('output');
       assert.equal(await result, 'output');
@@ -1435,7 +1437,7 @@ describe('LangChain donated tool callbacks', () => {
       { warn, error() {}, info() {}, debug() {}, verbose() {} },
       DiagLogLevel.WARN
     );
-    instrumentation.setConfig({ captureMessageContent: 'span_only' });
+    instrumentation.setConfig({ captureContent: 'span_only' });
     const output: { circular?: unknown } = {};
     output.circular = output;
     const operation = new DynamicStructuredTool({

@@ -880,6 +880,67 @@ describe('ioredis', () => {
         instrumentation.setConfig(config);
       });
 
+      for (const useCallback of [false, true]) {
+        it(`should preserve query results when the serializer throws (${useCallback ? 'callback' : 'promise'})`, async () => {
+          const serializer = sinon
+            .stub()
+            .throws(new Error('serializer failed'));
+          instrumentation.setConfig({
+            dbStatementSerializer: serializer,
+            requireParentSpan: false,
+          });
+
+          try {
+            const result = useCallback
+              ? await new Promise((resolve, reject) => {
+                  client.get(testKeyName, (err, value) => {
+                    if (err) reject(err);
+                    else resolve(value);
+                  });
+                })
+              : await client.get(testKeyName);
+
+            assert.strictEqual(result, 'data');
+            sinon.assert.calledOnceWithExactly(serializer, 'get', [
+              testKeyName,
+            ]);
+            const spans = memoryExporter.getFinishedSpans();
+            assert.strictEqual(spans.length, 1);
+            assert.strictEqual(spans[0].name, 'get');
+            assert.strictEqual(
+              spans[0].attributes[ATTR_DB_QUERY_TEXT],
+              undefined
+            );
+            assert.strictEqual(spans[0].status.code, SpanStatusCode.UNSET);
+          } finally {
+            instrumentation.setConfig({ dbStatementSerializer });
+          }
+        });
+      }
+
+      it('should preserve Redis errors when the serializer throws', async () => {
+        instrumentation.setConfig({
+          dbStatementSerializer: () => {
+            throw new Error('serializer failed');
+          },
+          requireParentSpan: false,
+        });
+
+        try {
+          await assert.rejects(client.lpop(testKeyName), /WRONGTYPE/);
+          const spans = memoryExporter.getFinishedSpans();
+          assert.strictEqual(spans.length, 1);
+          assert.strictEqual(
+            spans[0].attributes[ATTR_DB_QUERY_TEXT],
+            undefined
+          );
+          assert.strictEqual(spans[0].status.code, SpanStatusCode.ERROR);
+          assert.match(spans[0].status.message!, /WRONGTYPE/);
+        } finally {
+          instrumentation.setConfig({ dbStatementSerializer });
+        }
+      });
+
       IOREDIS_CALLBACK_OPERATIONS.forEach(command => {
         it(`should tag the span with a custom db.statement for cb style ${command.description}`, done => {
           const dbQueryText = dbStatementSerializer(command.name, command.args);

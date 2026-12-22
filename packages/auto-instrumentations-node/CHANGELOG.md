@@ -1,6 +1,63 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.85.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-instrumentations-node-v0.84.1...auto-instrumentations-node-v0.85.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/instrumentation-amqplib bumped from ^0.73.1 to ^0.74.0
+    * @opentelemetry/instrumentation-aws-lambda bumped from ^0.78.1 to ^0.79.0
+    * @opentelemetry/instrumentation-aws-sdk bumped from ^0.81.1 to ^0.82.0
+    * @opentelemetry/instrumentation-bunyan bumped from ^0.71.1 to ^0.72.0
+    * @opentelemetry/instrumentation-cassandra-driver bumped from ^0.71.1 to ^0.72.0
+    * @opentelemetry/instrumentation-connect bumped from ^0.69.1 to ^0.70.0
+    * @opentelemetry/instrumentation-cucumber bumped from ^0.42.1 to ^0.43.0
+    * @opentelemetry/instrumentation-dataloader bumped from ^0.43.1 to ^0.44.0
+    * @opentelemetry/instrumentation-dns bumped from ^0.69.1 to ^0.70.0
+    * @opentelemetry/instrumentation-express bumped from ^0.74.1 to ^0.75.0
+    * @opentelemetry/instrumentation-fs bumped from ^0.45.1 to ^0.46.0
+    * @opentelemetry/instrumentation-generic-pool bumped from ^0.69.1 to ^0.70.0
+    * @opentelemetry/instrumentation-graphql bumped from ^0.74.1 to ^0.75.0
+    * @opentelemetry/instrumentation-hapi bumped from ^0.72.1 to ^0.73.0
+    * @opentelemetry/instrumentation-host-metrics bumped from ^0.9.1 to ^0.10.0
+    * @opentelemetry/instrumentation-ioredis bumped from ^0.74.1 to ^0.75.0
+    * @opentelemetry/instrumentation-kafkajs bumped from ^0.35.1 to ^0.36.0
+    * @opentelemetry/instrumentation-knex bumped from ^0.70.1 to ^0.71.0
+    * @opentelemetry/instrumentation-koa bumped from ^0.74.1 to ^0.75.0
+    * @opentelemetry/instrumentation-lru-memoizer bumped from ^0.70.1 to ^0.71.0
+    * @opentelemetry/instrumentation-memcached bumped from ^0.69.1 to ^0.70.0
+    * @opentelemetry/instrumentation-mongodb bumped from ^0.79.1 to ^0.80.0
+    * @opentelemetry/instrumentation-mongoose bumped from ^0.72.1 to ^0.73.0
+    * @opentelemetry/instrumentation-mysql bumped from ^0.72.1 to ^0.73.0
+    * @opentelemetry/instrumentation-mysql2 bumped from ^0.72.1 to ^0.73.0
+    * @opentelemetry/instrumentation-nestjs-core bumped from ^0.73.1 to ^0.74.0
+    * @opentelemetry/instrumentation-net bumped from ^0.70.1 to ^0.71.0
+    * @opentelemetry/instrumentation-openai bumped from ^0.24.1 to ^0.25.0
+    * @opentelemetry/instrumentation-oracledb bumped from ^0.51.1 to ^0.52.0
+    * @opentelemetry/instrumentation-pg bumped from ^0.79.1 to ^0.80.0
+    * @opentelemetry/instrumentation-pino bumped from ^0.72.1 to ^0.73.0
+    * @opentelemetry/instrumentation-redis bumped from ^0.74.1 to ^0.75.0
+    * @opentelemetry/instrumentation-restify bumped from ^0.71.1 to ^0.72.0
+    * @opentelemetry/instrumentation-router bumped from ^0.70.1 to ^0.71.0
+    * @opentelemetry/instrumentation-runtime-node bumped from ^0.39.1 to ^0.40.0
+    * @opentelemetry/instrumentation-socket.io bumped from ^0.73.1 to ^0.74.0
+    * @opentelemetry/instrumentation-tedious bumped from ^0.45.1 to ^0.46.0
+    * @opentelemetry/instrumentation-undici bumped from ^0.36.1 to ^0.37.0
+    * @opentelemetry/instrumentation-winston bumped from ^0.71.1 to ^0.72.0
+    * @opentelemetry/resource-detector-alibaba-cloud bumped from ^0.41.1 to ^0.42.0
+    * @opentelemetry/resource-detector-aws bumped from ^3.2.1 to ^3.3.0
+    * @opentelemetry/resource-detector-azure bumped from ^0.34.1 to ^0.35.0
+    * @opentelemetry/resource-detector-container bumped from ^0.9.3 to ^0.9.4
+    * @opentelemetry/resource-detector-gcp bumped from ^0.61.1 to ^0.62.0
+
 ## [0.84.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-instrumentations-node-v0.84.0...auto-instrumentations-node-v0.84.1) (2026-12-03)
 
 

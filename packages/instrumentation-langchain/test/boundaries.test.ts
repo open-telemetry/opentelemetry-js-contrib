@@ -96,7 +96,7 @@ describe('LangChain application workflow boundaries', () => {
     reader = new TestMetricReader();
     provider = new MeterProvider({ readers: [reader] });
     instrumentation.setMeterProvider(provider);
-    instrumentation.setConfig({ captureMessageContent: 'none' });
+    instrumentation.setConfig({ captureContent: 'no_content' });
     instrumentation.enable();
     resetMemoryExporter();
   });

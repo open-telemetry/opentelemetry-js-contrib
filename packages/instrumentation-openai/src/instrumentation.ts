@@ -15,6 +15,7 @@ import {
   ATTR_GEN_AI_CONVERSATION_ID,
   ATTR_GEN_AI_OUTPUT_TYPE,
   GEN_AI_FINISH_REASON_VALUE_ERROR,
+  GEN_AI_FINISH_REASON_VALUE_INTERRUPTED,
   GEN_AI_OPERATION_NAME_VALUE_CHAT,
   GEN_AI_OPERATION_NAME_VALUE_EMBEDDINGS,
   GEN_AI_PROVIDER_NAME_VALUE_OPENAI,
@@ -356,8 +357,8 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
                 onChunk: chunk => {
                   accumulator.onChunk(chunk, invocation);
                 },
-                onEnd: () => {
-                  accumulator.finalize(invocation);
+                onEnd: streamEnd => {
+                  accumulator.finalize(invocation, streamEnd);
                 },
               };
             }
@@ -712,7 +713,7 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
           }
         }
       },
-      onEnd: () => {
+      onEnd: streamEnd => {
         if (terminalResponse) {
           this._applyResponsesMetadataAndContent(
             invocation,
@@ -725,10 +726,14 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
             invocation.setAttribute(ATTR_GEN_AI_CONVERSATION_COMPACTED, true);
           }
           if (completedItems) {
+            const fallbackFinishReason =
+              !streamErrorType && streamEnd === 'interrupted'
+                ? GEN_AI_FINISH_REASON_VALUE_INTERRUPTED
+                : GEN_AI_FINISH_REASON_VALUE_ERROR;
             invocation.addOutputMessages(
               convertResponsesOutputToMessages(
                 completedItems,
-                GEN_AI_FINISH_REASON_VALUE_ERROR
+                fallbackFinishReason
               )
             );
           }

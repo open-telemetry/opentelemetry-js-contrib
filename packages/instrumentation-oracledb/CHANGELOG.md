@@ -1,6 +1,25 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.52.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-oracledb-v0.51.1...instrumentation-oracledb-v0.52.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Bug Fixes
+
+* **instrumentation-oracledb:** instrument oracledb loaded via ESM import ([#3894](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3894)) ([daecf5f](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/daecf5fb6ac43345fc1137d48c474101681790ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.51.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-oracledb-v0.51.0...instrumentation-oracledb-v0.51.1) (2026-12-03)
 
 

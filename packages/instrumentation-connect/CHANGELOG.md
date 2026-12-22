@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.70.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-connect-v0.69.1...instrumentation-connect-v0.70.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
 ## [0.69.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-connect-v0.69.0...instrumentation-connect-v0.69.1) (2026-12-03)
 
 

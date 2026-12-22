@@ -1,6 +1,31 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.73.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-mysql2-v0.72.1...instrumentation-mysql2-v0.73.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **instrumentation-mysql2:** do not add parameter values to db.query.text ([#3945](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3945))
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Bug Fixes
+
+* **instrumentation-mysql2:** do not add parameter values to db.query.text ([#3945](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3945)) ([34f8e34](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/34f8e346bc69489c80e824a75f813b0fa8a47dfc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/sql-common bumped from ^0.43.1 to ^0.43.2
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.72.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-mysql2-v0.72.0...instrumentation-mysql2-v0.72.1) (2026-12-03)
 
 

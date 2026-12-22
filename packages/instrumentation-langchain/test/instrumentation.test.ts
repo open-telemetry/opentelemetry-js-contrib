@@ -51,7 +51,7 @@ function runnableModule() {
 
 describe('LangChainInstrumentation', () => {
   let instrumentation: LangChainInstrumentation;
-  const key = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
+  const key = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT';
   let previous: string | undefined;
 
   beforeEach(() => {
@@ -166,7 +166,7 @@ describe('LangChainInstrumentation', () => {
         new TestInstrumentation({ enabled: false }),
         new TestInstrumentation({
           enabled: false,
-          captureMessageContent: 'span_only',
+          captureContent: 'span_only',
         }),
       ];
       const copy = runnableModule();
@@ -591,22 +591,41 @@ describe('LangChainInstrumentation', () => {
   });
 
   describe('setConfig', () => {
-    it('defaults to none, accepts both canonical modes and resets to none', () => {
-      expect(instrumentation.getConfig().captureMessageContent).toBe('none');
-      for (const mode of ['span_only', 'none'] as const) {
-        instrumentation.setConfig({ captureMessageContent: mode });
-        expect(instrumentation.getConfig().captureMessageContent).toBe(mode);
+    function invokeWorkflow(instance: TestInstrumentation): boolean {
+      const copy = runnableModule();
+      const base = instance.definitions[0].files[0];
+      const wasEnabled = instance.isEnabled();
+      if (!wasEnabled) instance.enable();
+      base.patch(copy, '1.0.0');
+      try {
+        resetMemoryExporter();
+        new copy.RunnableSequence().invoke('private-input');
+        const [span] = getTestSpans();
+        return span.attributes['gen_ai.input.messages'] !== undefined;
+      } finally {
+        base.unpatch?.(copy, '1.0.0');
+        if (!wasEnabled) instance.disable();
       }
-      instrumentation.setConfig({ captureMessageContent: 'span_only' });
-      instrumentation.setConfig({});
-      expect(instrumentation.getConfig().captureMessageContent).toBe('none');
+    }
+
+    it('defaults to no_content, accepts both canonical modes and resets to no_content', () => {
+      const instance = new TestInstrumentation({ enabled: false });
+      expect(invokeWorkflow(instance)).toBe(false);
+      instance.setConfig({ enabled: false, captureContent: 'span_only' });
+      expect(invokeWorkflow(instance)).toBe(true);
+      instance.setConfig({ enabled: false, captureContent: 'no_content' });
+      expect(invokeWorkflow(instance)).toBe(false);
+      instance.setConfig({ enabled: false, captureContent: 'span_only' });
+      expect(invokeWorkflow(instance)).toBe(true);
+      instance.setConfig({ enabled: false });
+      expect(invokeWorkflow(instance)).toBe(false);
     });
 
     it('rejects boolean TypeScript configuration and safely handles invalid JavaScript values', () => {
       const booleanConfig: LangChainInstrumentationConfig = {
         enabled: false,
         // @ts-expect-error Boolean content capture is no longer part of the API.
-        captureMessageContent: true,
+        captureContent: true,
       };
       const warn = sinon.spy();
       diag.setLogger(
@@ -619,79 +638,105 @@ describe('LangChainInstrumentation', () => {
         },
         DiagLogLevel.WARN
       );
-      for (const value of [
-        booleanConfig.captureMessageContent,
+      const invalidValues = [
+        booleanConfig.captureContent,
         false,
         'true',
         'false',
         'span',
-        'no_content',
-        '',
-        null,
+        'none',
         1,
-        'SPAN_ONLY',
-        ' span_only ',
         {
           toString() {
             throw new Error('private value');
           },
         },
-      ]) {
-        const instance: LangChainInstrumentation = Reflect.construct(
-          LangChainInstrumentation,
-          [{ enabled: false, captureMessageContent: value }]
+      ];
+      for (const value of invalidValues) {
+        const instance: TestInstrumentation = Reflect.construct(
+          TestInstrumentation,
+          [{ enabled: false, captureContent: value }]
         );
-        expect(instance.getConfig().captureMessageContent).toBe('none');
+        expect(invokeWorkflow(instance)).toBe(false);
         instance.setConfig({
           enabled: false,
-          captureMessageContent: 'span_only',
+          captureContent: 'span_only',
         });
+        expect(invokeWorkflow(instance)).toBe(true);
         Reflect.apply(instance.setConfig, instance, [
-          { enabled: false, captureMessageContent: value },
+          { enabled: false, captureContent: value },
         ]);
-        expect(instance.getConfig().captureMessageContent).toBe('none');
+        expect(invokeWorkflow(instance)).toBe(false);
       }
-      expect(warn.callCount).toBe(24);
+      expect(warn.callCount).toBe(invalidValues.length * 2);
       for (const args of warn.args)
         expect(args.at(-1)).toBe(
-          'LangChain: invalid captureMessageContent mode; using none'
+          'Invalid GenAI content capture mode; defaulting to no_content'
         );
     });
 
     describe('content capture environment', () => {
       for (const [value, expected] of [
-        ['span_only', 'span_only'],
-        [' SPAN_ONLY ', 'span_only'],
-        ['none', 'none'],
-        [' NONE ', 'none'],
+        ['span_only', true],
+        [' SPAN_ONLY ', true],
+        ['Span_Only', true],
+        ['no_content', false],
+        [' NO_CONTENT ', false],
+        ['No_Content', false],
       ] as const) {
-        it(`honors ${value} over the constructor setting but allows later config updates`, () => {
+        it(`honors ${value} dynamically when captureContent is omitted and lets explicit config override it`, () => {
           process.env[key] = value;
-          const opposite = expected === 'span_only' ? 'none' : 'span_only';
-          const instance = new LangChainInstrumentation({
-            enabled: false,
-            captureMessageContent: opposite,
-          });
-          expect(instance.getConfig().captureMessageContent).toBe(expected);
+          const opposite = expected ? 'no_content' : 'span_only';
+
+          // Omitting captureContent inherits the env var dynamically.
+          const instance = new TestInstrumentation({ enabled: false });
+          expect(invokeWorkflow(instance)).toBe(expected);
+
+          // Explicit setConfig overrides the env var for this instrumentation.
           instance.setConfig({
             enabled: false,
-            captureMessageContent: opposite,
+            captureContent: opposite,
           });
-          expect(instance.getConfig().captureMessageContent).toBe(opposite);
+          expect(invokeWorkflow(instance)).toBe(!expected);
+
+          // Omitting captureContent in setConfig clears the override and inherits env again.
           instance.setConfig({ enabled: false });
-          expect(instance.getConfig().captureMessageContent).toBe('none');
+          expect(invokeWorkflow(instance)).toBe(expected);
+
+          // Deleting the env var falls back to default no_content dynamically.
+          delete process.env[key];
+          expect(invokeWorkflow(instance)).toBe(false);
         });
       }
 
+      it('lets explicit constructor captureContent override the environment variable', () => {
+        process.env[key] = 'SPAN_ONLY';
+        const optedOut = new TestInstrumentation({
+          enabled: false,
+          captureContent: 'no_content',
+        });
+        expect(invokeWorkflow(optedOut)).toBe(false);
+
+        process.env[key] = 'NO_CONTENT';
+        const optedIn = new TestInstrumentation({
+          enabled: false,
+          captureContent: 'span_only',
+        });
+        expect(invokeWorkflow(optedIn)).toBe(true);
+      });
+
       for (const value of [undefined, '', ' \t ']) {
-        it(`preserves explicit configuration for an unset or blank environment (${JSON.stringify(value)})`, () => {
+        it(`defaults to no_content when environment is unset or blank (${JSON.stringify(value)}) and preserves explicit config`, () => {
           if (value === undefined) delete process.env[key];
           else process.env[key] = value;
-          const instance = new LangChainInstrumentation({
+          const defaultInstance = new TestInstrumentation({ enabled: false });
+          expect(invokeWorkflow(defaultInstance)).toBe(false);
+
+          const explicitInstance = new TestInstrumentation({
             enabled: false,
-            captureMessageContent: 'span_only',
+            captureContent: 'span_only',
           });
-          expect(instance.getConfig().captureMessageContent).toBe('span_only');
+          expect(invokeWorkflow(explicitInstance)).toBe(true);
         });
       }
 
@@ -700,10 +745,10 @@ describe('LangChainInstrumentation', () => {
         'false',
         ' TRUE ',
         'span',
-        'no_content',
+        'none',
         'private-invalid',
       ]) {
-        it(`fails closed for invalid environment ${value} even with enabled constructor capture`, () => {
+        it(`fails closed for invalid environment ${value} when config is omitted`, () => {
           const warn = sinon.spy();
           diag.setLogger(
             {
@@ -716,23 +761,47 @@ describe('LangChainInstrumentation', () => {
             DiagLogLevel.WARN
           );
           process.env[key] = value;
-          const instance = new LangChainInstrumentation({
-            enabled: false,
-            captureMessageContent: 'span_only',
-          });
-          expect(instance.getConfig().captureMessageContent).toBe('none');
+          const instance = new TestInstrumentation({ enabled: false });
+          expect(invokeWorkflow(instance)).toBe(false);
           expect(warn.callCount).toBe(1);
           expect(warn.firstCall.args).toEqual([
             '@opentelemetry/instrumentation-langchain',
-            'LangChain: invalid captureMessageContent mode; using none',
+            'Invalid GenAI content capture mode; defaulting to no_content',
           ]);
+
+          // Explicit config still overrides the invalid env var.
           instance.setConfig({
             enabled: false,
-            captureMessageContent: 'span_only',
+            captureContent: 'span_only',
           });
-          expect(instance.getConfig().captureMessageContent).toBe('span_only');
+          expect(invokeWorkflow(instance)).toBe(true);
         });
       }
+
+      it('fails closed when explicit config is invalid even if environment is SPAN_ONLY', () => {
+        const warn = sinon.spy();
+        diag.setLogger(
+          {
+            error() {},
+            warn,
+            info() {},
+            debug() {},
+            verbose() {},
+          },
+          DiagLogLevel.WARN
+        );
+        process.env[key] = 'SPAN_ONLY';
+        const instance: TestInstrumentation = Reflect.construct(
+          TestInstrumentation,
+          [{ enabled: false, captureContent: 'invalid-mode' }]
+        );
+        expect(invokeWorkflow(instance)).toBe(false);
+        expect(warn.callCount).toBe(1);
+        expect(warn.firstCall.args).toEqual([
+          '@opentelemetry/instrumentation-langchain',
+          'Invalid GenAI content capture mode; defaulting to no_content',
+        ]);
+      });
     });
   });
 });

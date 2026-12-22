@@ -1,6 +1,25 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.73.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-pino-v0.72.1...instrumentation-pino-v0.73.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update deps matching '@opentelemetry/*' ([#4032](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4032)) ([55b31a5](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/55b31a52510f749dc0c459814324f448084ee929))
+
+
+### Performance Improvements
+
+* **instrumentation-pino:** don't convert log lines to Buffers in the log-sending stream ([#3940](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3940)) ([14c5fe2](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/14c5fe264d6d9c60ddb9e462fc75746901a9a3e3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @opentelemetry/contrib-test-utils bumped from ^0.73.1 to ^0.74.0
+
 ## [0.72.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-pino-v0.72.0...instrumentation-pino-v0.72.1) (2026-12-03)
 
 
