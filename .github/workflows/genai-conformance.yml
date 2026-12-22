@@ -119,7 +119,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/otel-conformance/semconv
-          key: semconv-cache-${{ hashFiles(format('packages/{0}/test/conformance/conformance.yaml', matrix.package)) }}-${{ env.SEMCONV_CONFORMANCE_REF }}
+          key: semconv-cache-${{ env.SEMCONV_CONFORMANCE_REF }}
 
       - name: Run conformance tests
         run: npm run test:conformance -w "$PKG_NAME"
