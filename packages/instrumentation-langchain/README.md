@@ -419,7 +419,7 @@ pinned Weaver executable, build this package, then run:
 npm run test:conformance --workspace @opentelemetry/instrumentation-langchain
 ```
 
-The scenario registry is pinned in `test/conformance/conformance.yaml`.
+The scenario registry is pinned by the `genai-conformance` runner.
 The scenarios execute real offline tools, graphs, and agents and export spans and metrics through
 OTLP/gRPC to Weaver. They cover capture disabled, capture enabled and execution
 failure, graph streaming, and tool results whose JSON serialization is not an object. Reports are

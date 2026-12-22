@@ -2,9 +2,6 @@ runner: genai-conformance
 instrumented_library: '@langchain/core'
 instrumentation_library: '@opentelemetry/instrumentation-langchain'
 
-weaver:
-  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@f6929856c11c99f2c39fd66456cecc3251ac5f44[model]
-
 env:
   LANGSMITH_TRACING: 'false'
   LANGCHAIN_TRACING_V2: 'false'
