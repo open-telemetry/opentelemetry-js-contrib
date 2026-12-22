@@ -110,32 +110,10 @@ jobs:
           uv sync --frozen --project "$RUNNER_DIR/tools/gen-ai/runner"
           echo "$RUNNER_DIR/tools/gen-ai/runner/.venv/bin" >> "$GITHUB_PATH"
 
-      - name: Cache Weaver binary
-        id: weaver-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up Weaver
+        uses: open-telemetry/weaver/.github/actions/setup-weaver@5772036ba0f71414a09c2d57d1bd0eea05f726ef # v0.30.0
         with:
-          path: ~/.local/bin/weaver
-          key: weaver-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner.outputs.weaver_version }}
-
-      - name: Install and verify Weaver
-        if: steps.weaver-cache.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          WEAVER_VERSION: ${{ steps.runner.outputs.weaver_version }}
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/weaver.tar.xz"
-          curl -fsSL \
-            "https://github.com/open-telemetry/weaver/releases/download/${WEAVER_VERSION}/weaver-x86_64-unknown-linux-gnu.tar.xz" \
-            -o "$archive"
-          gh attestation verify "$archive" --repo open-telemetry/weaver
-          mkdir -p "$HOME/.local/bin"
-          tar -xJf "$archive" -C "$HOME/.local/bin" --strip-components=1 --wildcards '*/weaver'
-
-      - name: Add Weaver to PATH and verify
-        run: |
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/weaver" --version
+          version: ${{ steps.runner.outputs.weaver_version }}
 
       - name: Cache semantic convention registries
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
