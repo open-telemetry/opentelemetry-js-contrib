@@ -14,7 +14,7 @@ import {
 import type { ActiveAgentRun, ActiveRun } from './internal-types';
 import { isRecord } from './utils';
 
-// Private OTel Context key tracking the enclosing BeeAI agent run (or `null` inside tool/RemoteAgent scopes).
+// Private OTel Context key tracking the enclosing BeeAI agent run (or `null` inside tool/remote-agent scopes).
 export const ACTIVE_AGENT_CONTEXT_KEY = createContextKey(
   'OpenTelemetry BeeAI Active Agent Run'
 );
