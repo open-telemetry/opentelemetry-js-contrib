@@ -37,9 +37,13 @@ const MULTI_COMMAND_OPTIONS = Symbol(
 const AGGREGATE_MULTI_COMMAND_SPANS = Symbol(
   'opentelemetry.instrumentation.redis.aggregate_multi_command_spans'
 );
-const MULTI_COMMANDS = Symbol(
-  'opentelemetry.instrumentation.redis.multi_commands'
+const MULTI_COMMAND_QUEUE = Symbol(
+  'opentelemetry.instrumentation.redis.multi_command_queue'
 );
+
+interface QueuedMultiCommand {
+  args: Array<string | Buffer>;
+}
 
 interface MultiCommand {
   commandName: string;
@@ -52,6 +56,9 @@ interface MultiCommandInfo extends MultiCommand {
 
 export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrumentationConfig> {
   static readonly COMPONENT = 'redis';
+
+  private _capturingMultiQueue = false;
+  private _capturedMultiQueue: Array<QueuedMultiCommand> | undefined;
 
   constructor(config: RedisInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
@@ -308,6 +315,27 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
       }
     );
 
+    const multiCommandQueueModule = new InstrumentationNodeModuleFile(
+      `${basePackageName}/dist/lib/multi-command.js`,
+      ['^1.0.0', '^5.0.0', '^6.0.0'],
+      (moduleExports: any) => {
+        if (isWrapped(moduleExports?.default)) {
+          this._unwrap(moduleExports, 'default');
+        }
+        this._wrap(
+          moduleExports,
+          'default',
+          this._getPatchMultiCommandConstructor()
+        );
+        return moduleExports;
+      },
+      (moduleExports: any) => {
+        if (isWrapped(moduleExports?.default)) {
+          this._unwrap(moduleExports, 'default');
+        }
+      }
+    );
+
     return new InstrumentationNodeModuleDefinition(
       basePackageName,
       ['^1.0.0', '^5.0.0', '^6.0.0'],
@@ -317,6 +345,7 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
       () => {},
       [
         commanderModuleFile,
+        multiCommandQueueModule,
         multiCommanderModule,
         clientIndexModule,
         clusterIndexModule,
@@ -357,10 +386,28 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
     };
   }
 
+  private _getPatchMultiCommandConstructor() {
+    const plugin = this;
+    return function multiCommandConstructorWrapper(original: any) {
+      return class InstrumentedRedisMultiCommand extends original {
+        constructor(...args: unknown[]) {
+          super(...args);
+          if (plugin._capturingMultiQueue) {
+            plugin._capturedMultiQueue = this.queue;
+          }
+        }
+      };
+    };
+  }
+
   private _getPatchMultiCommandsExec(isPipeline: boolean) {
     const plugin = this;
     return function execPatchWrapper(original: Function) {
-      return function execPatch(this: any) {
+      return function execPatch(this: any, execAsPipeline?: boolean) {
+        if (!isPipeline && execAsPipeline) {
+          return original.apply(this, arguments);
+        }
+
         if (this[AGGREGATE_MULTI_COMMAND_SPANS]) {
           return plugin._traceMultiCommand(
             original,
@@ -429,16 +476,45 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
       };
     };
   }
+  private _invokeMultiWithQueueCapture(
+    original: Function,
+    origThis: any,
+    origArguments: IArguments,
+    options: unknown
+  ) {
+    const prevCapturing = this._capturingMultiQueue;
+    const prevQueue = this._capturedMultiQueue;
+    this._capturingMultiQueue = true;
+    this._capturedMultiQueue = undefined;
+    let multiRes;
+    let capturedQueue: Array<QueuedMultiCommand> | undefined;
+    try {
+      multiRes = original.apply(origThis, origArguments);
+      capturedQueue = this._capturedMultiQueue;
+    } finally {
+      this._capturingMultiQueue = prevCapturing;
+      this._capturedMultiQueue = prevQueue;
+    }
+    multiRes[MULTI_COMMAND_OPTIONS] = options;
+    multiRes[AGGREGATE_MULTI_COMMAND_SPANS] =
+      this.getConfig().aggregateMultiCommandSpans;
+    if (capturedQueue) {
+      multiRes[MULTI_COMMAND_QUEUE] = capturedQueue;
+    }
+    return multiRes;
+  }
+
   private _getPatchRedisClusterMulti() {
     const plugin = this;
     return function multiPatchWrapper(original: Function) {
       return function multiPatch(this: any) {
-        const multiRes = original.apply(this, arguments);
         // Store cluster options so _traceClientCommand can read connection attributes
-        multiRes[MULTI_COMMAND_OPTIONS] = this._options;
-        multiRes[AGGREGATE_MULTI_COMMAND_SPANS] =
-          plugin.getConfig().aggregateMultiCommandSpans;
-        return multiRes;
+        return plugin._invokeMultiWithQueueCapture(
+          original,
+          this,
+          arguments,
+          this._options
+        );
       };
     };
   }
@@ -447,11 +523,12 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
     const plugin = this;
     return function multiPatchWrapper(original: Function) {
       return function multiPatch(this: any) {
-        const multiRes = original.apply(this, arguments);
-        multiRes[MULTI_COMMAND_OPTIONS] = this.options;
-        multiRes[AGGREGATE_MULTI_COMMAND_SPANS] =
-          plugin.getConfig().aggregateMultiCommandSpans;
-        return multiRes;
+        return plugin._invokeMultiWithQueueCapture(
+          original,
+          this,
+          arguments,
+          this.options
+        );
       };
     };
   }
@@ -512,13 +589,7 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
     redisCommandArguments: Array<string | Buffer>
   ) {
     if (origThis[AGGREGATE_MULTI_COMMAND_SPANS]) {
-      const res = origFunction.apply(origThis, origArguments);
-      res[MULTI_COMMANDS] = res[MULTI_COMMANDS] || [];
-      res[MULTI_COMMANDS].push({
-        commandName: redisCommandArguments[0].toString(),
-        commandArgs: redisCommandArguments.slice(1),
-      });
-      return res;
+      return origFunction.apply(origThis, origArguments);
     }
 
     const hasNoParentSpan = trace.getSpan(context.active()) === undefined;
@@ -588,6 +659,19 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
     return res;
   }
 
+  private _getQueuedMultiCommands(origThis: any): MultiCommand[] {
+    const queue: Array<QueuedMultiCommand> | undefined =
+      origThis[MULTI_COMMAND_QUEUE];
+    if (!Array.isArray(queue)) {
+      return [];
+    }
+
+    return queue.map(({ args }) => ({
+      commandName: args?.[0] != null ? args[0].toString() : '',
+      commandArgs: Array.isArray(args) ? args.slice(1) : [],
+    }));
+  }
+
   private _traceMultiCommand(
     origFunction: Function,
     origThis: any,
@@ -596,11 +680,10 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
   ) {
     const hasNoParentSpan = trace.getSpan(context.active()) === undefined;
     if (hasNoParentSpan && this.getConfig().requireParentSpan) {
-      delete origThis[MULTI_COMMANDS];
       return origFunction.apply(origThis, origArguments);
     }
 
-    const commands: MultiCommand[] = origThis[MULTI_COMMANDS] || [];
+    const commands = this._getQueuedMultiCommands(origThis);
     const operationName = this._getMultiOperationName(commands, isPipeline);
     const attributes = getClientAttributes(origThis[MULTI_COMMAND_OPTIONS]);
     attributes[ATTR_DB_OPERATION_NAME] = operationName;
@@ -636,7 +719,6 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
         origFunction.apply(origThis, origArguments)
       );
     } catch (error) {
-      delete origThis[MULTI_COMMANDS];
       this._endMultiCommandSpan(
         span,
         commands,
@@ -651,14 +733,12 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
       this._diag.error(
         'non-promise result when patching aggregate exec/execAsPipeline'
       );
-      delete origThis[MULTI_COMMANDS];
       span.end();
       return execRes;
     }
 
     return execRes.then(
       (replies: unknown[]) => {
-        delete origThis[MULTI_COMMANDS];
         this._endMultiCommandSpan(span, commands, replies, operationName);
         return replies;
       },
@@ -667,7 +747,6 @@ export class RedisInstrumentationV4_V5 extends InstrumentationBase<RedisInstrume
           error.constructor.name === 'MultiErrorReply'
             ? (error as MultiErrorReply).replies
             : [];
-        delete origThis[MULTI_COMMANDS];
         this._endMultiCommandSpan(
           span,
           commands,
