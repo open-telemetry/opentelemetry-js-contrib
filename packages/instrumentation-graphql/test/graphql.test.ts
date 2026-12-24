@@ -114,6 +114,56 @@ describe('graphql', () => {
     graphQLInstrumentation.enable();
   }
 
+  describe('recordDocument', () => {
+    afterEach(() => {
+      exporter.reset();
+      graphQLInstrumentation.disable();
+    });
+
+    it('keeps variable capture independent of document capture', async () => {
+      create({ recordDocument: false, allowValues: true });
+      await graphql({
+        schema,
+        source: sourceFindUsingVariable,
+        variableValues: { id: 2 },
+      });
+      const operation = exporter
+        .getFinishedSpans()
+        .find(span => span.name === 'query Query1');
+      assert.ok(operation);
+      assert.strictEqual(operation.attributes['graphql.variables.id'], 2);
+      assert.strictEqual(operation.attributes['graphql.document'], undefined);
+      assert.strictEqual(operation.attributes['graphql.source'], undefined);
+    });
+
+    for (const recordDocument of [false, true]) {
+      for (const allowValues of [false, true]) {
+        it(`recordDocument=${recordDocument}, allowValues=${allowValues}`, async () => {
+          create({ recordDocument, allowValues });
+          await graphql({ schema, source: sourceBookById });
+          const spans = exporter.getFinishedSpans();
+          const operation = spans.find(span => span.name === 'query');
+          assert.ok(operation);
+          assert.ok(spans.some(span => span.name === SpanNames.PARSE));
+          assert.ok(
+            spans.some(span => span.name.startsWith(SpanNames.RESOLVE))
+          );
+          for (const span of spans) {
+            assert.strictEqual(span.attributes['graphql.source'], undefined);
+            assert.strictEqual(
+              span.attributes['graphql.document'],
+              recordDocument && span === operation
+                ? allowValues
+                  ? sourceBookById
+                  : sourceBookById.replace('id: 0', 'id: *')
+                : undefined
+            );
+          }
+        });
+      }
+    }
+  });
+
   describe('when depth is not set', () => {
     describe('AND source is query to get a list of books', () => {
       let spans: ReadableSpan[];

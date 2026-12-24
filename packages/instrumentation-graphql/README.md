@@ -46,11 +46,18 @@ process.once('beforeExit', async () => { await sdk.shutdown(); });
 |---------------------------|---------------------------------------------|---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | mergeItems                | boolean                                     | false         | Whether to merge list items into a single element. example: `users.*.name` instead of `users.0.name`, `users.1.name`                                                        |
 | depth                     | number                                      | -1            | The maximum depth of fields/resolvers to instrument. When set to 0 it will not instrument fields and resolvers. When set to -1 it will instrument all fields and resolvers. |
-| allowValues               | boolean                                     | false         | When set to true it will not remove attributes values from schema source. By default all values that can be sensitive are removed and replaced with "*"                     |
+| allowValues | boolean | false | Include literal values in recorded documents and add variable attributes to the operation span. |
+| recordDocument | boolean | undefined | Set to `false` to skip document capture or `true` to record `graphql.document` only on the operation span. |
 | ignoreTrivialResolveSpans | boolean                                     | false         | Don't create spans for the execution of the default resolver on object properties.                                                                                          |
 | ignoreResolveSpans        | boolean                                     | false         | Don't create spans for resolvers, regardless if they are trivial or not.                                                                                                    |
 | flatResolveSpans          | boolean                                     | false         | Place all resolve spans under the same parent instead of producing a nested tree structure.                                                                                 |
 | responseHook              | GraphQLInstrumentationExecutionResponseHook | undefined     | Hook that allows adding custom span attributes based on the data returned from "execute" GraphQL action.                                                                    |
+
+### Document capture
+
+Omitting `recordDocument` preserves the legacy `graphql.source` attributes on parse, operation and resolver spans. Setting it to either boolean removes those attributes. If you opt in, update any queries that read `graphql.source` to use `graphql.document` on the operation span.
+
+With `allowValues: false`, the instrumentation masks string and numeric literals. Documents can still contain sensitive information such as enum values. Setting `recordDocument: false` does not disable variable attributes if you enable `allowValues`.
 
 ## Verbosity
 

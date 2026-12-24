@@ -4,6 +4,7 @@
  */
 export enum AttributeNames {
   SOURCE = 'graphql.source',
+  DOCUMENT = 'graphql.document',
   FIELD_NAME = 'graphql.field.name',
   FIELD_PATH = 'graphql.field.path',
   FIELD_TYPE = 'graphql.field.type',

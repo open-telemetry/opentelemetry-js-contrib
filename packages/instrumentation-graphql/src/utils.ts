@@ -124,6 +124,11 @@ function createResolverSpan(
     parentSpan ? trace.setSpan(context.active(), parentSpan) : undefined
   );
 
+  const config = getConfig();
+  if (config.recordDocument !== undefined) {
+    return span;
+  }
+
   const document = contextValue[OTEL_GRAPHQL_DATA_SYMBOL].source;
   const fieldNode = info.fieldNodes.find(
     fieldNode => fieldNode.kind === 'Field'
@@ -133,7 +138,7 @@ function createResolverSpan(
     addSpanSource(
       span,
       document.loc,
-      getConfig().allowValues,
+      config.allowValues,
       fieldNode.loc?.start,
       fieldNode.loc?.end
     );
