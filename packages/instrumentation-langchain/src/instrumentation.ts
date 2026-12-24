@@ -45,7 +45,11 @@ import {
   snapshotInputMessages,
 } from './content';
 import { addToolCallbacks, getToolContext } from './tool-callbacks';
-import { addGraphCallbacks, getGraphContext } from './graph-callbacks';
+import {
+  addGraphCallbacks,
+  getGraphContext,
+  type AgentModelCalls,
+} from './graph-callbacks';
 import {
   trackAgentComposition,
   trackReactAgentFactory,
@@ -716,6 +720,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                   ) === 'span_only'
                     ? new WeakSet<object>()
                     : undefined;
+                const modelCalls: AgentModelCalls = { usage: {} };
                 const graphCallbacks = addGraphCallbacks(
                   configured,
                   manager,
@@ -736,6 +741,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                           agent.input,
                           runConfig,
                           parentContext,
+                          modelCalls,
                           generatedMessages
                         );
                         end = run.end;
@@ -760,7 +766,8 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                   },
                   (output, failure) => end?.(output, failure),
                   owner._diag,
-                  generatedMessages
+                  generatedMessages,
+                  agent ? modelCalls : undefined
                 );
                 config.callbacks = graphCallbacks;
               });
@@ -1187,6 +1194,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     input: unknown,
     options: unknown,
     parentContext: Context,
+    modelCalls: AgentModelCalls,
     generatedMessages?: WeakSet<object>
   ) {
     const telemetry = this._getTelemetry();
@@ -1209,10 +1217,13 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     return {
       context: invocation.getContext(),
       end: (output: unknown, failure?: { error: unknown }) => {
+        invocation.setUsage(modelCalls.usage);
         if (failure) {
           invocation.fail({ errorType: this._errorType(failure.error) });
           return;
         }
+        if (modelCalls.finishReason)
+          invocation.setFinishReasons([modelCalls.finishReason]);
         try {
           if (invocation.shouldCaptureContent()) {
             // The final agent state also contains input and intermediate tool

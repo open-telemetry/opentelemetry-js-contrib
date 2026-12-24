@@ -37,10 +37,24 @@ async function main() {
   try {
     if (process.argv[2] === 'agent') {
       const { createAgent } = require('langchain');
+      const { AIMessage } = require('@langchain/core/messages');
       const { FakeChatModel } = require('@langchain/core/utils/testing');
       class Model extends FakeChatModel {
         bindTools() {
           return this;
+        }
+        // FakeChatModel echoes its input without a finish reason or usage.
+        async _generate(messages) {
+          const message = new AIMessage({
+            content: messages.at(-1).content,
+            response_metadata: { finish_reason: 'stop' },
+            usage_metadata: {
+              input_tokens: 10,
+              output_tokens: 5,
+              total_tokens: 15,
+            },
+          });
+          return { generations: [{ text: message.text, message }] };
         }
       }
       const agent = createAgent({

@@ -4,14 +4,27 @@
  */
 
 import type { Context, DiagLogger } from '@opentelemetry/api';
+import {
+  GEN_AI_FINISH_REASON_VALUE_LENGTH,
+  GEN_AI_FINISH_REASON_VALUE_STOP,
+  GEN_AI_FINISH_REASON_VALUE_TOOL_CALL,
+  type FinishReason,
+  type TokenUsageDetails,
+} from '@opentelemetry/genai-util';
 import type { CallbackManager } from '@langchain/core/callbacks/manager';
 import type { CallbackHandlerMethods } from '@langchain/core/callbacks/base';
 import { isRecord } from './content';
 import { ownValue } from './internal-workflows';
-import { getToolContext } from './tool-callbacks';
+import { excludeFromTools, getToolContext } from './tool-callbacks';
 
 interface GraphInvocation {
   context?: Context;
+}
+
+/** What an agent's own model calls reported during one invocation. */
+export interface AgentModelCalls {
+  usage: Pick<TokenUsageDetails, 'inputTokenCount' | 'outputTokenCount'>;
+  finishReason?: FinishReason;
 }
 
 const graphInvocations = new WeakMap<object, GraphInvocation>();
@@ -29,6 +42,54 @@ export function getGraphContext(callbacks: unknown): Context | undefined {
 }
 
 /**
+ * Reads a chat model's finish reason. Newer provider packages add LangChain's
+ * normalized value, older ones keep only the provider's own key and spelling.
+ */
+function parseFinishReason(message: unknown): FinishReason | undefined {
+  const metadata = ownValue(message, 'response_metadata');
+  const reason = [
+    'normalized_finish_reason',
+    'finish_reason',
+    'stop_reason',
+    'stopReason',
+    'finishReason',
+    'done_reason',
+  ]
+    .map(key => ownValue(metadata, key))
+    .find(
+      (value): value is string =>
+        typeof value === 'string' && value !== '' && value !== 'other'
+    );
+  switch (reason?.toLowerCase()) {
+    case 'stop':
+    case 'end_turn':
+    case 'stop_sequence':
+      return GEN_AI_FINISH_REASON_VALUE_STOP;
+    case 'length':
+    case 'max_tokens':
+      return GEN_AI_FINISH_REASON_VALUE_LENGTH;
+    case 'tool_call':
+    case 'tool_calls':
+    case 'tool_use':
+    case 'function_call':
+      return GEN_AI_FINISH_REASON_VALUE_TOOL_CALL;
+    default:
+      return reason;
+  }
+}
+
+function recordModelCall(calls: AgentModelCalls, response: unknown): void {
+  const usage = ownValue(response, 'usage_metadata');
+  const input = ownValue(usage, 'input_tokens');
+  const output = ownValue(usage, 'output_tokens');
+  if (typeof input === 'number')
+    calls.usage.inputTokenCount = (calls.usage.inputTokenCount ?? 0) + input;
+  if (typeof output === 'number')
+    calls.usage.outputTokenCount = (calls.usage.outputTokenCount ?? 0) + output;
+  calls.finishReason = parseFinishReason(response);
+}
+
+/**
  * Completion callbacks belong only to this graph invocation. Its inert parent
  * marker is inherited by nodes and subgraphs, independently of SDK run IDs.
  */
@@ -42,7 +103,8 @@ export function addGraphCallbacks(
   ) => Context | undefined,
   end: (output: unknown, failure?: { error: unknown }) => void,
   diag: DiagLogger,
-  generatedMessages?: WeakSet<object>
+  generatedMessages?: WeakSet<object>,
+  modelCalls?: AgentModelCalls
 ): CallbackManager {
   const parent = getGraphContext(configured);
   for (const handler of configured.handlers) {
@@ -113,5 +175,22 @@ export function addGraphCallbacks(
   marker.name = 'opentelemetry_langchain_graph_parent';
   graphInvocations.set(marker, invocation);
   configured.addHandler(marker, true);
+  if (modelCalls) {
+    const observer = manager.fromHandlers({
+      handleLLMEnd(result) {
+        // Agents use the first candidate. The others repeat the call's usage.
+        recordModelCall(
+          modelCalls,
+          ownValue(result.generations[0]?.[0], 'message')
+        );
+      },
+    }).handlers[0];
+    observer.name = 'opentelemetry_langchain_agent_model_calls';
+    observer.awaitHandlers = true;
+    // Nested graphs and tools do not count towards this agent.
+    graphInvocations.set(observer, invocation);
+    excludeFromTools(observer);
+    configured.addHandler(observer, true);
+  }
   return configured;
 }

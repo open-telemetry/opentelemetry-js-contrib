@@ -1470,6 +1470,179 @@ describe('LangChain donated graph callbacks', () => {
     }
   });
 
+  for (const capture of ['no_content', 'span_only'] as const) {
+    it(`sums a createAgent run's own model usage and reports its last finish reason (${capture})`, async () => {
+      instrumentation.setConfig({ captureContent: capture });
+      const reply = (
+        text: string,
+        tokens: [number, number],
+        finishReason: string
+      ) =>
+        new AIMessage({
+          content: text,
+          usage_metadata: {
+            input_tokens: tokens[0],
+            output_tokens: tokens[1],
+            total_tokens: tokens[0] + tokens[1],
+          },
+          response_metadata: { finish_reason: finishReason },
+        });
+      const inTool = new (class extends FakeChatModel {
+        override async _generate() {
+          const message = reply('rainy', [1000, 500], 'length');
+          return { generations: [{ text: '', message }] };
+        }
+      })({});
+      const model = new (class extends FakeChatModel {
+        override bindTools() {
+          return this;
+        }
+        override async _generate(
+          ...[history]: Parameters<FakeChatModel['_generate']>
+        ) {
+          const answered = history.at(-1)?._getType() === 'tool';
+          const message = answered
+            ? reply('sunny', [20, 7], 'stop')
+            : reply('', [10, 5], 'tool_calls');
+          if (!answered)
+            message.tool_calls = [
+              {
+                name: 'get_weather',
+                args: { input: 'Tokyo' },
+                id: 'weather-1',
+              },
+            ];
+          // Every candidate carries the usage of the whole call.
+          const candidate = reply('unused', [20, 7], 'length');
+          return {
+            generations: [
+              { text: '', message },
+              ...(answered ? [{ text: '', message: candidate }] : []),
+            ],
+          };
+        }
+      })({});
+      const agent = createAgent({
+        name: 'weather',
+        model,
+        tools: [
+          new DynamicTool({
+            name: 'get_weather',
+            description: 'Offline weather',
+            func: async (city, runManager) =>
+              String(
+                (
+                  await inTool.invoke(city, {
+                    callbacks: runManager?.getChild(),
+                  })
+                ).content
+              ),
+          }),
+        ],
+      });
+      const result = await agent.invoke({
+        messages: [new HumanMessage('forecast?')],
+      });
+      assert.equal(result.messages.at(-2)?.content, 'rainy');
+      assert.equal(result.messages.at(-1)?.content, 'sunny');
+      const span = getTestSpans().find(s => s.name === 'invoke_agent weather');
+      assert.ok(span);
+      assert.equal(span.attributes['gen_ai.usage.input_tokens'], 30);
+      assert.equal(span.attributes['gen_ai.usage.output_tokens'], 12);
+      assert.deepEqual(span.attributes['gen_ai.response.finish_reasons'], [
+        'stop',
+      ]);
+    });
+  }
+
+  it('keeps the usage of completed model calls when a createAgent run fails', async () => {
+    const failure = new TypeError('second call failed');
+    const model = new (class extends FakeChatModel {
+      override bindTools() {
+        return this;
+      }
+      override async _generate(
+        ...[history]: Parameters<FakeChatModel['_generate']>
+      ) {
+        if (history.at(-1)?._getType() === 'tool') throw failure;
+        const message = new AIMessage({
+          content: '',
+          tool_calls: [{ name: 'echo', args: { input: 'x' }, id: 'echo-1' }],
+          usage_metadata: {
+            input_tokens: 10,
+            output_tokens: 5,
+            total_tokens: 15,
+          },
+          response_metadata: { finish_reason: 'tool_calls' },
+        });
+        return { generations: [{ text: '', message }] };
+      }
+    })({});
+    const agent = createAgent({
+      name: 'failed',
+      model,
+      tools: [
+        new DynamicTool({
+          name: 'echo',
+          description: 'Echo',
+          func: async value => value,
+        }),
+      ],
+    });
+    await assert.rejects(
+      agent.invoke({ messages: [new HumanMessage('hello')] }),
+      error => error === failure
+    );
+    const span = getTestSpans().find(s => s.name === 'invoke_agent failed');
+    assert.ok(span);
+    assert.equal(span.attributes['error.type'], 'TypeError');
+    assert.equal(span.attributes['gen_ai.usage.input_tokens'], 10);
+    assert.equal(span.attributes['gen_ai.usage.output_tokens'], 5);
+    assert.ok(!('gen_ai.response.finish_reasons' in span.attributes));
+  });
+
+  for (const [metadata, expected] of [
+    [{ finish_reason: 'length' }, 'length'],
+    [{ stop_reason: 'end_turn' }, 'stop'],
+    [{ stopReason: 'max_tokens' }, 'length'],
+    [{ finishReason: 'STOP' }, 'stop'],
+    [{ done_reason: 'stop' }, 'stop'],
+    [
+      { finish_reason: 'end_turn', normalized_finish_reason: 'content_filter' },
+      'content_filter',
+    ],
+    [
+      { finish_reason: 'pause_turn', normalized_finish_reason: 'other' },
+      'pause_turn',
+    ],
+    [{}, undefined],
+  ] as const) {
+    it(`reports ${expected} for a createAgent response with ${JSON.stringify(metadata)}`, async () => {
+      const model = new (class extends FakeChatModel {
+        override bindTools() {
+          return this;
+        }
+        override async _generate() {
+          const message = new AIMessage({
+            content: 'hello',
+            response_metadata: { ...metadata },
+          });
+          return { generations: [{ text: '', message }] };
+        }
+      })({});
+      await createAgent({ model, tools: [] }).invoke({
+        messages: [new HumanMessage('hello')],
+      });
+      const [span] = getTestSpans();
+      assert.deepEqual(
+        span.attributes['gen_ai.response.finish_reasons'],
+        expected && [expected]
+      );
+      assert.ok(!('gen_ai.usage.input_tokens' in span.attributes));
+      assert.ok(!('gen_ai.usage.output_tokens' in span.attributes));
+    });
+  }
+
   it('preserves createAgent failures, suppression, and disabled behavior', async () => {
     const failure = new TypeError('private failure');
     const model = new (class extends FakeChatModel {

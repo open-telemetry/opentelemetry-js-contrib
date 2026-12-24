@@ -41,6 +41,11 @@ const MAX_PENDING_TOOL_RUNS = 1000;
 const handlers = new WeakSet<object>();
 const parentInvocations = new WeakMap<object, CallbackInvocation>();
 
+/** Keeps an inherited handler from observing work done inside a tool. */
+export function excludeFromTools(handler: object): void {
+  handlers.add(handler);
+}
+
 export function getToolContext(
   manager: Pick<CallbackManagerForToolRun, 'runId' | 'handlers'> | undefined
 ): Context | undefined {
