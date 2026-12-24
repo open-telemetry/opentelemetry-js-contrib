@@ -23,6 +23,7 @@ scenarios:
           attributes:
             gen_ai.operation.name: chat
             gen_ai.provider.name: openai
+            gen_ai.request.model: gpt-4o-mini
             gen_ai.input.messages: {present: false}
             gen_ai.output.messages: {present: false}
     metrics:
@@ -46,6 +47,7 @@ scenarios:
           attributes:
             gen_ai.operation.name: chat
             gen_ai.provider.name: openai
+            gen_ai.request.model: gpt-4o-mini
             gen_ai.system_instructions: '[{"type":"text","content":"Keep it short."}]'
             gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"hello"}]}]'
             gen_ai.output.messages: {present: true}

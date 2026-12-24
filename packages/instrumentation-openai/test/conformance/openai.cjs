@@ -64,7 +64,7 @@ async function runChatStream(client, operation, model, endedSpans) {
 
   if (rejected) {
     await assert.rejects(request, { status: 400, code: 'mock_rejected' });
-    return 0;
+    return [];
   }
 
   const stream = await request;
@@ -103,7 +103,7 @@ async function runChatStream(client, operation, model, endedSpans) {
       assert.equal(finishReason, 'stop');
     }
   }
-  return pieces.length;
+  return pieces;
 }
 
 async function runResponsesStream(client, model, endedSpans) {
@@ -116,16 +116,16 @@ async function runResponsesStream(client, model, endedSpans) {
   });
   assert.equal(endedSpans.length, 0, 'span ended before stream consumption');
   let completed = false;
-  let outputChunks = 0;
+  const pieces = [];
   for await (const event of stream) {
     if (event.type === 'response.output_text.delta' && event.delta)
-      outputChunks++;
+      pieces.push(event.delta);
     assert.equal(endedSpans.length, 0, 'span ended before stream termination');
     if (event.type === 'response.completed') completed = true;
   }
   assert.equal(completed, true);
-  assert.ok(outputChunks > 1);
-  return outputChunks;
+  assert.ok(pieces.length > 1);
+  return pieces;
 }
 
 // The shared mock's error marker only rejects the initial HTTP request.
@@ -213,26 +213,50 @@ function checkStreamMetrics(batches, span, outputChunks) {
   }
 }
 
-function checkContentPrivacy(span, batches) {
+function checkContentPrivacy(span, batches, outputChunks) {
   // Check span events even though the runner's events list only matches logs.
   assert.deepEqual(span.events, []);
   // The manifest checks the dedicated content attributes for each capture mode.
   const attributes = { ...span.attributes };
   delete attributes['gen_ai.input.messages'];
   delete attributes['gen_ai.output.messages'];
-  const telemetry = JSON.stringify({
-    attributes,
-    name: span.name,
-    status: span.status,
-    links: span.links,
-    resource: span.resource.attributes,
-    scope: span.instrumentationScope,
-    metrics: batches,
-  });
+  const descriptors = new Set(
+    batches.flatMap(batch =>
+      batch.scopeMetrics.flatMap(scope =>
+        scope.metrics.map(metric => metric.descriptor)
+      )
+    )
+  );
+  const chunks = new Set(outputChunks);
+  const telemetry = JSON.stringify(
+    {
+      attributes,
+      name: span.name,
+      status: span.status,
+      links: span.links,
+      resource: span.resource.attributes,
+      scope: span.instrumentationScope,
+      metrics: batches,
+    },
+    function (key, value) {
+      if (typeof value === 'string') {
+        // Short deltas can occur in metric documentation. Match complete
+        // descriptions there and search for embedded chunks in other values.
+        const description = key === 'description' && descriptors.has(this);
+        for (const chunk of chunks) {
+          const leaked = description ? value === chunk : value.includes(chunk);
+          assert.ok(
+            !leaked,
+            `unexpected output chunk: ${JSON.stringify(chunk)}`
+          );
+        }
+      }
+      return value;
+    }
+  );
   for (const text of [
     streamingPrompt,
     chatOutput,
-    'streamed ',
     responsesOutput,
     'partial-stream-text',
   ]) {
@@ -326,8 +350,9 @@ async function main(operation) {
   }
   if (streaming) {
     assert.equal(endedSpans.length, 1, 'span must end exactly once');
-    checkStreamMetrics(metricExporter.batches, endedSpans[0], outputChunks);
-    checkContentPrivacy(endedSpans[0], metricExporter.batches);
+    const [span] = endedSpans;
+    checkStreamMetrics(metricExporter.batches, span, outputChunks.length);
+    checkContentPrivacy(span, metricExporter.batches, outputChunks);
   }
 }
 
