@@ -277,56 +277,69 @@ describe('ExpressInstrumentation', () => {
     });
 
     // Regression test for https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3976
-    it('should not keep the path of an ignored router that falls through', async () => {
-      instrumentation.setConfig({
-        ignoreLayersType: [ExpressLayerType.ROUTER],
-      });
-      let rpcMetadata: RPCMetadata | undefined;
-      const rootSpan = tracer.startSpan('rootSpan');
+    const fallthroughCases: [string, express.RequestHandler][] = [
+      ['synchronously', (req, res, next) => next()],
+      ['asynchronously', (req, res, next) => void setImmediate(next)],
+    ];
+    for (const [when, middleware] of fallthroughCases) {
+      it(`should not keep the path of an ignored router that falls through ${when}`, async () => {
+        instrumentation.setConfig({
+          ignoreLayersType: [ExpressLayerType.ROUTER],
+        });
+        let rpcMetadata: RPCMetadata | undefined;
+        const rootSpan = tracer.startSpan('rootSpan');
 
-      app.use((req, res, next) => {
-        rpcMetadata = { type: RPCType.HTTP, span: rootSpan };
-        return context.with(
-          setRPCMetadata(
-            trace.setSpan(context.active(), rootSpan),
-            rpcMetadata
-          ),
-          next
+        app.use((req, res, next) => {
+          rpcMetadata = { type: RPCType.HTTP, span: rootSpan };
+          return context.with(
+            setRPCMetadata(
+              trace.setSpan(context.active(), rootSpan),
+              rpcMetadata
+            ),
+            next
+          );
+        });
+
+        const api = express.Router();
+        const items = express.Router();
+        items.use(middleware);
+        items.get('/:teamId/items', (req, res) => res.send('items'));
+        const members = express.Router();
+        members.get('/teams/:teamId/members', (req, res) =>
+          res.send('members')
+        );
+        api.use('/teams', items);
+        api.use(members);
+        app.use('/api', api);
+
+        await context.with(
+          trace.setSpan(context.active(), rootSpan),
+          async () => {
+            const response = await httpRequest.get(
+              `http://localhost:${port}/api/teams/t1/members`
+            );
+            assert.strictEqual(response, 'members');
+            rootSpan.end();
+
+            const requestHandlerSpan = memoryExporter
+              .getFinishedSpans()
+              .find(
+                s =>
+                  s.attributes[AttributeNames.EXPRESS_TYPE] ===
+                  'request_handler'
+              );
+            assert.strictEqual(
+              requestHandlerSpan?.attributes[ATTR_HTTP_ROUTE],
+              '/api/teams/:teamId/members'
+            );
+            assert.strictEqual(
+              rpcMetadata!.route,
+              '/api/teams/:teamId/members'
+            );
+          }
         );
       });
-
-      const api = express.Router();
-      const items = express.Router();
-      items.get('/:teamId/items', (req, res) => res.send('items'));
-      const members = express.Router();
-      members.get('/teams/:teamId/members', (req, res) => res.send('members'));
-      api.use('/teams', items);
-      api.use(members);
-      app.use('/api', api);
-
-      await context.with(
-        trace.setSpan(context.active(), rootSpan),
-        async () => {
-          const response = await httpRequest.get(
-            `http://localhost:${port}/api/teams/t1/members`
-          );
-          assert.strictEqual(response, 'members');
-          rootSpan.end();
-
-          const requestHandlerSpan = memoryExporter
-            .getFinishedSpans()
-            .find(
-              s =>
-                s.attributes[AttributeNames.EXPRESS_TYPE] === 'request_handler'
-            );
-          assert.strictEqual(
-            requestHandlerSpan?.attributes[ATTR_HTTP_ROUTE],
-            '/api/teams/:teamId/members'
-          );
-          assert.strictEqual(rpcMetadata!.route, '/api/teams/:teamId/members');
-        }
-      );
-    });
+    }
 
     describe('when ignoreLayers matches a layer that is not middleware', () => {
       afterEach(() => {
