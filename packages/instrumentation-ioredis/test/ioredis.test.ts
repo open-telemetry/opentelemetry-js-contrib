@@ -74,23 +74,20 @@ const sanitizeEventForAssertion = (span: ReadableSpan) => {
 };
 
 describe('command completion', () => {
-  it('completes the span once when command callbacks run repeatedly', () => {
-    const recordException = sinon.spy();
-    const setStatus = sinon.spy();
-    const end = sinon.spy();
+  function traceCommand() {
+    const span = {
+      recordException: sinon.spy(),
+      setStatus: sinon.spy(),
+      end: sinon.spy(),
+    };
     const responseHook = sinon.spy();
-    const commandSpan = {
-      recordException,
-      setStatus,
-      end,
-    } as unknown as Span;
     const testInstrumentation = new IORedisInstrumentation({
       enabled: false,
       requireParentSpan: false,
       responseHook,
     });
     testInstrumentation.setTracerProvider({
-      getTracer: () => ({ startSpan: () => commandSpan }),
+      getTracer: () => ({ startSpan: () => span }),
     } as unknown as TracerProvider);
 
     const originalResolve = sinon.spy();
@@ -122,6 +119,12 @@ describe('command completion', () => {
       result
     );
 
+    return { command, span, responseHook, originalResolve, originalReject };
+  }
+
+  it('completes the span once when the command rejects first', () => {
+    const { command, span, responseHook, originalResolve, originalReject } =
+      traceCommand();
     const timeoutError = new Error('Command timed out');
     const connectionError = new Error('Connection is closed');
     const lateResult = 'late result';
@@ -130,19 +133,38 @@ describe('command completion', () => {
     command.reject(connectionError);
 
     assert.strictEqual(responseHook.callCount, 0);
-    assert.strictEqual(recordException.callCount, 1);
-    assert.strictEqual(recordException.firstCall.firstArg, timeoutError);
-    assert.strictEqual(setStatus.callCount, 1);
-    assert.deepStrictEqual(setStatus.firstCall.firstArg, {
+    assert.strictEqual(span.recordException.callCount, 1);
+    assert.strictEqual(span.recordException.firstCall.firstArg, timeoutError);
+    assert.strictEqual(span.setStatus.callCount, 1);
+    assert.deepStrictEqual(span.setStatus.firstCall.firstArg, {
       code: SpanStatusCode.ERROR,
       message: timeoutError.message,
     });
-    assert.strictEqual(end.callCount, 1);
-    assert.strictEqual(originalResolve.callCount, 1);
-    assert.deepStrictEqual(originalResolve.firstCall.args, [lateResult]);
-    assert.strictEqual(originalReject.callCount, 2);
-    assert.deepStrictEqual(originalReject.firstCall.args, [timeoutError]);
-    assert.deepStrictEqual(originalReject.secondCall.args, [connectionError]);
+    assert.strictEqual(span.end.callCount, 1);
+    assert.deepStrictEqual(originalResolve.args, [[lateResult]]);
+    assert.deepStrictEqual(originalReject.args, [
+      [timeoutError],
+      [connectionError],
+    ]);
+  });
+
+  it('completes the span once when the command resolves first', () => {
+    const { command, span, responseHook, originalResolve, originalReject } =
+      traceCommand();
+    const firstResult = 'first result';
+    const lateResult = 'late result';
+    const connectionError = new Error('Connection is closed');
+    command.resolve(firstResult);
+    command.resolve(lateResult);
+    command.reject(connectionError);
+
+    assert.strictEqual(responseHook.callCount, 1);
+    assert.strictEqual(responseHook.firstCall.lastArg, firstResult);
+    assert.strictEqual(span.recordException.callCount, 0);
+    assert.strictEqual(span.setStatus.callCount, 0);
+    assert.strictEqual(span.end.callCount, 1);
+    assert.deepStrictEqual(originalResolve.args, [[firstResult], [lateResult]]);
+    assert.deepStrictEqual(originalReject.args, [[connectionError]]);
   });
 });
 
