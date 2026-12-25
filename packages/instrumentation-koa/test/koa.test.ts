@@ -195,6 +195,111 @@ describe('Koa Instrumentation', function () {
       );
     });
 
+    describe('reused router middleware', () => {
+      let handler: KoaRouter.Middleware;
+      let metadata: RPCMetadata;
+      const requestHook = sinon.spy();
+
+      beforeEach(() => {
+        handler = ctx => {
+          ctx.body = ctx.params.id;
+        };
+        plugin.setConfig({ requestHook });
+        app.use(async (_ctx, next) => {
+          const root = tracer.startSpan('root');
+          metadata = { type: RPCType.HTTP, span: root };
+          const parent = setRPCMetadata(
+            trace.setSpan(context.active(), root),
+            metadata
+          );
+          try {
+            await context.with(parent, next);
+          } finally {
+            root.end();
+          }
+        });
+      });
+
+      afterEach(() => {
+        plugin.setConfig({});
+        requestHook.resetHistory();
+      });
+
+      async function checkRoute(route: string) {
+        const path = route.replace(':id', '42');
+        const body = await httpRequest.get(`http://localhost:${port}${path}`);
+        assert.strictEqual(body, '42');
+        assert.strictEqual(metadata.route, route);
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 2);
+        const [child, root] = spans;
+        assert.strictEqual(root.name, 'root');
+        assert.strictEqual(
+          child.parentSpanContext?.spanId,
+          root.spanContext().spanId
+        );
+        assert.strictEqual(child.name, `router - ${route}`);
+        assert.strictEqual(child.attributes[ATTR_HTTP_ROUTE], route);
+        assert.strictEqual(child.attributes[AttributeNames.KOA_NAME], route);
+        assert.strictEqual(
+          child.attributes[AttributeNames.KOA_TYPE],
+          KoaLayerType.ROUTER
+        );
+        sinon.assert.calledOnce(requestHook);
+        assert.strictEqual(
+          requestHook.firstCall.args[1].middlewareLayer,
+          handler
+        );
+        requestHook.resetHistory();
+        memoryExporter.reset();
+      }
+
+      it('traces separate routes using the same handler', async () => {
+        const router = new KoaRouter();
+        router.get('/post/:id', handler);
+        router.get('/archive/:id', handler);
+        app.use(router.routes());
+        await checkRoute('/post/:id');
+        await checkRoute('/archive/:id');
+      });
+
+      it('keeps separate paths for an array of routes', async () => {
+        const router = new KoaRouter();
+        router.get(['/post/:id', '/archive/:id'], handler);
+        app.use(router.routes());
+        await checkRoute('/post/:id');
+        await checkRoute('/archive/:id');
+      });
+
+      it('traces a remounted router once', async () => {
+        const router = new KoaRouter();
+        router.get('/post/:id', handler);
+        app.use(router.routes());
+        app.use(router.routes());
+        await checkRoute('/post/:id');
+      });
+
+      it('keeps the original route when nesting a mounted router', async () => {
+        const child = new KoaRouter();
+        child.get('/post/:id', handler);
+        app.use(child.routes());
+        const parent = new KoaRouter();
+        parent.use('/api', child.routes());
+        app.use(parent.routes());
+        await checkRoute('/api/post/:id');
+        await checkRoute('/post/:id');
+      });
+
+      it('uses the updated prefix after remounting', async () => {
+        const router = new KoaRouter();
+        router.get('/post/:id', handler);
+        app.use(router.routes());
+        router.prefix('/api');
+        app.use(router.routes());
+        await checkRoute('/api/post/:id');
+      });
+    });
+
     it('should create a child span for middlewares (RegExp route)', async () => {
       const rootSpan = tracer.startSpan('rootSpan');
       const rpcMetadata: RPCMetadata = { type: RPCType.HTTP, span: rootSpan };
