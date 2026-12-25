@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-beeai-v0.2.0...instrumentation-beeai-v0.3.0) (2026-12-25)
+
+
+### Features
+
+* **instrumentation-beeai:** support beeai-framework &gt;=0.1.33 &lt;0.2 ([#3996](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3996)) ([cce443f](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/cce443f26893d65de894326168652e5f2c8b8b1b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/genai-util bumped from ^0.7.0 to ^0.7.1
+
 ## [0.2.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-beeai-v0.1.0...instrumentation-beeai-v0.2.0) (2026-12-16)
 
 

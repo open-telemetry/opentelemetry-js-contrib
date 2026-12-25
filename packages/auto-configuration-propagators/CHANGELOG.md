@@ -1,6 +1,15 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.6.2](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-configuration-propagators-v0.6.1...auto-configuration-propagators-v0.6.2) (2026-12-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/propagator-ot-trace bumped from ^0.30.0 to ^0.30.1
+
 ## [0.6.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-configuration-propagators-v0.6.0...auto-configuration-propagators-v0.6.1) (2026-11-05)
 
 

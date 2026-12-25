@@ -1,6 +1,13 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.30.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/propagator-ot-trace-v0.30.0...propagator-ot-trace-v0.30.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **propagator-ot-trace:** cap inbound ot-baggage extraction ([#4047](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/4047)) ([8e80ab2](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/8e80ab2a27cdc373a8957f16bf348780cfa6dcd7))
+
 ## [0.30.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/propagator-ot-trace-v0.29.0...propagator-ot-trace-v0.30.0) (2026-10-20)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/genai-util-v0.7.0...genai-util-v0.7.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **genai-util:** default streaming finish_reasons to error only once the stream is observed ([#3917](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3917)) ([394230f](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/394230fb9fe48d8ff192d1bec3e044436a64bc8f))
+
 ## [0.7.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/genai-util-v0.6.1...genai-util-v0.7.0) (2026-12-16)
 
 
