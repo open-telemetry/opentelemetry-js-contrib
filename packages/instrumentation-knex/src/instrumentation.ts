@@ -189,9 +189,15 @@ export class KnexInstrumentation extends InstrumentationBase<KnexInstrumentation
           .catch((err: any) => {
             // knex adds full query with all the binding values to the message,
             // we want to undo that without changing the original error
-            const formatter = utils.getFormatter(this);
-            const fullQuery = formatter(query.sql, query.bindings || []);
-            const message = err.message.replace(fullQuery + ' - ', '');
+            let message = err.message;
+            try {
+              const formatter = utils.getFormatter(this);
+              const fullQuery = formatter(query.sql, query.bindings || []);
+              message = message.replace(fullQuery + ' - ', '');
+            } catch {
+              // Formatting throws on bindings that cannot be serialized. Keep the
+              // message as is, so that the span still ends.
+            }
             const exc = utils.otelExceptionFromKnexError(err, message);
             span.recordException(exc);
             span.setStatus({ code: api.SpanStatusCode.ERROR, message });
