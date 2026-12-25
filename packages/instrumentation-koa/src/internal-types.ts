@@ -23,6 +23,8 @@ export type KoaContext = ParameterizedContext<
 >;
 export type KoaMiddleware = Middleware<DefaultState, KoaContext> & {
   router?: Router;
+  /** Set by @koa/router on handlers registered with `router.param()` */
+  param?: string;
 };
 
 /**

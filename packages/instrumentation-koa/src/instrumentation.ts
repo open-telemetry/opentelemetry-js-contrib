@@ -142,7 +142,10 @@ export class KoaInstrumentation extends InstrumentationBase<KoaInstrumentationCo
     middlewareLayer[kLayerPatched] = true;
 
     api.diag.debug('patching Koa middleware layer');
-    return async (context: KoaContext, next: koa.Next) => {
+    const patchedLayer: KoaMiddleware = async (
+      context: KoaContext,
+      next: koa.Next
+    ) => {
       const parent = api.trace.getSpan(api.context.active());
       if (parent === undefined) {
         return middlewareLayer(context, next);
@@ -193,5 +196,12 @@ export class KoaInstrumentation extends InstrumentationBase<KoaInstrumentationCo
         }
       });
     };
+
+    // @koa/router uses `param` to keep param handlers in path order when the
+    // router is later mounted under another router.
+    if (middlewareLayer.param !== undefined) {
+      patchedLayer.param = middlewareLayer.param;
+    }
+    return patchedLayer;
   }
 }
