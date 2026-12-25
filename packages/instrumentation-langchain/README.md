@@ -208,10 +208,12 @@ workspace build of `genai-util` containing `TelemetryHandler.startLocalAgent`,
 which is not in the published `0.5.0` release.
 
 The span sums `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` over
-the agent's own model calls, using the `usage_metadata` LangChain puts on each
-response, and records the last call's finish reason. Model calls inside tools and
-nested graphs are not counted. A failed run keeps the usage of the calls that
-completed.
+the agent's own model calls, including those its middleware hooks make directly,
+using the `usage_metadata` LangChain puts on each response, and records the
+finish reason of the call that produced the answer. Model calls inside tools and
+nested graphs are not counted, except in runnable `.asTool()` adapters, which
+LangChain runs as plain chains. Calls that pass their own `callbacks` instead of
+the run's are not seen. A failed run keeps the usage of the calls that completed.
 
 Agent streaming, prebuilt `createReactAgent`, and failures before the graph
 start callback are not instrumented by this integration.
