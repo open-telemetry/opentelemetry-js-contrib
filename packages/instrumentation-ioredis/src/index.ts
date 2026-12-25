@@ -6,6 +6,7 @@
 export { IORedisInstrumentation } from './instrumentation';
 export type {
   CommandArgs,
+  DbStatementMaskingHook,
   DbStatementSerializer,
   IORedisInstrumentationConfig,
   IORedisRequestHookInformation,
