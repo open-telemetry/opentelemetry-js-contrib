@@ -12,17 +12,22 @@ import * as assert from 'assert';
 import { SpanStatusCode } from '@opentelemetry/api';
 import {
   ATTR_DB_QUERY_TEXT,
+  ATTR_DB_OPERATION_BATCH_SIZE,
   ATTR_DB_OPERATION_NAME,
 } from '@opentelemetry/semantic-conventions';
 
-registerInstrumentationTesting(new RedisInstrumentation());
+const instrumentation = registerInstrumentationTesting(
+  new RedisInstrumentation()
+);
 
 // Use require() so we can gracefully handle redis@4.0.x which uses
 // @node-redis/client instead of @redis/client and won't have these modules
+let RedisCluster: any;
 let RedisClusterMultiCommand: any;
 let ErrorReply: any;
 
 try {
+  RedisCluster = require('@redis/client/dist/lib/cluster').default;
   RedisClusterMultiCommand =
     require('@redis/client/dist/lib/cluster/multi-command').default;
   ErrorReply = require('@redis/client/dist/lib/errors').ErrorReply;
@@ -152,6 +157,76 @@ describe('redis v4-v5 cluster mock (no live Redis required)', () => {
         .forEach((s: any) => {
           assert.strictEqual(s.attributes[ATTR_DB_OPERATION_NAME], 'MULTI SET');
         });
+    });
+
+    it('should instrument commands run as a cluster pipeline', async () => {
+      const multi = makeMultiCommand([5, 3]);
+
+      multi.addCommand('key1', true, ['ZCARD', 'key1'], undefined);
+      multi.addCommand(
+        'key2',
+        false,
+        ['ZREMRANGEBYSCORE', 'key2', '-inf', '+inf'],
+        undefined
+      );
+
+      try {
+        await multi.execAsPipeline();
+      } catch {}
+
+      const spans = getTestSpans();
+      assert.strictEqual(spans.length, 2);
+      spans.forEach((span: any) =>
+        assert.strictEqual(span.attributes[ATTR_DB_OPERATION_NAME], 'PIPELINE')
+      );
+    });
+
+    it('should emit one aggregate span for cluster exec(true) and preserve queue on reuse', async function () {
+      if (!RedisClusterMultiCommand.prototype.execTyped) {
+        this.skip();
+      }
+
+      instrumentation.setConfig({ aggregateMultiCommandSpans: true });
+
+      try {
+        const fakeCluster = {
+          _options: { rootNodes: [{ url: 'redis://localhost:6379' }] },
+          _self: {},
+          Multi: function () {
+            return makeMultiCommand(['OK', 'OK']);
+          },
+        };
+        const multi = RedisCluster.prototype.MULTI.call(fakeCluster);
+
+        multi.addCommand('key1', false, ['SET', 'key1', 'val1'], undefined);
+        multi.addCommand('key2', false, ['SET', 'key2', 'val2'], undefined);
+
+        await multi.exec(true);
+        await multi.exec();
+
+        const spans = getTestSpans();
+        assert.strictEqual(spans.length, 2);
+        assert.strictEqual(spans[0].name, 'redis-PIPELINE SET');
+        assert.strictEqual(
+          spans[0].attributes[ATTR_DB_OPERATION_NAME],
+          'PIPELINE SET'
+        );
+        assert.strictEqual(
+          spans[0].attributes[ATTR_DB_OPERATION_BATCH_SIZE],
+          2
+        );
+        assert.strictEqual(spans[1].name, 'redis-MULTI SET');
+        assert.strictEqual(
+          spans[1].attributes[ATTR_DB_OPERATION_NAME],
+          'MULTI SET'
+        );
+        assert.strictEqual(
+          spans[1].attributes[ATTR_DB_OPERATION_BATCH_SIZE],
+          2
+        );
+      } finally {
+        instrumentation.setConfig({});
+      }
     });
   });
 
