@@ -171,6 +171,69 @@ describe('AWSXRayPropagator', () => {
       });
     });
 
+    it('should extract unsampled context when optional Sampled field is omitted', () => {
+      carrier[AWSXRAY_TRACE_ID_HEADER] =
+        'Root=1-8a3c60f7-d188f8fa79d48a391a778fa6;Parent=53995c3f42cd8ad8';
+      const extractedSpanContext = trace
+        .getSpan(
+          xrayPropagator.extract(ROOT_CONTEXT, carrier, defaultTextMapGetter)
+        )
+        ?.spanContext();
+
+      assert.deepStrictEqual(extractedSpanContext, {
+        traceId: TRACE_ID,
+        spanId: SPAN_ID,
+        isRemote: true,
+        traceFlags: TraceFlags.NONE,
+      });
+    });
+
+    it('should ignore additional fields whose keys share Root, Parent, or Sampled prefixes', () => {
+      carrier[AWSXRAY_TRACE_ID_HEADER] =
+        'Root=1-8a3c60f7-d188f8fa79d48a391a778fa6;Parent=53995c3f42cd8ad8;Sampled=1;RootService=api;ParentApp=web;SampledRate=10';
+      const extractedSpanContext = trace
+        .getSpan(
+          xrayPropagator.extract(ROOT_CONTEXT, carrier, defaultTextMapGetter)
+        )
+        ?.spanContext();
+
+      assert.deepStrictEqual(extractedSpanContext, {
+        traceId: TRACE_ID,
+        spanId: SPAN_ID,
+        isRemote: true,
+        traceFlags: TraceFlags.SAMPLED,
+      });
+    });
+
+    it('should extract context when whitespace surrounds key-value delimiters', () => {
+      carrier[AWSXRAY_TRACE_ID_HEADER] =
+        '  Root  =  1-8a3c60f7-d188f8fa79d48a391a778fa6  ;  Parent  =  53995c3f42cd8ad8  ;  Sampled  =  0  ';
+      const extractedSpanContext = trace
+        .getSpan(
+          xrayPropagator.extract(ROOT_CONTEXT, carrier, defaultTextMapGetter)
+        )
+        ?.spanContext();
+
+      assert.deepStrictEqual(extractedSpanContext, {
+        traceId: TRACE_ID,
+        spanId: SPAN_ID,
+        isRemote: true,
+        traceFlags: TraceFlags.NONE,
+      });
+    });
+
+    it('extract malformed segment without key-value delimiter - should return undefined', () => {
+      carrier[AWSXRAY_TRACE_ID_HEADER] =
+        'Root=1-8a3c60f7-d188f8fa79d48a391a778fa6;Parent=53995c3f42cd8ad8;Sampled=1;Malformed';
+      const extractedSpanContext = trace
+        .getSpan(
+          xrayPropagator.extract(ROOT_CONTEXT, carrier, defaultTextMapGetter)
+        )
+        ?.spanContext();
+
+      assert.deepStrictEqual(extractedSpanContext, undefined);
+    });
+
     it('extract empty header value - should return undefined', () => {
       carrier[AWSXRAY_TRACE_ID_HEADER] = '';
       const extractedSpanContext = trace
