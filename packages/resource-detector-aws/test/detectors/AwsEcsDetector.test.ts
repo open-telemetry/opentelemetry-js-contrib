@@ -28,6 +28,7 @@ import {
   ATTR_CLOUD_PROVIDER,
   ATTR_CLOUD_REGION,
   ATTR_CLOUD_RESOURCE_ID,
+  ATTR_CONTAINER_ID,
   CLOUD_PROVIDER_VALUE_AWS,
   CLOUD_PLATFORM_VALUE_AWS_ECS,
 } from '../../src/semconv';
@@ -48,6 +49,7 @@ interface EcsResourceAttributes {
   readonly taskArn?: string;
   readonly taskFamily?: string;
   readonly taskRevision?: string;
+  readonly dockerId?: string;
   readonly logGroupNames?: Array<string>;
   readonly logGroupArns?: Array<string>;
   readonly logStreamNames?: Array<string>;
@@ -290,7 +292,7 @@ describe('AwsEcsResourceDetector', () => {
           });
         });
 
-        it('should return resource only with hostname attribute without cgroup file', async () => {
+        it('should use the metadata DockerId as container ID without cgroup file', async () => {
           sinon.stub(os, 'hostname').returns(hostNameData);
           readStub = sinon
             .stub(AwsEcsDetector, 'readFileAsync' as any)
@@ -304,10 +306,11 @@ describe('AwsEcsResourceDetector', () => {
           assertEcsResource(resource, resourceAttributes);
           assertContainerResource(resource, {
             name: 'abcd.test.testing.com',
+            id: resourceAttributes.dockerId,
           });
         });
 
-        it('should return resource only with hostname attribute when cgroup file does not contain valid container ID', async () => {
+        it('should use the metadata DockerId as container ID when cgroup file does not contain valid container ID', async () => {
           sinon.stub(os, 'hostname').returns(hostNameData);
           readStub = sinon
             .stub(AwsEcsDetector, 'readFileAsync' as any)
@@ -321,6 +324,7 @@ describe('AwsEcsResourceDetector', () => {
           assertEcsResource(resource, resourceAttributes);
           assertContainerResource(resource, {
             name: 'abcd.test.testing.com',
+            id: resourceAttributes.dockerId,
           });
         });
 
@@ -341,7 +345,7 @@ describe('AwsEcsResourceDetector', () => {
           });
         });
 
-        it('should return metadata v4 resource attributes when both hostname and container ID are invalid', async () => {
+        it('should return metadata v4 resource attributes when hostname and cgroup container ID are invalid', async () => {
           sinon.stub(os, 'hostname').returns('');
           readStub = sinon
             .stub(AwsEcsDetector, 'readFileAsync' as any)
@@ -353,6 +357,9 @@ describe('AwsEcsResourceDetector', () => {
           sinon.assert.calledOnce(readStub);
           assert.ok(resource);
           assertEcsResource(resource, resourceAttributes);
+          assertContainerResource(resource, {
+            id: resourceAttributes.dockerId,
+          });
         });
       }
 
@@ -367,6 +374,8 @@ describe('AwsEcsResourceDetector', () => {
               'arn:aws:ecs:us-west-2:111122223333:task/default/158d1c8083dd49d6b527399fd6414f5c',
             taskFamily: 'curltest',
             taskRevision: '26',
+            dockerId:
+              'ea32192c8553fbff06c9340478a2ff089b2bb5646fb718b4ee206641c9086d66',
             logGroupNames: ['/ecs/metadata'],
             logGroupArns: [
               'arn:aws:logs:us-west-2:111122223333:log-group:/ecs/metadata',
@@ -394,6 +403,8 @@ describe('AwsEcsResourceDetector', () => {
                 'arn:aws-us-gov:ecs:us-gov-west-1:111122223333:task/default/158d1c8083dd49d6b527399fd6414f5c',
               taskFamily: 'curltest',
               taskRevision: '26',
+              dockerId:
+                'ea32192c8553fbff06c9340478a2ff089b2bb5646fb718b4ee206641c9086d66',
               logGroupNames: ['/ecs/metadata'],
               logGroupArns: [
                 'arn:aws-us-gov:logs:us-gov-west-1:111122223333:log-group:/ecs/metadata',
@@ -422,6 +433,7 @@ describe('AwsEcsResourceDetector', () => {
               'arn:aws:ecs:us-west-2:111122223333:task/default/e9028f8d5d8e4f258373e7b93ce9a3c3',
             taskFamily: 'curltest',
             taskRevision: '3',
+            dockerId: 'cd189a933e5849daa93386466019ab50-2495160603',
             logGroupNames: ['/ecs/containerlogs'],
             logGroupArns: [
               'arn:aws:logs:us-west-2:111122223333:log-group:/ecs/containerlogs',
@@ -444,6 +456,7 @@ describe('AwsEcsResourceDetector', () => {
                 'arn:aws:ecs:us-west-2:111122223333:task/default/e9028f8d5d8e4f258373e7b93ce9a3c3',
               taskFamily: 'curltest',
               taskRevision: '3',
+              dockerId: 'cd189a933e5849daa93386466019ab50-2495160603',
               logGroupNames: undefined,
               logGroupArns: undefined,
               logStreamNames: undefined,
@@ -491,12 +504,13 @@ describe('AwsEcsResourceDetector', () => {
         .resolves(cgroupData);
     }
 
-    function setupMetadataNock() {
+    function setupMetadataNock(dockerId?: unknown) {
       return nock('http://169.254.170.2:80')
         .persist(false)
         .get('/v4/test')
         .reply(200, {
           ContainerARN: 'arn:aws:ecs:us-west-2:111122223333:container/test',
+          ...(dockerId !== undefined && { DockerId: dockerId }),
         })
         .get('/v4/test/task')
         .reply(200, {
@@ -605,6 +619,65 @@ describe('AwsEcsResourceDetector', () => {
       });
 
       nockScope.done();
+    });
+
+    describe('metadata DockerId fallback', () => {
+      const ec2DockerId =
+        'ea32192c8553fbff06c9340478a2ff089b2bb5646fb718b4ee206641c9086d66';
+      const fargateDockerId = 'cd189a933e5849daa93386466019ab50-2495160603';
+
+      async function detectContainerId(cgroupData: string, dockerId?: unknown) {
+        setupMocks(cgroupData);
+        const nockScope = setupMetadataNock(dockerId);
+
+        const resource = detectResources({ detectors: [awsEcsDetector] });
+        await resource.waitForAsyncAttributes?.();
+        nockScope.done();
+
+        assertEcsResource(resource, {});
+        return resource.attributes[ATTR_CONTAINER_ID];
+      }
+
+      it('should prefer the cgroup container ID over a different DockerId', async () => {
+        const taskId = '447438d8540d49dca93b4f0a488ebe90';
+        const containerId = `${taskId}-1364044452`;
+
+        assert.strictEqual(
+          await detectContainerId(`/ecs/${taskId}/${containerId}`, ec2DockerId),
+          containerId
+        );
+      });
+
+      it('should use DockerId when cgroup v2 has no container ID', async () => {
+        assert.strictEqual(
+          await detectContainerId('0::/', ec2DockerId),
+          ec2DockerId
+        );
+      });
+
+      it('should use a Fargate-style DockerId when cgroup v2 has no container ID', async () => {
+        assert.strictEqual(
+          await detectContainerId('0::/', fargateDockerId),
+          fargateDockerId
+        );
+      });
+
+      it('should leave container ID unset when DockerId is missing', async () => {
+        assert.strictEqual(await detectContainerId('0::/'), undefined);
+      });
+
+      for (const [label, dockerId] of [
+        ['empty', ''],
+        ['null', null],
+        ['not a string', 12345],
+      ] as const) {
+        it(`should leave container ID unset when DockerId is ${label}`, async () => {
+          assert.strictEqual(
+            await detectContainerId('0::/', dockerId),
+            undefined
+          );
+        });
+      }
     });
   });
 });
