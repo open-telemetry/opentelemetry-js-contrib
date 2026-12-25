@@ -29,8 +29,10 @@ import {
 import {
   Annotation,
   Command,
+  getConfig,
   interrupt,
   MemorySaver,
+  REMOVE_ALL_MESSAGES,
   StateGraph,
   START,
   END,
@@ -40,6 +42,8 @@ import {
   AIMessage,
   AIMessageChunk,
   HumanMessage,
+  RemoveMessage,
+  type BaseMessage,
 } from '@langchain/core/messages';
 import type { BaseLanguageModelInput } from '@langchain/core/language_models/base';
 import { CallbackManager } from '@langchain/core/callbacks/manager';
@@ -54,7 +58,12 @@ import { Pregel } from '@langchain/langgraph/pregel';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import * as sinon from 'sinon';
 import { FakeChatModel } from '@langchain/core/utils/testing';
-import { createAgent, createMiddleware } from 'langchain';
+import {
+  createAgent,
+  createMiddleware,
+  providerStrategy,
+  toolStrategy,
+} from 'langchain';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import * as content from '../src/content';
 import { addGraphCallbacks, getGraphContext } from '../src/graph-callbacks';
@@ -79,6 +88,35 @@ function input() {
     messages: [new HumanMessage('hello')],
     privateState: 'not message content',
   };
+}
+
+function reply(
+  text: string,
+  tokens: [number, number],
+  finishReason: string,
+  toolCall?: { name: string; args: Record<string, unknown> }
+) {
+  return new AIMessage({
+    content: text,
+    tool_calls: toolCall && [{ ...toolCall, id: 'call-1' }],
+    usage_metadata: {
+      input_tokens: tokens[0],
+      output_tokens: tokens[1],
+      total_tokens: tokens[0] + tokens[1],
+    },
+    response_metadata: { finish_reason: finishReason },
+  });
+}
+
+function chatModel(respond: (history: BaseMessage[]) => AIMessage) {
+  return new (class extends FakeChatModel {
+    override bindTools() {
+      return this;
+    }
+    override async _generate(history: BaseMessage[]) {
+      return { generations: [{ text: '', message: respond(history) }] };
+    }
+  })({});
 }
 
 describe('LangChain donated graph callbacks', () => {
@@ -1469,6 +1507,484 @@ describe('LangChain donated graph callbacks', () => {
       );
     }
   });
+
+  for (const capture of ['no_content', 'span_only'] as const) {
+    it(`sums a createAgent run's own model usage and reports its last finish reason (${capture})`, async () => {
+      instrumentation.setConfig({ captureContent: capture });
+      const inTool = new (class extends FakeChatModel {
+        override async _generate() {
+          const message = reply('rainy', [1000, 500], 'length');
+          return { generations: [{ text: '', message }] };
+        }
+      })({});
+      const model = new (class extends FakeChatModel {
+        override bindTools() {
+          return this;
+        }
+        override async _generate(
+          ...[history]: Parameters<FakeChatModel['_generate']>
+        ) {
+          const answered = history.at(-1)?._getType() === 'tool';
+          const message = answered
+            ? reply('sunny', [20, 7], 'stop')
+            : reply('', [10, 5], 'tool_calls');
+          if (!answered)
+            message.tool_calls = [
+              {
+                name: 'get_weather',
+                args: { input: 'Tokyo' },
+                id: 'weather-1',
+              },
+            ];
+          // Every candidate carries the usage of the whole call.
+          const candidate = reply('unused', [20, 7], 'length');
+          return {
+            generations: [
+              { text: '', message },
+              ...(answered ? [{ text: '', message: candidate }] : []),
+            ],
+          };
+        }
+      })({});
+      const agent = createAgent({
+        name: 'weather',
+        model,
+        tools: [
+          new DynamicTool({
+            name: 'get_weather',
+            description: 'Offline weather',
+            func: async (city, runManager) =>
+              String(
+                (
+                  await inTool.invoke(city, {
+                    callbacks: runManager?.getChild(),
+                  })
+                ).content
+              ),
+          }),
+        ],
+      });
+      const result = await agent.invoke({
+        messages: [new HumanMessage('forecast?')],
+      });
+      assert.equal(result.messages.at(-2)?.content, 'rainy');
+      assert.equal(result.messages.at(-1)?.content, 'sunny');
+      const span = getTestSpans().find(s => s.name === 'invoke_agent weather');
+      assert.ok(span);
+      assert.equal(span.attributes['gen_ai.usage.input_tokens'], 30);
+      assert.equal(span.attributes['gen_ai.usage.output_tokens'], 12);
+      assert.deepEqual(span.attributes['gen_ai.response.finish_reasons'], [
+        'stop',
+      ]);
+    });
+  }
+
+  it('keeps the usage of completed model calls when a createAgent run fails', async () => {
+    const failure = new TypeError('second call failed');
+    const model = new (class extends FakeChatModel {
+      override bindTools() {
+        return this;
+      }
+      override async _generate(
+        ...[history]: Parameters<FakeChatModel['_generate']>
+      ) {
+        if (history.at(-1)?._getType() === 'tool') throw failure;
+        const message = new AIMessage({
+          content: '',
+          tool_calls: [{ name: 'echo', args: { input: 'x' }, id: 'echo-1' }],
+          usage_metadata: {
+            input_tokens: 10,
+            output_tokens: 5,
+            total_tokens: 15,
+          },
+          response_metadata: { finish_reason: 'tool_calls' },
+        });
+        return { generations: [{ text: '', message }] };
+      }
+    })({});
+    const agent = createAgent({
+      name: 'failed',
+      model,
+      tools: [
+        new DynamicTool({
+          name: 'echo',
+          description: 'Echo',
+          func: async value => value,
+        }),
+      ],
+    });
+    await assert.rejects(
+      agent.invoke({ messages: [new HumanMessage('hello')] }),
+      error => error === failure
+    );
+    const span = getTestSpans().find(s => s.name === 'invoke_agent failed');
+    assert.ok(span);
+    assert.equal(span.attributes['error.type'], 'TypeError');
+    assert.equal(span.attributes['gen_ai.usage.input_tokens'], 10);
+    assert.equal(span.attributes['gen_ai.usage.output_tokens'], 5);
+    assert.ok(!('gen_ai.response.finish_reasons' in span.attributes));
+  });
+
+  describe('createAgent middleware', () => {
+    type Hooks = Omit<Parameters<typeof createMiddleware>[0], 'name'>;
+    type AgentOptions = Partial<Parameters<typeof createAgent>[0]>;
+
+    const question = () => ({ messages: [new HumanMessage('forecast?')] });
+    const hookModel = chatModel(() => reply('hook', [1000, 500], 'length'));
+    const callModel = async () => {
+      await hookModel.invoke('question');
+    };
+
+    /** The agent's own two model calls add up to 30 input and 12 output tokens. */
+    async function run(hooks: Hooks, options: AgentOptions = {}) {
+      const agent = createAgent({
+        model: chatModel(history =>
+          history.at(-1)?._getType() === 'tool'
+            ? reply('sunny', [20, 7], 'stop')
+            : reply('', [10, 5], 'tool_calls', {
+                name: 'get_weather',
+                args: { input: 'Tokyo' },
+              })
+        ),
+        tools: [
+          new DynamicTool({
+            name: 'get_weather',
+            description: 'Offline weather',
+            func: async city => `weather for ${city}`,
+          }),
+        ],
+        ...options,
+        name: 'outer',
+        middleware: [createMiddleware({ name: 'hooks', ...hooks })],
+      });
+      await agent.invoke(question());
+      const span = getTestSpans().find(s => s.name === 'invoke_agent outer');
+      assert.ok(span);
+      return {
+        input: span.attributes['gen_ai.usage.input_tokens'],
+        output: span.attributes['gen_ai.usage.output_tokens'],
+        finishReasons: span.attributes['gen_ai.response.finish_reasons'],
+      };
+    }
+
+    /** Runs the action nine times, from every hook that LangChain has. */
+    const everyHook = (action: () => Promise<void>) =>
+      ({
+        beforeAgent: action,
+        beforeModel: action,
+        afterModel: action,
+        afterAgent: action,
+        wrapModelCall: async (request, handler) => {
+          const response = await handler(request);
+          await action();
+          return response;
+        },
+        wrapToolCall: async (request, handler) => {
+          await action();
+          return handler(request);
+        },
+      }) satisfies Hooks;
+
+    const consume = async (stream: AsyncIterable<unknown>) => {
+      for await (const chunk of stream) assert.ok(chunk);
+    };
+    const nestedAgent = () => createAgent({ model: hookModel, tools: [] });
+    const prebuiltAgent = () => createReactAgent({ llm: hookModel, tools: [] });
+    const nestedGraph = () =>
+      new StateGraph(State)
+        .addNode('respond', async () => {
+          await callModel();
+          return { messages: [new AIMessage('graph result')] };
+        })
+        .addEdge(START, 'respond')
+        .addEdge('respond', END)
+        .compile();
+    const nestedRuns: Record<string, () => Promise<unknown>> = {
+      'createAgent invoke': () => nestedAgent().invoke(question()),
+      'createAgent stream': async () =>
+        consume(await nestedAgent().stream(question())),
+      'createAgent streamEvents': () =>
+        consume(nestedAgent().streamEvents(question(), { version: 'v2' })),
+      'createReactAgent invoke': () => prebuiltAgent().invoke(question()),
+      'createReactAgent stream': async () =>
+        consume(await prebuiltAgent().stream(question())),
+      'createReactAgent with forwarded handlers': () => {
+        const { callbacks } = getConfig();
+        assert.ok(callbacks instanceof CallbackManager);
+        return prebuiltAgent().invoke(question(), {
+          callbacks: [...callbacks.handlers],
+        });
+      },
+      'graph invoke': () => nestedGraph().invoke(input()),
+      'graph stream': async () => consume(await nestedGraph().stream(input())),
+      'suppressed graph': () =>
+        context.with(suppressTracing(context.active()), () =>
+          nestedGraph().invoke(input())
+        ),
+      'graph after disablement': () => {
+        instrumentation.disable();
+        return nestedGraph().invoke(input());
+      },
+    };
+    for (const [name, nestedRun] of Object.entries(nestedRuns)) {
+      it(`does not count the model calls of a nested run (${name})`, async () => {
+        const hooks = everyHook(async () => {
+          await nestedRun();
+        });
+        assert.deepEqual(await run(hooks), {
+          input: 30,
+          output: 12,
+          finishReasons: ['stop'],
+        });
+      });
+    }
+
+    it("counts a hook's own model calls, also after a nested run", async () => {
+      const hooks = everyHook(async () => {
+        await prebuiltAgent().invoke(question());
+        await callModel();
+      });
+      assert.deepEqual(await run(hooks), {
+        input: 30 + 9 * 1000,
+        output: 12 + 9 * 500,
+        finishReasons: ['stop'],
+      });
+    });
+
+    const removeAnswer = (messages: BaseMessage[]) =>
+      new RemoveMessage({ id: messages.at(-1)?.id ?? '' });
+    const rewriteAnswer = (keepId: boolean): Hooks => ({
+      wrapModelCall: async (request, handler) => {
+        const response = await handler(request);
+        return AIMessage.isInstance(response) && response.content
+          ? new AIMessage({
+              id: keepId ? response.id : undefined,
+              content: 'rewritten',
+            })
+          : response;
+      },
+    });
+
+    /** Calls the tool, then answers with structured output from the provider. */
+    const nativeAnswer = (): AgentOptions => {
+      const model = chatModel(history =>
+        history.at(-1)?._getType() === 'tool'
+          ? reply('{"sky":"sunny"}', [20, 7], 'stop')
+          : reply('', [10, 5], 'tool_calls', {
+              name: 'get_weather',
+              args: { input: 'Tokyo' },
+            })
+      );
+      // Newer releases read the profile, older ones know this name.
+      Object.defineProperty(model, 'profile', {
+        value: { structuredOutput: true },
+      });
+      model.getName = () => 'FakeToolCallingChatModel';
+      return {
+        model,
+        responseFormat: providerStrategy({
+          type: 'object',
+          title: 'forecast',
+          properties: { sky: { type: 'string' } },
+        }),
+      };
+    };
+
+    type Answer = [string | undefined, Hooks, AgentOptions?];
+    const answers: Record<string, Answer> = {
+      'afterModel calls a model': ['stop', { afterModel: callModel }],
+      'afterAgent calls a model': ['stop', { afterAgent: callModel }],
+      'wrapModelCall calls a model': [
+        'stop',
+        {
+          wrapModelCall: async (request, handler) => {
+            const response = await handler(request);
+            await callModel();
+            return response;
+          },
+        },
+      ],
+      'afterAgent calls a model and adds a fixed message': [
+        'stop',
+        {
+          afterAgent: async () => {
+            await callModel();
+            return { messages: [new AIMessage('fixed')] };
+          },
+        },
+      ],
+      'afterAgent adds the response of its model call': [
+        'length',
+        {
+          afterAgent: async () => ({
+            messages: [await hookModel.invoke('question')],
+          }),
+        },
+      ],
+      'afterAgent removes the answer': [
+        'stop',
+        {
+          afterAgent: async ({ messages }) => ({
+            messages: [removeAnswer(messages)],
+          }),
+        },
+      ],
+      'afterAgent calls a model and replaces the answer': [
+        'stop',
+        {
+          afterAgent: async ({ messages }) => {
+            await callModel();
+            return {
+              messages: [removeAnswer(messages), new AIMessage('fixed')],
+            };
+          },
+        },
+      ],
+      'wrapModelCall rewrites the answer and afterAgent calls a model': [
+        'stop',
+        { ...rewriteAnswer(true), afterAgent: callModel },
+      ],
+      'wrapModelCall gives the answer a new ID': ['stop', rewriteAnswer(false)],
+      'wrapModelCall gives the only response a new ID': [
+        'stop',
+        rewriteAnswer(false),
+        { model: chatModel(() => reply('sunny', [20, 7], 'stop')) },
+      ],
+      'afterAgent calls a model after an answer without a reason': [
+        undefined,
+        { afterAgent: callModel },
+        { model: chatModel(() => new AIMessage('sunny')) },
+      ],
+      'afterAgent removes a native structured answer': [
+        'stop',
+        {
+          afterAgent: async ({ messages }) => ({
+            messages: [removeAnswer(messages)],
+          }),
+        },
+        nativeAnswer(),
+      ],
+      'afterAgent removes all messages after a native structured answer': [
+        'stop',
+        {
+          afterAgent: async () => ({
+            messages: [new RemoveMessage({ id: REMOVE_ALL_MESSAGES })],
+          }),
+        },
+        nativeAnswer(),
+      ],
+      'wrapModelCall gives the answer a new ID and afterAgent removes the rest':
+        [
+          'stop',
+          {
+            ...rewriteAnswer(false),
+            afterAgent: async ({ messages }) => ({
+              messages: messages
+                .slice(0, -1)
+                .map(
+                  (message: BaseMessage) =>
+                    new RemoveMessage({ id: message.id ?? '' })
+                ),
+            }),
+          },
+        ],
+      'wrapModelCall gives the answer a new ID and afterAgent calls a model': [
+        'stop',
+        { ...rewriteAnswer(false), afterAgent: callModel },
+      ],
+      'afterAgent puts its own summary before the answer': [
+        'stop',
+        {
+          afterAgent: async ({ messages }) => ({
+            messages: [
+              new RemoveMessage({ id: REMOVE_ALL_MESSAGES }),
+              await hookModel.invoke('question'),
+              ...messages.slice(-1),
+            ],
+          }),
+        },
+      ],
+      'afterAgent calls a model after a structured response': [
+        'tool_call',
+        { afterAgent: callModel },
+        {
+          model: chatModel(() =>
+            reply('', [20, 7], 'tool_calls', {
+              name: 'forecast',
+              args: { sky: 'sunny' },
+            })
+          ),
+          responseFormat: toolStrategy({
+            type: 'object',
+            title: 'forecast',
+            properties: { sky: { type: 'string' } },
+          })[0],
+        },
+      ],
+    };
+    it('counts a model call once when its callbacks are bound and passed', async () => {
+      const hooks: Hooks = {
+        afterAgent: async () => {
+          const { callbacks } = getConfig();
+          await hookModel.withConfig({ callbacks }).invoke('q', { callbacks });
+        },
+      };
+      assert.deepEqual(await run(hooks), {
+        input: 1030,
+        output: 512,
+        finishReasons: ['stop'],
+      });
+    });
+
+    for (const [name, [expected, ...options]] of Object.entries(answers)) {
+      it(`reports the finish reason of the answer when ${name}`, async () => {
+        const { finishReasons } = await run(...options);
+        assert.deepEqual(finishReasons, expected && [expected]);
+      });
+    }
+  });
+
+  for (const [metadata, expected] of [
+    [{ finish_reason: 'length' }, 'length'],
+    [{ stop_reason: 'end_turn' }, 'stop'],
+    [{ stopReason: 'max_tokens' }, 'length'],
+    [{ finishReason: 'STOP' }, 'stop'],
+    [{ done_reason: 'stop' }, 'stop'],
+    [
+      { finish_reason: 'end_turn', normalized_finish_reason: 'content_filter' },
+      'content_filter',
+    ],
+    [
+      { finish_reason: 'pause_turn', normalized_finish_reason: 'other' },
+      'pause_turn',
+    ],
+    [{}, undefined],
+  ] as const) {
+    it(`reports ${expected} for a createAgent response with ${JSON.stringify(metadata)}`, async () => {
+      const model = new (class extends FakeChatModel {
+        override bindTools() {
+          return this;
+        }
+        override async _generate() {
+          const message = new AIMessage({
+            content: 'hello',
+            response_metadata: { ...metadata },
+          });
+          return { generations: [{ text: '', message }] };
+        }
+      })({});
+      await createAgent({ model, tools: [] }).invoke({
+        messages: [new HumanMessage('hello')],
+      });
+      const [span] = getTestSpans();
+      assert.deepEqual(
+        span.attributes['gen_ai.response.finish_reasons'],
+        expected && [expected]
+      );
+      assert.ok(!('gen_ai.usage.input_tokens' in span.attributes));
+      assert.ok(!('gen_ai.usage.output_tokens' in span.attributes));
+    });
+  }
 
   it('preserves createAgent failures, suppression, and disabled behavior', async () => {
     const failure = new TypeError('private failure');

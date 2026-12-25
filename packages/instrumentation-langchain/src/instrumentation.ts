@@ -45,7 +45,14 @@ import {
   snapshotInputMessages,
 } from './content';
 import { addToolCallbacks, getToolContext } from './tool-callbacks';
-import { addGraphCallbacks, getGraphContext } from './graph-callbacks';
+import {
+  addGraphCallbacks,
+  excludeFromParentAgent,
+  getFinishReason,
+  getGraphContext,
+  isManager,
+  type AgentModelCalls,
+} from './graph-callbacks';
 import {
   trackAgentComposition,
   trackReactAgentFactory,
@@ -474,10 +481,12 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                   module,
                   'ensureLangGraphConfig',
                   trackFactory((result, _receiver, args) => {
+                    // Nodes pass one configuration, only graph runs pass two.
                     if (!isRecord(args[1])) return;
                     const configure = graphConfigurations.get(args[1]);
                     graphConfigurations.delete(args[1]);
                     try {
+                      if (isRecord(result)) excludeFromParentAgent(result);
                       configure?.(result);
                     } catch {
                       this._diag.warn(
@@ -689,13 +698,6 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                     'Unsupported normalized graph configuration'
                   );
                 const callbacks = ownValue(config, 'callbacks');
-                function isManager(value: unknown): value is CallbackManager {
-                  return (
-                    isRecord(value) &&
-                    typeof value.copy === 'function' &&
-                    Array.isArray(value.handlers)
-                  );
-                }
                 if (
                   callbacks !== undefined &&
                   !Array.isArray(callbacks) &&
@@ -716,6 +718,12 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                   ) === 'span_only'
                     ? new WeakSet<object>()
                     : undefined;
+                const modelCalls: AgentModelCalls = {
+                  usage: {},
+                  finishReasons: new Map(),
+                  step: -Infinity,
+                  responses: [],
+                };
                 const graphCallbacks = addGraphCallbacks(
                   configured,
                   manager,
@@ -736,6 +744,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                           agent.input,
                           runConfig,
                           parentContext,
+                          modelCalls,
                           generatedMessages
                         );
                         end = run.end;
@@ -760,7 +769,8 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
                   },
                   (output, failure) => end?.(output, failure),
                   owner._diag,
-                  generatedMessages
+                  generatedMessages,
+                  agent ? modelCalls : undefined
                 );
                 config.callbacks = graphCallbacks;
               });
@@ -1187,6 +1197,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     input: unknown,
     options: unknown,
     parentContext: Context,
+    modelCalls: AgentModelCalls,
     generatedMessages?: WeakSet<object>
   ) {
     const telemetry = this._getTelemetry();
@@ -1209,11 +1220,14 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     return {
       context: invocation.getContext(),
       end: (output: unknown, failure?: { error: unknown }) => {
+        invocation.setUsage(modelCalls.usage);
         if (failure) {
           invocation.fail({ errorType: this._errorType(failure.error) });
           return;
         }
         try {
+          const finishReason = getFinishReason(modelCalls, output);
+          if (finishReason) invocation.setFinishReasons([finishReason]);
           if (invocation.shouldCaptureContent()) {
             // The final agent state also contains input and intermediate tool
             // messages. Only its final answer is agent output.

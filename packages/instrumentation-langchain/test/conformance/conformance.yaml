@@ -25,6 +25,9 @@ scenarios:
           count: 1
           attributes:
             gen_ai.agent.name: test_agent
+            gen_ai.response.finish_reasons: [stop]
+            gen_ai.usage.input_tokens: 10
+            gen_ai.usage.output_tokens: 5
             gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"hello"}]}]'
             gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"text","content":"hello"}]}]'
             error.type: {present: false}
