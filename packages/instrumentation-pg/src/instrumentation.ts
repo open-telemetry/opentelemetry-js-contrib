@@ -117,6 +117,9 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
         enableTraceContextPropagation: own.getBoolean(
           'enable_trace_context_propagation'
         ),
+        skipQueryTextSanitization: own.getBoolean(
+          'skip_query_text_sanitization'
+        ),
       }),
     });
 
@@ -427,8 +430,12 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
         };
 
         if (queryConfig?.text) {
-          attributes[ATTR_DB_OPERATION_NAME] =
-            utils.parseNormalizedOperationName(queryConfig?.text);
+          const operationName = utils.parseNormalizedOperationName(
+            queryConfig.text
+          );
+          if (operationName) {
+            attributes[ATTR_DB_OPERATION_NAME] = operationName;
+          }
         }
 
         const recordDuration = () => {
@@ -586,7 +593,7 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
           }
           span.setStatus({
             code: SpanStatusCode.ERROR,
-            message: utils.getErrorMessage(e),
+            message: utils.sanitizedErrorMessage(e),
           });
           span.end();
           throw e;
@@ -619,7 +626,7 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
                 }
                 span.setStatus({
                   code: SpanStatusCode.ERROR,
-                  message: error.message,
+                  message: utils.sanitizedErrorMessage(error),
                 });
                 recordDuration();
                 span.end();

@@ -41,6 +41,7 @@ import {
 import { PgConnectionHookInformation, PgInstrumentationConfig } from './types';
 import type * as pgTypes from 'pg';
 import { safeExecuteInTheMiddle } from '@opentelemetry/instrumentation';
+import { sanitizeSql } from '@opentelemetry/sql-common';
 import { SpanNames } from './enums/SpanNames';
 
 /**
@@ -66,33 +67,40 @@ export function getQuerySpanName(
   dbName: string | undefined,
   queryConfig?: { text: string; name?: unknown }
 ) {
-  // NB: when the query config is invalid, we omit the dbName too, so that
-  // someone (or some tool) reading the span name doesn't misinterpret the
-  // dbName as being a prepared statement or sql commit name.
+  // NB: when there is nothing to put before the dbName, we omit the dbName too,
+  // so that someone (or some tool) reading the span name doesn't misinterpret
+  // the dbName as being a prepared statement or sql command name.
   if (!queryConfig) return SpanNames.QUERY_PREFIX;
 
   // Either the name of a prepared statement; or an attempted parse
-  // of the SQL command, normalized to uppercase; or unknown.
+  // of the SQL command, normalized to uppercase; or empty if unknown.
   const command =
     typeof queryConfig.name === 'string' && queryConfig.name
       ? queryConfig.name
       : parseNormalizedOperationName(queryConfig.text);
+  if (!command) return SpanNames.QUERY_PREFIX;
 
   return `${SpanNames.QUERY_PREFIX}:${command}${dbName ? ` ${dbName}` : ''}`;
 }
 
-export function parseNormalizedOperationName(queryText: string) {
-  // Trim the query text to handle leading/trailing whitespace
-  const trimmedQuery = queryText.trim();
-  const indexOfFirstSpace = trimmedQuery.indexOf(' ');
-  let sqlCommand =
-    indexOfFirstSpace === -1
-      ? trimmedQuery
-      : trimmedQuery.slice(0, indexOfFirstSpace);
-  sqlCommand = sqlCommand.toUpperCase();
+const LEADING_KEYWORD = /^[\s(]*([A-Za-z]+)/;
 
-  // Handle query text being "COMMIT;", which has an extra semicolon before the space.
-  return sqlCommand.endsWith(';') ? sqlCommand.slice(0, -1) : sqlCommand;
+/**
+ * Returns the leading word of a statement, in upper case, or an empty string if
+ * it does not start with one. This is the command when the statement is valid.
+ * Safe to use where the query text is not: the result never includes the
+ * contents of a quoted literal or any part of a comment.
+ */
+export function parseNormalizedOperationName(queryText: string) {
+  // Comments are left to the sanitizer because they nest, which a pattern
+  // cannot follow. They do not count towards the limit, so a small one is enough
+  // to reach the first word.
+  const match =
+    LEADING_KEYWORD.exec(queryText) ??
+    LEADING_KEYWORD.exec(
+      sanitizeSql(queryText, { dialect: 'postgresql', maxLength: 64 })
+    );
+  return match ? match[1].toUpperCase() : '';
 }
 
 export function parseAndMaskConnectionString(connectionString: string): string {
@@ -223,6 +231,57 @@ export function shouldSkipInstrumentation(
   );
 }
 
+function defaultQueryTextSanitizationHook(query: string): string {
+  return sanitizeSql(query, { dialect: 'postgresql' });
+}
+
+/**
+ * Resolves the value for the `db.query.text` attribute, returning undefined
+ * when the attribute should be left off the span. The text is returned unchanged
+ * when `skipQueryTextSanitization` is true, and otherwise passed through the
+ * configured hook or the default. Whether the query is parameterized is left to
+ * the caller to consider.
+ */
+export function sanitizeQueryText(
+  text: string,
+  instrumentationConfig: PgInstrumentationConfig
+): string | undefined {
+  // Compared strictly so that a value of the wrong type, such as the string
+  // 'false', leaves sanitization on.
+  if (instrumentationConfig.skipQueryTextSanitization === true) {
+    return text;
+  }
+
+  const hook =
+    instrumentationConfig.queryTextSanitizationHook ??
+    defaultQueryTextSanitizationHook;
+
+  // A hook that fails is treated as a refusal to record the text. Falling back to
+  // the raw text would turn a bug in the hook into a data leak.
+  let sanitized: unknown;
+  try {
+    sanitized = hook(text);
+  } catch (err) {
+    diag.warn(
+      'Error running queryTextSanitizationHook, omitting the db.query.text attribute',
+      err
+    );
+    return undefined;
+  }
+
+  if (typeof sanitized !== 'string') {
+    // The value may be a promise, whose rejection would otherwise go unhandled
+    // and could end the process.
+    Promise.resolve(sanitized).catch(() => {});
+    diag.warn(
+      'queryTextSanitizationHook returned a non-string value (it must be synchronous), omitting the db.query.text attribute'
+    );
+    return undefined;
+  }
+
+  return sanitized === '' ? undefined : sanitized;
+}
+
 // Create a span from our normalized queryConfig object,
 // or return a basic span if no queryConfig was given/could be created.
 export function handleConfigQuery(
@@ -241,13 +300,30 @@ export function handleConfigQuery(
     attributes: getSemanticAttributesFromConnection(connectionParameters),
   });
 
-  if (!queryConfig) {
+  // A span that is not recording drops its attributes, so computing them would be
+  // wasted work.
+  if (!queryConfig || !span.isRecording()) {
     return span;
   }
 
   // Set attributes
   if (queryConfig.text) {
-    span.setAttribute(ATTR_DB_QUERY_TEXT, queryConfig.text);
+    // An empty array is not a parameterized call: nothing travels beside the
+    // text, so the text has no assurance of having been kept free of values.
+    const isParameterized =
+      Array.isArray(queryConfig.values) && queryConfig.values.length > 0;
+
+    // Only the default is withheld from parameterized text, which the
+    // semantic conventions advise against sanitizing. A hook is an explicit
+    // request to decide what gets recorded, so it sees every query.
+    const recordAsIs =
+      isParameterized && !instrumentationConfig.queryTextSanitizationHook;
+    const queryText = recordAsIs
+      ? queryConfig.text
+      : sanitizeQueryText(queryConfig.text, instrumentationConfig);
+    if (queryText !== undefined) {
+      span.setAttribute(ATTR_DB_QUERY_TEXT, queryText);
+    }
   }
 
   if (
@@ -327,7 +403,7 @@ export function patchCallback(
       }
       span.setStatus({
         code: SpanStatusCode.ERROR,
-        message: err.message,
+        message: sanitizedErrorMessage(err),
       });
     } else {
       handleExecutionResult(instrumentationConfig, span, res);
@@ -450,10 +526,33 @@ export type ObjectWithText = {
 };
 
 /**
- * Generates a sanitized message for the error.
- * Only includes the error type and PostgreSQL error code, omitting any sensitive details.
+ * Messages of errors that `pg` raises itself on the way to running a query.
+ */
+const FIXED_CLIENT_MESSAGES: ReadonlySet<unknown> = new Set([
+  'A query must have either text or a name. Supplying neither is unsupported.',
+  'Client has encountered a connection error and is not queryable',
+  'Client was closed and is not queryable',
+  'Client was passed a null or undefined query',
+  'Connection terminated',
+  'Connection terminated unexpectedly',
+  'Query read timeout',
+  'Query values must be an array',
+]);
+
+/**
+ * Returns a message for the error that is safe to record: the original message
+ * if it is one of the fixed messages of the `pg` client, and otherwise only the
+ * error type and code.
  */
 export function sanitizedErrorMessage(error: unknown): string {
+  // Only an exact match shows that a message carries no data. The absence of a
+  // code does not, because errors raised while reading a result have none and
+  // can quote the values being read.
+  const message = (error as any)?.message;
+  if ((error as any)?.code == null && FIXED_CLIENT_MESSAGES.has(message)) {
+    return message;
+  }
+
   const name = (error as any)?.name ?? 'PostgreSQLError';
   const code = (error as any)?.code ?? 'UNKNOWN';
 
