@@ -212,7 +212,8 @@ export class RouterInstrumentation extends InstrumentationBase {
     };
 
     const wrappedNext: Router.NextFunction = err => {
-      if (err) {
+      // 'route' and 'router' are router's control-flow signals, not errors
+      if (err && err !== 'route' && err !== 'router') {
         span.recordException(err);
       }
       if (!spanEnded) {
