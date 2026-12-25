@@ -5,9 +5,6 @@ runner: genai-conformance
 instrumented_library: openai
 instrumentation_library: '@opentelemetry/instrumentation-openai'
 
-weaver:
-  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@f6929856c11c99f2c39fd66456cecc3251ac5f44[model]
-
 server:
   run: genai-mock-server --port ${PORT}
 
