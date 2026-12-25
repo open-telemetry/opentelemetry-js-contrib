@@ -5,15 +5,10 @@ runner: genai-conformance
 instrumented_library: openai
 instrumentation_library: '@opentelemetry/instrumentation-openai'
 
-weaver:
-  registry: https://github.com/open-telemetry/semantic-conventions-genai.git@f6929856c11c99f2c39fd66456cecc3251ac5f44[model]
-
 server:
   run: genai-mock-server --port ${PORT}
 
 env:
-  OPENAI_BASE_URL: ${MOCK_SERVER_URL}/v1
-  OPENAI_API_KEY: test
   OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
 
 scenarios:
@@ -28,6 +23,7 @@ scenarios:
           attributes:
             gen_ai.operation.name: chat
             gen_ai.provider.name: openai
+            gen_ai.request.model: gpt-4o-mini
             gen_ai.input.messages: {present: false}
             gen_ai.output.messages: {present: false}
     metrics:
@@ -51,6 +47,7 @@ scenarios:
           attributes:
             gen_ai.operation.name: chat
             gen_ai.provider.name: openai
+            gen_ai.request.model: gpt-4o-mini
             gen_ai.system_instructions: '[{"type":"text","content":"Keep it short."}]'
             gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"hello"}]}]'
             gen_ai.output.messages: {present: true}
@@ -101,4 +98,205 @@ scenarios:
             gen_ai.provider.name: openai
             gen_ai.request.encoding_formats: {present: false}
     metrics: *embeddings_metrics
+    events: []
+
+  chat_stream_no_content:
+    run: node openai.cjs chat-stream
+    spans:
+      - match: &stream_span
+          type: gen_ai.client.inference
+          kind: CLIENT
+          name: chat gpt-4o-mini
+        expect:
+          count: 1
+          attributes:
+            <<: &chat_stream_success
+              <<: &stream_request
+                gen_ai.operation.name: chat
+                gen_ai.provider.name: openai
+                gen_ai.request.model: gpt-4o-mini
+                gen_ai.request.stream: true
+              gen_ai.response.model: gpt-4o-mini
+              gen_ai.response.id: chatcmpl-mock-stream-001
+              gen_ai.response.finish_reasons: [stop]
+              gen_ai.response.time_to_first_chunk: {present: true}
+              gen_ai.usage.input_tokens: 25
+              gen_ai.usage.output_tokens: 6
+              error.type: {present: false}
+            gen_ai.system_instructions: {present: false}
+            gen_ai.input.messages: {present: false}
+            gen_ai.output.messages: {present: false}
+    metrics: &chat_stream_metrics
+      - gen_ai.client.inference.duration
+      - gen_ai.client.inference.time_to_first_chunk
+      - gen_ai.client.inference.time_per_output_chunk
+      - gen_ai.client.inference.operation.input_tokens
+      - gen_ai.client.inference.operation.output_tokens
+      - gen_ai.client.inference.usage.input_tokens
+      - gen_ai.client.inference.usage.output_tokens
+    events: []
+
+  chat_stream_span_only:
+    run: node openai.cjs chat-stream
+    env: &span_only
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
+    spans:
+      - match: *stream_span
+        expect:
+          count: 1
+          attributes:
+            <<: *chat_stream_success
+            gen_ai.input.messages: &stream_input '[{"role":"user","parts":[{"type":"text","content":"otel-conformance-private-stream-prompt"}]}]'
+            gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"text","content":"This is a mock streamed response."}],"finish_reason":"stop"}]'
+    metrics: *chat_stream_metrics
+    events: []
+
+  chat_stream_early_exit:
+    run: node openai.cjs chat-stream-break
+    env: *span_only
+    expected_violations:
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.usage.input_tokens
+          operation: chat
+        reason: The consumer cancels before the provider sends final usage data.
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.usage.output_tokens
+          operation: chat
+        reason: The consumer cancels before the provider sends final usage data.
+    spans:
+      - match: *stream_span
+        expect:
+          count: 1
+          attributes:
+            <<: *stream_request
+            gen_ai.response.model: gpt-4o-mini
+            gen_ai.response.id: chatcmpl-mock-stream-001
+            gen_ai.response.finish_reasons: [interrupted]
+            gen_ai.response.time_to_first_chunk: {present: true}
+            gen_ai.usage.input_tokens: {present: false}
+            gen_ai.usage.output_tokens: {present: false}
+            error.type: {present: false}
+            gen_ai.input.messages: *stream_input
+            gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"text","content":"This is "}],"finish_reason":"interrupted"}]'
+    metrics:
+      - gen_ai.client.inference.duration
+      - gen_ai.client.inference.time_to_first_chunk
+      - gen_ai.client.inference.time_per_output_chunk
+      - gen_ai.client.inference.operation.input_tokens
+      - gen_ai.client.inference.operation.output_tokens
+    events: []
+
+  chat_stream_request_error:
+    run: node openai.cjs chat-stream-request-error
+    expected_violations:
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.response.id
+          operation: chat
+        reason: The request is rejected before the provider returns a response.
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.response.model
+          operation: chat
+        reason: The request is rejected before the provider returns a response.
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.usage.input_tokens
+          operation: chat
+        reason: The request is rejected before the provider returns usage data.
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.usage.output_tokens
+          operation: chat
+        reason: The request is rejected before the provider returns usage data.
+    spans:
+      - match: *stream_span
+        expect:
+          count: 1
+          attributes:
+            <<: *stream_request
+            gen_ai.response.model: {present: false}
+            gen_ai.response.id: {present: false}
+            gen_ai.response.finish_reasons: [error]
+            gen_ai.response.time_to_first_chunk: {present: false}
+            gen_ai.usage.input_tokens: {present: false}
+            gen_ai.usage.output_tokens: {present: false}
+            gen_ai.output.messages: {present: false}
+            error.type: mock_rejected
+    metrics:
+      - gen_ai.client.inference.duration
+      - gen_ai.client.inference.operation.input_tokens
+      - gen_ai.client.inference.operation.output_tokens
+    events: []
+
+  chat_stream_provider_error:
+    run: node openai.cjs chat-stream-error
+    env: *span_only
+    expected_violations:
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.usage.input_tokens
+          operation: chat
+        reason: The provider fails before the final usage chunk is sent.
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.usage.output_tokens
+          operation: chat
+        reason: The provider fails before the final usage chunk is sent.
+    spans:
+      - match: *stream_span
+        expect:
+          count: 1
+          attributes:
+            <<: *stream_request
+            gen_ai.response.model: gpt-4o-mini
+            gen_ai.response.id: chatcmpl-mock-error
+            gen_ai.response.finish_reasons: [error]
+            gen_ai.response.time_to_first_chunk: {present: true}
+            gen_ai.usage.input_tokens: {present: false}
+            gen_ai.usage.output_tokens: {present: false}
+            gen_ai.input.messages: *stream_input
+            gen_ai.output.messages: {present: false}
+            error.type: mock_stream_failure
+    metrics:
+      - gen_ai.client.inference.duration
+      - gen_ai.client.inference.time_to_first_chunk
+      - gen_ai.client.inference.operation.input_tokens
+      - gen_ai.client.inference.operation.output_tokens
+    events: []
+
+  responses_stream_span_only:
+    run: node openai.cjs responses-stream
+    env: *span_only
+    spans:
+      - match: *stream_span
+        expect:
+          count: 1
+          attributes:
+            <<: *stream_request
+            gen_ai.response.model: gpt-4o-mini
+            gen_ai.response.finish_reasons: [stop]
+            gen_ai.response.time_to_first_chunk: {present: true}
+            gen_ai.usage.input_tokens: 25
+            gen_ai.usage.output_tokens: 12
+            gen_ai.usage.cache_read.input_tokens: 5
+            gen_ai.usage.cache_write.input_tokens: 8
+            gen_ai.usage.reasoning.output_tokens: 3
+            error.type: {present: false}
+            gen_ai.system_instructions: '[{"type":"text","content":"Keep it short."}]'
+            gen_ai.input.messages: *stream_input
+            gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"text","content":"This is a response from the mock server."}],"finish_reason":"stop"}]'
+    metrics:
+      - gen_ai.client.inference.duration
+      - gen_ai.client.inference.time_to_first_chunk
+      - gen_ai.client.inference.time_per_output_chunk
+      - gen_ai.client.inference.operation.input_tokens
+      - gen_ai.client.inference.operation.output_tokens
+      - gen_ai.client.inference.usage.input_tokens
+      - gen_ai.client.inference.usage.output_tokens
+      - gen_ai.client.inference.usage.cache_read.input_tokens
+      - gen_ai.client.inference.usage.cache_write.input_tokens
+      - gen_ai.client.inference.usage.reasoning.output_tokens
     events: []
