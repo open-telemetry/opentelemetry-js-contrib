@@ -3,9 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { Middleware, ParameterizedContext, DefaultState } from 'koa';
-import type { RouterParamContext } from '@koa/router';
-import * as KoaRouter from '@koa/router';
+import type { KoaContext, KoaMiddleware } from '../src/internal-types';
+import * as routerModule from '@koa/router';
 import { context, trace, Span } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import * as testUtils from '@opentelemetry/contrib-test-utils';
@@ -19,8 +18,7 @@ import {
   ATTR_EXCEPTION_MESSAGE,
 } from '@opentelemetry/semantic-conventions';
 
-type KoaContext = ParameterizedContext<DefaultState, RouterParamContext>;
-type KoaMiddleware = Middleware<DefaultState, KoaContext>;
+const KoaRouter = routerModule.default ?? routerModule;
 
 import { KoaInstrumentation } from '../src';
 const plugin = new KoaInstrumentation();
@@ -29,7 +27,6 @@ import * as assert from 'assert';
 import * as koa from 'koa';
 import * as http from 'http';
 import * as sinon from 'sinon';
-import * as semver from 'semver';
 import { AddressInfo } from 'net';
 import { KoaLayerType, KoaRequestInfo } from '../src/types';
 import { AttributeNames } from '../src/enums/AttributeNames';
@@ -53,12 +50,6 @@ const httpRequest = {
     });
   },
 };
-
-const LIB_VERSION = require('@koa/router/package.json').version;
-const NODE_VERSION = process.version;
-const isrouterCompat =
-  semver.lt(LIB_VERSION, '13.0.0') ||
-  (semver.gte(LIB_VERSION, '13.0.0') && semver.gte(NODE_VERSION, '18.0.0'));
 
 describe('Koa Instrumentation', function () {
   const memoryExporter = new InMemorySpanExporter();
@@ -138,12 +129,6 @@ describe('Koa Instrumentation', function () {
     };
 
   describe('Instrumenting @koa/router calls', function () {
-    before(function () {
-      if (!isrouterCompat) {
-        this.skip();
-      }
-    });
-
     it('should create a child span for middlewares (string route)', async () => {
       const rootSpan = tracer.startSpan('rootSpan');
       const rpcMetadata: RPCMetadata = { type: RPCType.HTTP, span: rootSpan };
@@ -633,12 +618,6 @@ describe('Koa Instrumentation', function () {
   });
 
   describe('Using requestHook', function () {
-    before(function () {
-      if (!isrouterCompat) {
-        this.skip();
-      }
-    });
-
     it('should ignore requestHook which throws exception', async () => {
       const rootSpan = tracer.startSpan('rootSpan');
       const rpcMetadata = { type: RPCType.HTTP, span: rootSpan };
@@ -774,8 +753,7 @@ describe('Koa Instrumentation', function () {
     });
   });
 
-  const itFn = isrouterCompat ? it : it.skip;
-  itFn('should work with ESM usage', async () => {
+  it('should work with ESM usage', async () => {
     await testUtils.runTestFixture({
       cwd: __dirname,
       argv: ['fixtures/use-koa.mjs'],
