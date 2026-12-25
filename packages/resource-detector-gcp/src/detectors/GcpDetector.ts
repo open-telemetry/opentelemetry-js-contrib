@@ -84,18 +84,25 @@ async function detect(): Promise<Resource> {
     return emptyResource();
   }
 
-  // Note the order of these if checks is significant with more specific resources coming
-  // first. E.g. Cloud Functions gen2 are executed in Cloud Run so it must be checked first.
+  // Check platform-guaranteed environment variables before FUNCTION_TARGET,
+  // which can be baked into Functions Framework / buildpack images or set by users.
+  // Cloud Run functions (including Cloud Functions 2nd gen) run as Cloud Run services
+  // and set both K_CONFIGURATION and FUNCTION_TARGET, whereas Cloud Functions (1st gen)
+  // set FUNCTION_TARGET and K_SERVICE without K_CONFIGURATION.
   if (await gke.onGke()) {
     return await gkeResource();
-  } else if (await faas.onCloudFunctions()) {
-    return await cloudFunctionsResource();
   } else if (await faas.onCloudRun()) {
     return await cloudRunResource();
   } else if (await faas.onCloudRunJob()) {
     return await cloudRunJobResource();
+  } else if (await faas.onCloudRunWorkerPool()) {
+    return await cloudRunWorkerPoolResource();
+  } else if (await faas.onCloudRunInstance()) {
+    return await cloudRunInstanceResource();
   } else if (await gae.onAppEngine()) {
     return await gaeResource();
+  } else if (await faas.onCloudFunctions()) {
+    return await cloudFunctionsResource();
   } else if (await gce.onGce()) {
     return await gceResource();
   }
@@ -157,6 +164,36 @@ async function cloudRunJobResource(): Promise<Resource> {
   );
 }
 
+async function cloudRunWorkerPoolResource(): Promise<Resource> {
+  const [faasName, faasVersion] = await Promise.all([
+    faas.cloudRunWorkerPoolName(),
+    faas.cloudRunWorkerPoolRevision(),
+  ]);
+
+  const extraAttrs: GcpResourceAttributes = {};
+  if (faasVersion !== undefined) {
+    extraAttrs[ATTR_FAAS_VERSION] = faasVersion;
+  }
+
+  return await faasResource(
+    CLOUD_PLATFORM_VALUE_GCP_CLOUD_RUN,
+    faasName,
+    extraAttrs,
+    'workerPools'
+  );
+}
+
+async function cloudRunInstanceResource(): Promise<Resource> {
+  const faasName = await faas.cloudRunInstanceName();
+
+  return await faasResource(
+    CLOUD_PLATFORM_VALUE_GCP_CLOUD_RUN,
+    faasName,
+    {},
+    'instances'
+  );
+}
+
 async function cloudFunctionsResource(): Promise<Resource> {
   const [faasName, faasVersion] = await Promise.all([
     faas.faasName(),
@@ -177,7 +214,7 @@ async function faasResource(
   cloudPlatform: string,
   faasName: string,
   extraAttrs: GcpResourceAttributes,
-  cloudRunCollection?: 'services' | 'jobs'
+  cloudRunCollection?: 'services' | 'jobs' | 'workerPools' | 'instances'
 ): Promise<Resource> {
   const [faasInstance, faasCloudRegion, projectId] = await Promise.all([
     faas.faasInstance(),
