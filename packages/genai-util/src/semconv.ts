@@ -631,6 +631,8 @@ export const METRIC_GEN_AI_CLIENT_INVOKE_AGENT_DURATION =
   'gen_ai.client.invoke_agent.duration' as const;
 export const METRIC_GEN_AI_EXECUTE_TOOL_DURATION =
   'gen_ai.execute_tool.duration' as const;
+export const METRIC_GEN_AI_RETRIEVAL_DURATION =
+  'gen_ai.retrieval.duration' as const;
 
 // ============================================================================
 // Events

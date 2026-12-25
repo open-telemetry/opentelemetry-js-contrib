@@ -5,8 +5,9 @@
 
 This module provides automatic instrumentation for local agent invocations in
 [`langchain`](https://www.npmjs.com/package/langchain), composed workflows and tool execution in
-[`@langchain/core`](https://www.npmjs.com/package/@langchain/core), and application-defined
-workflows in [`@langchain/langgraph`](https://www.npmjs.com/package/@langchain/langgraph).
+[`@langchain/core`](https://www.npmjs.com/package/@langchain/core), application-defined
+workflows in [`@langchain/langgraph`](https://www.npmjs.com/package/@langchain/langgraph),
+and in-memory document retrieval in [`@langchain/classic`](https://www.npmjs.com/package/@langchain/classic).
 
 Compatible with OpenTelemetry JS API and SDK `1.0+`.
 
@@ -20,6 +21,7 @@ npm install --save @opentelemetry/instrumentation-langchain
 
 - [`langchain`](https://www.npmjs.com/package/langchain) versions `>=1.0.0 <2` for `createAgent().invoke()`
 - [`@langchain/core`](https://www.npmjs.com/package/@langchain/core) versions `>=1.0.0 <2`
+- [`@langchain/classic`](https://www.npmjs.com/package/@langchain/classic) versions `>=1.0.0 <2` for `MemoryVectorStore.asRetriever()`
 - [`@langchain/langgraph`](https://www.npmjs.com/package/@langchain/langgraph) versions `>=1.0.0 <2`,
   with a Core version satisfying the graph SDK's peer dependencies.
 
@@ -184,6 +186,19 @@ Each invocation has its own callback-local state, so completion callbacks for
 skipped runs are ignored even if their run IDs or callback managers are reused.
 Runnable `.asTool()` adapters
 that emit only chain callbacks do not gain tool spans from this slice.
+
+### In-memory document retrieval
+
+`MemoryVectorStore.asRetriever().invoke(query)` creates one `INTERNAL`
+`retrieval` span and records `gen_ai.retrieval.duration` in seconds. Both
+similarity and maximum marginal relevance searches use this boundary, including
+when the retriever runs inside a composed workflow. The span records the
+requested `gen_ai.retrieval.top_k` and sets `error.type` on failure.
+
+Query text and retrieved document IDs are opt-in. The retriever returns
+documents without scores. Document bodies, embeddings, filters and metadata
+are never recorded by this operation. Direct vector-store calls and retrievers
+backed by other stores are not instrumented.
 
 ### Local agent invocation
 
@@ -408,9 +423,9 @@ Tool spans additionally use `gen_ai.tool.name`, `gen_ai.tool.description`,
 by `@opentelemetry/genai-util`. The late ToolMessage call-ID mapping also uses
 that package's shared `ATTR_GEN_AI_TOOL_CALL_ID` constant.
 
-### Tool, graph, and agent conformance
+### Tool, graph, agent, and retrieval conformance
 
-The tool, graph, and agent scenarios use the upstream
+The tool, graph, agent, and retrieval scenarios use the upstream
 [semantic-conventions-conformance runner](https://github.com/open-telemetry/semantic-conventions-conformance/tree/main/tools/gen-ai/runner),
 not a package-specific validation framework. Install that runner and its
 pinned Weaver executable, build this package, then run:
@@ -420,7 +435,7 @@ npm run test:conformance --workspace @opentelemetry/instrumentation-langchain
 ```
 
 The scenario registry is pinned in `test/conformance/conformance.yaml`.
-The scenarios execute real offline tools, graphs, and agents and export spans and metrics through
+The scenarios execute real offline tools, graphs, agents, and in-memory retrievers and export spans and metrics through
 OTLP/gRPC to Weaver. They cover capture disabled, capture enabled and execution
 failure, graph streaming, and tool results whose JSON serialization is not an object. Reports are
 written under the package's ignored `coverage` directory.
