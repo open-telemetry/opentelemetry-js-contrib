@@ -92,18 +92,21 @@ const CONFIG = {
   idleTimeoutMillis: 10000,
 };
 
+class TestPoolClient extends pg.Client {
+  constructor() {
+    super(CONFIG);
+  }
+}
+
 function createNamedPool(name: string, max?: number) {
-  const connectionString = `postgresql://${encodeURIComponent(
-    CONFIG.user
-  )}:${encodeURIComponent(CONFIG.password)}@${CONFIG.host}:${CONFIG.port}/${encodeURIComponent(
-    CONFIG.database
-  )}`;
-  return new pgPool({
-    ...CONFIG,
-    connectionString,
-    host: name,
-    ...(max === undefined ? {} : { max }),
-  });
+  return new pgPool(
+    {
+      ...CONFIG,
+      host: name,
+      ...(max === undefined ? {} : { max }),
+    },
+    TestPoolClient as unknown as typeof pg.Client
+  );
 }
 
 function getTestPoolName(pool: pgPool<pg.Client>) {
