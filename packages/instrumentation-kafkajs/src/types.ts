@@ -32,4 +32,10 @@ export interface KafkaJsInstrumentationConfig extends InstrumentationConfig {
 
   /** hook for adding custom attributes before consumer message is processed */
   consumerHook?: KafkaConsumerCustomAttributeFunction;
+
+  /**
+   * How `eachMessage` process spans relate to the message creation context.
+   * Defaults to `parent`.
+   */
+  processSpanCreationContext?: 'parent' | 'link';
 }

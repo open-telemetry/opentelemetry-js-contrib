@@ -9,6 +9,7 @@ import {
   context,
   Counter,
   Histogram,
+  isSpanContextValid,
   Link,
   propagation,
   ROOT_CONTEXT,
@@ -407,16 +408,28 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
         ...args: Parameters<EachMessageHandler>
       ): Promise<void> {
         const payload = args[0];
+        const consumerContext =
+          instrumentation.getConfig().processSpanCreationContext === 'link'
+            ? context.active()
+            : undefined;
+        // Clear the consumer span during extraction so it cannot become a message link.
         const propagatedContext: Context = propagation.extract(
-          ROOT_CONTEXT,
+          consumerContext ? trace.deleteSpan(consumerContext) : ROOT_CONTEXT,
           payload.message.headers,
           bufferTextMapGetter
         );
+        const creationSpanContext = consumerContext
+          ? trace.getSpanContext(propagatedContext)
+          : undefined;
         const span = instrumentation._startConsumerSpan({
           topic: payload.topic,
           message: payload.message,
           operationType: MESSAGING_OPERATION_TYPE_VALUE_PROCESS,
-          ctx: propagatedContext,
+          ctx: consumerContext ?? propagatedContext,
+          link:
+            creationSpanContext && isSpanContextValid(creationSpanContext)
+              ? { context: creationSpanContext }
+              : undefined,
           kafkaClient,
           attributes: {
             [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: String(
