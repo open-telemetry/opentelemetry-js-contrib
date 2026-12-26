@@ -32,6 +32,7 @@ import {
   addSpanSource,
   endSpan,
   getOperation,
+  getSourceFromLocation,
   isPromise,
   wrapFieldResolver,
   wrapFields,
@@ -332,7 +333,7 @@ export class GraphQLInstrumentation extends InstrumentationBase<GraphQLInstrumen
             const operation = getOperation(result);
             if (!operation) {
               span.updateName(SpanNames.SCHEMA_PARSE);
-            } else if (result.loc) {
+            } else if (result.loc && config.recordDocument === undefined) {
               addSpanSource(span, result.loc, config.allowValues);
             }
           }
@@ -418,7 +419,14 @@ export class GraphQLInstrumentation extends InstrumentationBase<GraphQLInstrumen
     }
 
     if (processedArgs.document?.loc) {
-      addSpanSource(span, processedArgs.document.loc, config.allowValues);
+      if (config.recordDocument === true) {
+        span.setAttribute(
+          AttributeNames.DOCUMENT,
+          getSourceFromLocation(processedArgs.document.loc, config.allowValues)
+        );
+      } else if (config.recordDocument === undefined) {
+        addSpanSource(span, processedArgs.document.loc, config.allowValues);
+      }
     }
 
     if (processedArgs.variableValues && config.allowValues) {
