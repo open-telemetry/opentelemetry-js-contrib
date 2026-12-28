@@ -214,8 +214,8 @@ function startAgentInvocation(
 }
 
 /**
- * Records aggregated token usage and optional output messages on a completed
- * `LocalAgentInvocation`.
+ * Records aggregated token usage, finish reasons, and optional output messages
+ * on a completed `LocalAgentInvocation`.
  */
 function finalizeAgentInvocation(
   invocation: LocalAgentInvocation,
