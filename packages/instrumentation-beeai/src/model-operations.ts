@@ -302,6 +302,11 @@ export function createChatOperationSpec(
             isCacheHit
           );
         },
+        onFailure: targetAgent
+          ? () => {
+              targetAgent.finishReasons = [];
+            }
+          : undefined,
       };
     },
   };
@@ -416,6 +421,13 @@ function finalizeChatInvocation(
   coalesceOutputMessages = true,
   isCacheHit = false
 ): void {
+  if (enclosingAgent) {
+    // Clear any finish reasons from an earlier turn; use `[]` rather than
+    // `undefined` so `finalizeAgentInvocation` knows a direct model call
+    // settled and skips the `result.iterations` fallback.
+    enclosingAgent.finishReasons = [];
+  }
+
   const chatOutput =
     isStructured && isRecord(result) && isRecord(result.output)
       ? result.output
@@ -491,9 +503,14 @@ function finalizeChatInvocation(
         !coalesceOutputMessages && outputMessages && outputMessages.length > 1
           ? outputMessages.length
           : 1;
-      invocation.setFinishReasons(
-        Array.from({ length: choiceCount }, () => finishReason)
+      const finishReasons = Array.from(
+        { length: choiceCount },
+        () => finishReason
       );
+      invocation.setFinishReasons(finishReasons);
+      if (enclosingAgent) {
+        enclosingAgent.finishReasons = finishReasons;
+      }
     }
 
     // Only record the message text/parts on the span when content capture is enabled.
