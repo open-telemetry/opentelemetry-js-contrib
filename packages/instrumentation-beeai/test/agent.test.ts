@@ -1132,5 +1132,125 @@ describe('BeeAIInstrumentation - BaseAgent', () => {
         'length',
       ]);
     });
+
+    it('clears previous finish_reasons when the final model call omits finishReason', async () => {
+      const weatherTool = new DynamicTool({
+        name: 'get_weather',
+        description: 'Returns weather for a city',
+        inputSchema: z.object({ city: z.string() }),
+        handler: async input =>
+          new StringToolOutput(`Sunny, 25C in ${input.city}`),
+      });
+
+      const llm = new MockChatModel({
+        modelId: 'llama3.1',
+        providerId: 'ollama',
+        responses: [
+          () =>
+            new ChatModelOutput(
+              [
+                new AssistantMessage(
+                  [
+                    'Thought: I need to check the weather in Rome.',
+                    'Function Name: get_weather',
+                    'Function Input: {"city":"Rome"}',
+                  ].join('\n')
+                ),
+              ],
+              { promptTokens: 40, completionTokens: 20, totalTokens: 60 },
+              'tool-calls'
+            ),
+          () =>
+            new ChatModelOutput(
+              [
+                new AssistantMessage(
+                  [
+                    'Thought: I have the weather information.',
+                    'Final Answer: It is Sunny and 25C in Rome.',
+                  ].join('\n')
+                ),
+              ],
+              { promptTokens: 65, completionTokens: 15, totalTokens: 80 },
+              undefined
+            ),
+        ],
+      });
+
+      const agent = new ReActAgent({
+        llm,
+        memory: new UnconstrainedMemory(),
+        tools: [weatherTool],
+        stream: false,
+      });
+
+      const response = await agent.run({
+        prompt: 'What is the weather in Rome?',
+      });
+      expect(response.result.text).toBe('It is Sunny and 25C in Rome.');
+
+      const spans = getTestSpans();
+      const chatSpans = spans.filter(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_CHAT
+      );
+      const agentSpan = spans.find(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT
+      );
+
+      expect(chatSpans).toHaveLength(2);
+      expect(
+        chatSpans[0].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]
+      ).toEqual(['tool_call']);
+      expect(
+        chatSpans[1].attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]
+      ).toBeUndefined();
+      expect(agentSpan).toBeDefined();
+      expect(
+        agentSpan!.attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]
+      ).toBeUndefined();
+
+      resetMemoryExporter();
+
+      // The `result.iterations` fallback must also omit finish_reasons when the
+      // final iteration has no finishReason rather than falling back to an earlier turn.
+      class FinalMissingIterationAgent extends BaseAgent<
+        { prompt: string },
+        {
+          result: AssistantMessage;
+          iterations: Array<{ raw: { finishReason?: string } }>;
+        }
+      > {
+        public emitter = Emitter.root.child({
+          namespace: ['agent', 'iterations_missing_final'],
+          creator: this,
+        });
+        public memory = new UnconstrainedMemory();
+
+        protected async _run() {
+          return {
+            result: new AssistantMessage('Done without final finishReason'),
+            iterations: [{ raw: { finishReason: 'tool-calls' } }, { raw: {} }],
+          };
+        }
+
+        override loadSnapshot() {}
+      }
+
+      const fallbackAgent = new FinalMissingIterationAgent();
+      await fallbackAgent.run({ prompt: 'fallback-missing-final' });
+
+      const fallbackSpan = getTestSpans().find(
+        s =>
+          s.attributes[ATTR_GEN_AI_OPERATION_NAME] ===
+          GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT
+      );
+      expect(fallbackSpan).toBeDefined();
+      expect(
+        fallbackSpan!.attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS]
+      ).toBeUndefined();
+    });
   });
 });

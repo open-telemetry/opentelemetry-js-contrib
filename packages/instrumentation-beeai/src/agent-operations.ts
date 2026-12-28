@@ -262,8 +262,10 @@ function finalizeAgentInvocation(
     }
   }
 
-  if (activeRecord?.finishReasons && activeRecord.finishReasons.length > 0) {
-    invocation.setFinishReasons(activeRecord.finishReasons);
+  if (activeRecord?.finishReasons !== undefined) {
+    if (activeRecord.finishReasons.length > 0) {
+      invocation.setFinishReasons(activeRecord.finishReasons);
+    }
   } else if (isRecord(result) && Array.isArray(result.iterations)) {
     for (let i = result.iterations.length - 1; i >= 0; i--) {
       const iter = result.iterations[i];
@@ -271,8 +273,8 @@ function finalizeAgentInvocation(
         const mapped = mapFinishReason(iter.raw.finishReason);
         if (mapped) {
           invocation.setFinishReasons([mapped]);
-          break;
         }
+        break;
       }
     }
   }

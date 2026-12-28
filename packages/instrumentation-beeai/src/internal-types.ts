@@ -152,7 +152,11 @@ export interface ActiveAgentRun extends BaseActiveRun {
   /**
    * Finish reasons recorded by the most recent direct child `ChatModel`
    * invocation during this agent run, propagated onto `gen_ai.response.finish_reasons`
-   * when the agent completes.
+   * when the agent completes. Remains `undefined` until a direct child
+   * `ChatModel` call settles, and is set to `[]` when the most recent call
+   * settled without a finish reason so `finalizeAgentInvocation` does not
+   * retain a stale reason from an earlier turn or fall back to
+   * `result.iterations`.
    */
   finishReasons?: FinishReason[];
 
