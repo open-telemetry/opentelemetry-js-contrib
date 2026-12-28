@@ -411,6 +411,26 @@ describe('Bedrock Runtime extractors', () => {
               {
                 type: 'content_block_delta',
                 index: 0,
+                delta: { type: 'text_delta', text: '' },
+              },
+              {
+                type: 'content_block_delta',
+                index: 0,
+                delta: { type: 'thinking_delta', thinking: '' },
+              },
+              {
+                type: 'content_block_delta',
+                index: 0,
+                delta: { type: 'signature_delta', signature: 'sig-123' },
+              },
+              {
+                type: 'content_block_delta',
+                index: 0,
+                delta: { type: 'input_json_delta', partial_json: '' },
+              },
+              {
+                type: 'content_block_delta',
+                index: 0,
                 delta: { type: 'text_delta', text: 'Hel' },
               },
               {
@@ -457,6 +477,89 @@ describe('Bedrock Runtime extractors', () => {
   });
 
   describe('ConverseStream', () => {
+    it('excludes empty and signature-only deltas from chunk timing metrics', async () => {
+      const exporter = new InMemoryMetricExporter(
+        AggregationTemporality.CUMULATIVE
+      );
+      const reader = new PeriodicExportingMetricReader({
+        exporter,
+        exportIntervalMillis: 60_000,
+      });
+      const meterProvider = new MeterProvider({ readers: [reader] });
+      const timedHandler = new TelemetryHandler({
+        instrumentationName: 'bedrock-converse-timing-test',
+        instrumentationVersion: '0.0.0',
+        meterProvider,
+      });
+      const invocation = timedHandler.startInference({
+        providerName: 'aws.bedrock',
+        requestModel: 'converse-timing-model',
+        operationName: 'chat',
+      });
+
+      await consume(
+        wrapConverseStream(
+          timedHandler,
+          streamOf([
+            { messageStart: { role: 'assistant' } },
+            {
+              contentBlockDelta: { contentBlockIndex: 0, delta: { text: '' } },
+            },
+            {
+              contentBlockDelta: {
+                contentBlockIndex: 0,
+                delta: { reasoningContent: { text: '' } },
+              },
+            },
+            {
+              contentBlockDelta: {
+                contentBlockIndex: 0,
+                delta: { reasoningContent: { signature: 'sig-123' } },
+              },
+            },
+            {
+              contentBlockDelta: {
+                contentBlockIndex: 0,
+                delta: { toolUse: { input: '' } },
+              },
+            },
+            {
+              contentBlockDelta: {
+                contentBlockIndex: 0,
+                delta: { reasoningContent: { text: 'Think' } },
+              },
+            },
+            {
+              contentBlockDelta: {
+                contentBlockIndex: 1,
+                delta: { text: 'Hi' },
+              },
+            },
+            { messageStop: { stopReason: 'end_turn' } },
+            { metadata: { usage: { inputTokens: 5, outputTokens: 2 } } },
+          ]),
+          invocation,
+          false
+        )
+      );
+
+      await meterProvider.forceFlush();
+      const count = (name: string) =>
+        exporter
+          .getMetrics()
+          .flatMap(rm => rm.scopeMetrics)
+          .flatMap(sm => sm.metrics)
+          .filter(m => m.descriptor.name === name)
+          .flatMap(m =>
+            m.dataPointType === DataPointType.HISTOGRAM ? m.dataPoints : []
+          )
+          .reduce((total, point) => total + point.value.count, 0);
+      // Two non-empty deltas ('Think' and 'Hi'): one first chunk, one interval.
+      expect(count('gen_ai.client.inference.time_to_first_chunk')).toBe(1);
+      expect(count('gen_ai.client.inference.time_per_output_chunk')).toBe(1);
+      await meterProvider.shutdown();
+    });
+
     it('keeps usage and partial output when the stream fails', async () => {
       const { invocation, span } = startInference();
       const stream = wrapConverseStream(

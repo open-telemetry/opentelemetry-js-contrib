@@ -94,6 +94,49 @@ class ContentBlocks {
   }
 }
 
+function hasConverseDeltaOutput(delta: unknown): boolean {
+  if (!isRecord(delta)) return false;
+  if (typeof delta.text === 'string' && delta.text.length > 0) return true;
+  if (
+    isRecord(delta.toolUse) &&
+    typeof delta.toolUse.input === 'string' &&
+    delta.toolUse.input.length > 0
+  ) {
+    return true;
+  }
+  if (isRecord(delta.reasoningContent)) {
+    if (
+      typeof delta.reasoningContent.text === 'string' &&
+      delta.reasoningContent.text.length > 0
+    ) {
+      return true;
+    }
+    if (
+      delta.reasoningContent.redactedContent instanceof Uint8Array &&
+      delta.reasoningContent.redactedContent.byteLength > 0
+    ) {
+      return true;
+    }
+  }
+  return isRecord(delta.image);
+}
+
+function hasAnthropicDeltaOutput(delta: unknown): boolean {
+  if (!isRecord(delta)) return false;
+  if (delta.type === 'thinking_delta') {
+    return typeof delta.thinking === 'string' && delta.thinking.length > 0;
+  }
+  if (delta.type === 'input_json_delta') {
+    return (
+      typeof delta.partial_json === 'string' && delta.partial_json.length > 0
+    );
+  }
+  if (delta.type === 'signature_delta') {
+    return false;
+  }
+  return typeof delta.text === 'string' && delta.text.length > 0;
+}
+
 /**
  * Telemetry accumulated while a stream is consumed. It is flushed onto the
  * invocation when the stream ends and also when it fails, so that usage and
@@ -121,7 +164,7 @@ class StreamState {
   processConverseEvent(event: Record<string, any>): boolean {
     const carriesOutput =
       isRecord(event.contentBlockStart?.start?.toolUse) ||
-      isRecord(event.contentBlockDelta?.delta);
+      hasConverseDeltaOutput(event.contentBlockDelta?.delta);
     if (isRecord(event.messageStart) && event.messageStart.role) {
       this.role = event.messageStart.role;
     }
@@ -344,7 +387,7 @@ export function wrapInvokeModelStream(
       }
       case 'content_block_delta': {
         const delta = data.delta;
-        if (isRecord(delta)) carriesOutput = true;
+        if (hasAnthropicDeltaOutput(delta)) carriesOutput = true;
         if (!captureContent || !isRecord(delta)) break;
         const index = data.index ?? 0;
         if (
