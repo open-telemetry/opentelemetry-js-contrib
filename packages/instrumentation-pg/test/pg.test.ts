@@ -1197,6 +1197,36 @@ describe('pg', () => {
       });
     });
 
+    it('should not replace a Submittable query object when addSqlCommenterCommentToQueries=true is specified', () => {
+      instrumentation.setConfig({
+        addSqlCommenterCommentToQueries: true,
+      });
+
+      class TestSubmittable {
+        text: string;
+        constructor(text: string) {
+          this.text = text;
+        }
+        submit() {}
+      }
+
+      const span = tracer.startSpan('test span');
+      context.with(trace.setSpan(context.active(), span), () => {
+        const submittable = new TestSubmittable('COPY t FROM STDIN');
+        const result = client.query(submittable as unknown as pg.Submittable);
+
+        assert.strictEqual(result, submittable);
+
+        const [finishedSpan] = memoryExporter.getFinishedSpans();
+        assert.ok(finishedSpan);
+
+        const executedQueries = getExecutedQueries();
+        assert.strictEqual(executedQueries.length, 1);
+        assert.strictEqual(executedQueries[0], submittable);
+        assert.strictEqual(executedQueries[0].text, 'COPY t FROM STDIN');
+      });
+    });
+
     it('should not generate traces for client.query() when requireParentSpan=true is specified', done => {
       instrumentation.setConfig({
         requireParentSpan: true,
