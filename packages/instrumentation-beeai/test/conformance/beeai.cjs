@@ -4,15 +4,16 @@
  */
 
 /**
- * Offline driver script invoked by `otel-conformance` (configured in
+ * Conformance driver script invoked by `otel-conformance` (configured in
  * `conformance.yaml`) to emit OTLP telemetry from the compiled
  * `@opentelemetry/instrumentation-beeai` CommonJS bundle (`../../dist/index.cjs`)
  * for Weaver semantic-convention validation.
  *
  * Sets up OpenTelemetry trace and metric providers exporting over OTLP gRPC,
- * manually instruments `beeai-framework`, executes one scenario backed by
- * in-process mock chat/embedding models (no network calls or API keys needed),
- * and shuts down the providers so telemetry is flushed before exit.
+ * instruments `beeai-framework`, executes one scenario backed by real
+ * `OpenAIChatModel` / `OpenAIEmbeddingModel` clients against `genai-mock-server`
+ * (`OPENAI_API_ENDPOINT`), and shuts down the providers so telemetry is flushed
+ * before exit.
  *
  * Usage (run via `npm run test:conformance -w @opentelemetry/instrumentation-beeai`):
  *   node beeai.cjs [agent|chat|embeddings|tool]  (defaults to `tool`)
@@ -50,20 +51,13 @@ async function main() {
   instrumentation.setTracerProvider(tracing);
   instrumentation.setMeterProvider(metering);
 
-  const bee = require('beeai-framework');
-  instrumentation.manuallyInstrument(bee);
-
   const {
-    DummyChatModel,
-  } = require('beeai-framework/adapters/dummy/backend/chat');
+    OpenAIChatModel,
+  } = require('beeai-framework/adapters/openai/backend/chat');
   const {
-    DummyEmbeddingModel,
-  } = require('beeai-framework/adapters/dummy/backend/embedding');
-  const { ChatModelOutput } = require('beeai-framework/backend/chat');
-  const {
-    AssistantMessage,
-    UserMessage,
-  } = require('beeai-framework/backend/message');
+    OpenAIEmbeddingModel,
+  } = require('beeai-framework/adapters/openai/backend/embedding');
+  const { UserMessage } = require('beeai-framework/backend/message');
   const { ReActAgent } = require('beeai-framework/agents/react/agent');
   const {
     UnconstrainedMemory,
@@ -71,63 +65,26 @@ async function main() {
   const { DynamicTool, StringToolOutput } = require('beeai-framework');
   const { z } = require('zod');
 
-  class TestChatModel extends DummyChatModel {
-    constructor(text) {
-      super('llama3.1');
-      this._text = text;
-    }
-    get providerId() {
-      return 'ollama';
-    }
-    async _create() {
-      const msg = new AssistantMessage(this._text);
-      msg.id = 'resp_123';
-      return new ChatModelOutput(
-        [msg],
-        { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
-        'stop'
-      );
-    }
-    async *_createStream() {
-      yield await this._create();
-    }
-  }
-
-  class TestEmbeddingModel extends DummyEmbeddingModel {
-    constructor() {
-      super('nomic-embed-text');
-    }
-    get providerId() {
-      return 'ollama';
-    }
-    async _create(input) {
-      return {
-        values: input.values,
-        embeddings: input.values.map(() => [0.1, 0.2, 0.3]),
-        usage: { tokens: 10 },
-      };
-    }
-  }
-
   const mode = process.argv[2] || 'tool';
   try {
     if (mode === 'agent') {
-      const llm = new TestChatModel(
-        'Thought: Ready.\nFinal Answer: Final response'
-      );
+      const llm = new OpenAIChatModel('gpt-4o-mini');
       const agent = new ReActAgent({
         llm,
         memory: new UnconstrainedMemory(),
         tools: [],
       });
       const res = await agent.run({ prompt: 'hello' });
-      assert.equal(res.result.text, 'Final response');
+      assert.equal(res.result.text, 'This is a mock streamed response.');
     } else if (mode === 'chat') {
-      const llm = new TestChatModel('chat response');
+      const llm = new OpenAIChatModel('gpt-4o-mini');
       const res = await llm.create({ messages: [new UserMessage('hello')] });
-      assert.equal(res.getTextContent(), 'chat response');
+      assert.equal(
+        res.getTextContent(),
+        'This is a response from the mock server.'
+      );
     } else if (mode === 'embeddings') {
-      const embedder = new TestEmbeddingModel();
+      const embedder = new OpenAIEmbeddingModel('text-embedding-3-small');
       const res = await embedder.create({ values: ['hello'] });
       assert.equal(res.embeddings.length, 1);
     } else {
