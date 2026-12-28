@@ -263,17 +263,21 @@ function finalizeAgentInvocation(
   }
 
   if (activeRecord?.finishReasons !== undefined) {
+    // A direct ChatModel call settled; use its finish reasons (`[]` means none, so omit).
     if (activeRecord.finishReasons.length > 0) {
       invocation.setFinishReasons(activeRecord.finishReasons);
     }
   } else if (isRecord(result) && Array.isArray(result.iterations)) {
+    // No direct ChatModel call was observed; fall back to the last iteration with raw output.
     for (let i = result.iterations.length - 1; i >= 0; i--) {
       const iter = result.iterations[i];
+      // Skip iterations without a raw model response; inspect only the final one.
       if (isRecord(iter) && isRecord(iter.raw)) {
         const mapped = mapFinishReason(iter.raw.finishReason);
         if (mapped) {
           invocation.setFinishReasons([mapped]);
         }
+        // Stop at the final model output so a missing reason doesn't fall back to an earlier turn.
         break;
       }
     }
