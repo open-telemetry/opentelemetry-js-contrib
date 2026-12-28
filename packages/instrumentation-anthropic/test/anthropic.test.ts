@@ -1044,4 +1044,41 @@ describe('Anthropic instrumentation', function () {
       metrics.get('gen_ai.client.inference.time_per_output_chunk')?.length
     ).toBe(1);
   });
+
+  it('preserves Symbol.asyncDispose on the wrapped stream iterator', async () => {
+    const asyncDisposeSymbol: symbol | undefined = (
+      Symbol as { readonly asyncDispose?: symbol }
+    ).asyncDispose;
+    if (!asyncDisposeSymbol) {
+      return;
+    }
+
+    await withCassette('anthropic-messages-create-streaming.json', async () => {
+      const stream = await createRecordingClient().messages.create({
+        ...requestBody,
+        stream: true,
+      });
+
+      const iterator = stream[
+        Symbol.asyncIterator
+      ]() as AsyncIterator<unknown> & {
+        [key: symbol]: (() => Promise<void>) | undefined;
+      };
+      const dispose = iterator[asyncDisposeSymbol];
+      expect(typeof dispose).toBe('function');
+
+      const first = await iterator.next();
+      expect(first.done).toBe(false);
+
+      await dispose!.call(iterator);
+      expect(stream.controller.signal.aborted).toBe(true);
+    });
+
+    const spans = getTestSpans();
+    expect(spans).toHaveLength(1);
+    expect(spans[0].status.code).not.toBe(SpanStatusCode.ERROR);
+    expect(spans[0].attributes['gen_ai.response.finish_reasons']).toEqual([
+      'interrupted',
+    ]);
+  });
 });

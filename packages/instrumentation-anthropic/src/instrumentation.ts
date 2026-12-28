@@ -514,11 +514,21 @@ export class AnthropicInstrumentation extends InstrumentationBase<AnthropicInstr
     // `Stream.tee()` calls `iterator()` directly, bypassing
     // `Symbol.asyncIterator`, so wrap the internal iterator method.
     this._wrap(stream, 'iterator', originalIterator => {
+      let hasAsyncDispose = false;
+      const asyncDisposeSymbol: symbol | undefined = (
+        Symbol as { readonly asyncDispose?: symbol }
+      ).asyncDispose;
       // Call with the stream as receiver: `iterator` is an own-property closure
       // in current SDK versions, but the supported range is `>=0.65.0 <0.134.0`.
       const observed: AsyncIterable<unknown> = {
-        [Symbol.asyncIterator]: () =>
-          this._observeIterator(originalIterator.call(stream), state, signal),
+        [Symbol.asyncIterator]: () => {
+          const original = originalIterator.call(stream);
+          hasAsyncDispose =
+            asyncDisposeSymbol !== undefined &&
+            typeof (original as Record<symbol, unknown>)[asyncDisposeSymbol] ===
+              'function';
+          return this._observeIterator(original, state, signal);
+        },
       };
       // A helper stream is not finished when its events run out: the helper
       // still has to turn them into a final message, and reports its events
@@ -532,7 +542,24 @@ export class AnthropicInstrumentation extends InstrumentationBase<AnthropicInstr
               if (state.aborted) this._failWithAbort(state);
             },
           });
-      return () => iterable[Symbol.asyncIterator]();
+      return () => {
+        hasAsyncDispose = false;
+        const wrapped = iterable[Symbol.asyncIterator]();
+        if (
+          hasAsyncDispose &&
+          asyncDisposeSymbol !== undefined &&
+          !(asyncDisposeSymbol in wrapped)
+        ) {
+          Object.defineProperty(wrapped, asyncDisposeSymbol, {
+            configurable: true,
+            writable: true,
+            value: async function (this: AsyncIterator<unknown>) {
+              await this.return?.();
+            },
+          });
+        }
+        return wrapped;
+      };
     });
 
     // A stream that is abandoned without ever being iterated would otherwise
