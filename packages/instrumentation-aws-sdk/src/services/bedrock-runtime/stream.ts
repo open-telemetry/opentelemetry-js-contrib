@@ -2,10 +2,13 @@
  * Copyright The OpenTelemetry Authors
  * SPDX-License-Identifier: Apache-2.0
  */
-import type {
-  InferenceInvocation,
-  MessagePart,
-  TelemetryHandler,
+import {
+  GEN_AI_FINISH_REASON_VALUE_ERROR,
+  GEN_AI_FINISH_REASON_VALUE_INTERRUPTED,
+  type InferenceInvocation,
+  type MessagePart,
+  type StreamEnd,
+  type TelemetryHandler,
 } from '@opentelemetry/genai-util';
 import {
   firstDefined,
@@ -225,7 +228,7 @@ class StreamState {
     return carriesOutput;
   }
 
-  flush(invocation: InferenceInvocation): void {
+  flush(invocation: InferenceInvocation, streamEnd?: StreamEnd): void {
     const finishReason = mapFinishReason(this.stopReason);
     if (finishReason) invocation.setFinishReasons([finishReason]);
     invocation.setUsage(
@@ -245,8 +248,16 @@ class StreamState {
         parts = [{ type: 'text', content: this.text.join('') }];
       }
       if (parts.length > 0 || finishReason) {
+        const missingReason =
+          streamEnd === 'interrupted'
+            ? GEN_AI_FINISH_REASON_VALUE_INTERRUPTED
+            : GEN_AI_FINISH_REASON_VALUE_ERROR;
         invocation.addOutputMessages([
-          { role: this.role, parts, finish_reason: finishReason ?? 'error' },
+          {
+            role: this.role,
+            parts,
+            finish_reason: finishReason ?? missingReason,
+          },
         ]);
       }
     }
@@ -267,12 +278,11 @@ function wrapStream<TChunk>(
   // count towards the chunk timing metrics.
   onChunk: (chunk: TChunk) => boolean
 ): AsyncIterable<TChunk> {
-  const flush = () => state.flush(invocation);
   return handler.wrapAsyncStream(stream, {
     invocation,
     onChunk,
-    onEnd: flush,
-    onError: flush,
+    onEnd: streamEnd => state.flush(invocation, streamEnd),
+    onError: () => state.flush(invocation),
   });
 }
 
@@ -360,12 +370,19 @@ export function wrapInvokeModelStream(
         break;
       }
       case 'content_block_start': {
-        if (data.content_block?.type === 'tool_use') carriesOutput = true;
-        if (!captureContent) break;
+        const block = data.content_block;
+        if (
+          isRecord(block) &&
+          (block.type === 'tool_use' ||
+            (block.type === 'redacted_thinking' &&
+              typeof block.data === 'string' &&
+              block.data.length > 0))
+        ) {
+          carriesOutput = true;
+        }
+        if (!captureContent || !isRecord(block)) break;
         const index = data.index ?? 0;
         blocks.touch(index);
-        const block = data.content_block;
-        if (!isRecord(block)) break;
         if (block.type === 'tool_use') {
           blocks.tools.set(index, {
             id: block.id,

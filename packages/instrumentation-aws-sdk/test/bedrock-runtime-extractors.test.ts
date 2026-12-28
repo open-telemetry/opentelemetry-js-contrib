@@ -406,39 +406,52 @@ describe('Bedrock Runtime extractors', () => {
               {
                 type: 'content_block_start',
                 index: 0,
+                content_block: { type: 'redacted_thinking', data: '' },
+              },
+              {
+                type: 'content_block_start',
+                index: 1,
+                content_block: {
+                  type: 'redacted_thinking',
+                  data: 'opaque-reasoning',
+                },
+              },
+              {
+                type: 'content_block_start',
+                index: 2,
                 content_block: { type: 'text', text: '' },
               },
               {
                 type: 'content_block_delta',
-                index: 0,
+                index: 2,
                 delta: { type: 'text_delta', text: '' },
               },
               {
                 type: 'content_block_delta',
-                index: 0,
+                index: 2,
                 delta: { type: 'thinking_delta', thinking: '' },
               },
               {
                 type: 'content_block_delta',
-                index: 0,
+                index: 2,
                 delta: { type: 'signature_delta', signature: 'sig-123' },
               },
               {
                 type: 'content_block_delta',
-                index: 0,
+                index: 2,
                 delta: { type: 'input_json_delta', partial_json: '' },
               },
               {
                 type: 'content_block_delta',
-                index: 0,
+                index: 2,
                 delta: { type: 'text_delta', text: 'Hel' },
               },
               {
                 type: 'content_block_delta',
-                index: 0,
+                index: 2,
                 delta: { type: 'text_delta', text: 'lo' },
               },
-              { type: 'content_block_stop', index: 0 },
+              { type: 'content_block_stop', index: 2 },
               {
                 type: 'message_delta',
                 delta: { stop_reason: 'end_turn' },
@@ -469,9 +482,9 @@ describe('Bedrock Runtime extractors', () => {
             m.dataPointType === DataPointType.HISTOGRAM ? m.dataPoints : []
           )
           .reduce((total, point) => total + point.value.count, 0);
-      // Two text deltas: one first chunk, one interval between them.
+      // One non-empty redacted_thinking start + two text deltas: 1 first chunk, 2 intervals.
       expect(count('gen_ai.client.inference.time_to_first_chunk')).toBe(1);
-      expect(count('gen_ai.client.inference.time_per_output_chunk')).toBe(1);
+      expect(count('gen_ai.client.inference.time_per_output_chunk')).toBe(2);
       await meterProvider.shutdown();
     });
   });
@@ -558,6 +571,47 @@ describe('Bedrock Runtime extractors', () => {
       expect(count('gen_ai.client.inference.time_to_first_chunk')).toBe(1);
       expect(count('gen_ai.client.inference.time_per_output_chunk')).toBe(1);
       await meterProvider.shutdown();
+    });
+
+    it('records interrupted on both finish_reasons and captured output messages when the caller stops reading early', async () => {
+      const { invocation, span } = startInference();
+      const stream = wrapConverseStream(
+        handler,
+        streamOf([
+          { messageStart: { role: 'assistant' } },
+          {
+            contentBlockDelta: {
+              contentBlockIndex: 0,
+              delta: { text: 'Partial' },
+            },
+          },
+          {
+            contentBlockDelta: {
+              contentBlockIndex: 0,
+              delta: { text: ' unread' },
+            },
+          },
+        ]),
+        invocation,
+        true
+      );
+
+      for await (const event of stream) {
+        if ('contentBlockDelta' in event) break;
+      }
+
+      const recorded = span();
+      expect(recorded.status.code).not.toBe(SpanStatusCode.ERROR);
+      expect(recorded.attributes['gen_ai.response.finish_reasons']).toEqual([
+        'interrupted',
+      ]);
+      expect(outputMessages(recorded)).toEqual([
+        {
+          role: 'assistant',
+          parts: [{ type: 'text', content: 'Partial' }],
+          finish_reason: 'interrupted',
+        },
+      ]);
     });
 
     it('keeps usage and partial output when the stream fails', async () => {
