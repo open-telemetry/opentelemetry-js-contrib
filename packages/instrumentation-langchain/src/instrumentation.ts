@@ -665,15 +665,10 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       throw error;
     }
     try {
-      void result.then(documents => {
-        try {
-          active.setDocuments(documents);
-        } catch {
-          this._diag.warn('LangChain: could not extract retrieval documents');
-        } finally {
-          active.stop();
-        }
-      }, fail);
+      void result.then(
+        documents => active.setDocuments(documents).stop(),
+        fail
+      );
     } catch {
       this._diag.warn('LangChain: could not observe retrieval result');
       active.stop();

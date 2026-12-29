@@ -48,6 +48,35 @@ describe('RetrievalInvocation', () => {
     }
   });
 
+  it('omits documents on failure and skips nullish inputs on success', async () => {
+    const ctx = createTestTelemetryContext();
+    try {
+      const handler = new TelemetryHandler({
+        instrumentationName: 'test',
+        instrumentationVersion: '1.0.0',
+        tracerProvider: ctx.tracerProvider,
+        config: { captureContent: 'span_only' },
+      });
+      const failed = handler.startRetrieval({});
+      assert.equal(failed.setDocuments([{ id: 'private' }]), failed);
+      failed.fail({ errorType: 'Error' });
+      handler.startRetrieval({}).setDocuments(null).stop();
+      handler.startRetrieval({}).setDocuments(undefined).stop();
+      handler
+        .startRetrieval({})
+        .setDocuments([null, { id: 'a' }, undefined, { id: 'b' }])
+        .stop();
+      assert.deepEqual(
+        ctx.memoryExporter
+          .getFinishedSpans()
+          .map(span => span.attributes['gen_ai.retrieval.documents']),
+        [undefined, undefined, undefined, [{ id: 'a' }, { id: 'b' }]]
+      );
+    } finally {
+      await ctx.shutdown();
+    }
+  });
+
   it('records only document IDs and finite scores, without invoking document serialization', async () => {
     const ctx = createTestTelemetryContext();
     try {
