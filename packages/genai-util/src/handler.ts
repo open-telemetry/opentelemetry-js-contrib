@@ -19,6 +19,7 @@ import {
 } from '@opentelemetry/api';
 import { getStringFromEnv } from '@opentelemetry/core';
 import {
+  CONTENT_CAPTURE_MODE,
   ENV_GENAI_CAPTURE_CONTENT,
   parseContentCaptureMode,
 } from './environment-variables';
@@ -256,7 +257,7 @@ export class TelemetryHandler {
           ? parseContentCaptureMode(envVal, this._diag)
           : undefined;
     }
-    return this._cachedEnvMode ?? 'no_content';
+    return this._cachedEnvMode ?? CONTENT_CAPTURE_MODE.NO_CONTENT;
   }
 
   /**
@@ -264,7 +265,7 @@ export class TelemetryHandler {
    * definitions, tool calls, etc.) should be captured.
    */
   public shouldCaptureContent(): boolean {
-    return this.getContentCaptureMode() !== 'no_content';
+    return this.getContentCaptureMode() !== CONTENT_CAPTURE_MODE.NO_CONTENT;
   }
 
   /**

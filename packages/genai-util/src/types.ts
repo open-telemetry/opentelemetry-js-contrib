@@ -80,6 +80,11 @@ export type TokenCountsByModality = Partial<Record<TokenModality, number>>;
 export type ToolType = 'function' | 'extension' | 'datastore' | (string & {});
 
 /**
+ * Transfer mode for an agent-to-agent transfer tool call (`gen_ai.transfer.mode`).
+ */
+export type TransferMode = 'pass_control' | 'return_to_caller' | (string & {});
+
+/**
  * Represents the content type requested by the client or produced by the operation.
  *
  * Corresponds to `gen_ai.output.type`.
@@ -546,9 +551,16 @@ export interface EmbeddingInvocationOptions extends CommonInvocationOptions {
 
 /**
  * Options for starting a tool execution invocation.
+ *
+ * The handler writes `transferMode` and `transferTargetName` when the span ends
+ * so `setTransfer()` can override the mode and replace or clear the target.
+ * Samplers cannot see these attributes at span creation.
  */
 export interface ToolInvocationOptions extends CommonInvocationOptions {
-  /** Name of the tool being executed (`gen_ai.tool.name`). */
+  /**
+   * Name of the tool being executed (`gen_ai.tool.name`).
+   * Blank or whitespace-only names fall back to `'unknown'`.
+   */
   toolName: string;
   /**
    * Operation name (`gen_ai.operation.name`). Defaults to `'execute_tool'`.
@@ -566,6 +578,10 @@ export interface ToolInvocationOptions extends CommonInvocationOptions {
   conversationId?: string;
   /** Human-readable name of the agent executing the tool (`gen_ai.agent.name`). */
   agentName?: string;
+  /** Transfer mode when the tool transfers control to another agent (`gen_ai.transfer.mode`). */
+  transferMode?: TransferMode;
+  /** Target agent name when the tool transfers control (`gen_ai.transfer.target.name`). */
+  transferTargetName?: string;
 }
 
 /**

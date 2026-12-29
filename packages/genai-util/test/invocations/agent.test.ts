@@ -522,6 +522,22 @@ describe('AgentInvocation', () => {
       );
     });
 
+    it('should set request options after span start via setRequestOptions', () => {
+      const handler = new TelemetryHandler({
+        instrumentationName: 'test-instrumentation',
+        instrumentationVersion: '1.0.0',
+        tracerProvider: ctx.tracerProvider,
+      });
+      const inv = handler.startLocalAgent({ agentName: 'OptsAgent' });
+      inv.setRequestOptions({ temperature: 0.3, maxTokens: 128 });
+      inv.stop();
+      inv.setRequestOptions({ temperature: 0.9, maxTokens: 999 });
+
+      const [span] = ctx.memoryExporter.getFinishedSpans();
+      assert.strictEqual(span.attributes[ATTR_GEN_AI_REQUEST_TEMPERATURE], 0.3);
+      assert.strictEqual(span.attributes[ATTR_GEN_AI_REQUEST_MAX_TOKENS], 128);
+    });
+
     it('should record gen_ai.invoke_agent.duration, inference_calls, and tool_calls metrics', async () => {
       const handler = new TelemetryHandler({
         instrumentationName: 'test-instrumentation',

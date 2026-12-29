@@ -8,6 +8,18 @@ import { getStringFromEnv } from '@opentelemetry/core';
 import type { ContentCaptureMode } from './types';
 
 /**
+ * Supported content capture modes.
+ *
+ * NOTE: Event-based modes (`event_only`, `span_and_event`) from the GenAI
+ * semantic conventions are not yet supported because `@opentelemetry/api-logs`
+ * is not stable.
+ */
+export const CONTENT_CAPTURE_MODE = {
+  NO_CONTENT: 'no_content',
+  SPAN_ONLY: 'span_only',
+} as const;
+
+/**
  * Environment variable controlling capture of GenAI content (prompts,
  * completions, system instructions, tool definitions, tool call arguments and
  * results, etc.).
@@ -29,28 +41,28 @@ export function parseContentCaptureMode(
   diagLogger: DiagLogger = diag
 ): ContentCaptureMode {
   if (value === undefined || value === null) {
-    return 'no_content';
+    return CONTENT_CAPTURE_MODE.NO_CONTENT;
   }
 
   if (typeof value !== 'string') {
     diagLogger.warn(
       'Invalid GenAI content capture mode; defaulting to no_content'
     );
-    return 'no_content';
+    return CONTENT_CAPTURE_MODE.NO_CONTENT;
   }
 
   const strVal = value.trim().toLowerCase();
   switch (strVal) {
-    case 'span_only':
-      return 'span_only';
-    case 'no_content':
+    case CONTENT_CAPTURE_MODE.SPAN_ONLY:
+      return CONTENT_CAPTURE_MODE.SPAN_ONLY;
+    case CONTENT_CAPTURE_MODE.NO_CONTENT:
     case '':
-      return 'no_content';
+      return CONTENT_CAPTURE_MODE.NO_CONTENT;
     default:
       diagLogger.warn(
         'Invalid GenAI content capture mode; defaulting to no_content'
       );
-      return 'no_content';
+      return CONTENT_CAPTURE_MODE.NO_CONTENT;
   }
 }
 
@@ -92,5 +104,5 @@ export function getContentCaptureMode(
   if (envVal !== undefined) {
     return parseContentCaptureMode(envVal, diagLogger);
   }
-  return 'no_content';
+  return CONTENT_CAPTURE_MODE.NO_CONTENT;
 }
