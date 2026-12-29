@@ -16,6 +16,7 @@ import {
   ATTR_GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS,
   ATTR_GEN_AI_INPUT_MESSAGES,
   ATTR_GEN_AI_OUTPUT_MESSAGES,
+  ATTR_GEN_AI_PROMPT_VARIABLES,
   ATTR_GEN_AI_TOOL_TYPE,
   ATTR_GEN_AI_AGENT_VERSION,
   ATTR_GEN_AI_WORKFLOW_NAME,
@@ -113,6 +114,7 @@ describe('GenAI Semantic Conventions', () => {
     );
     assert.strictEqual(ATTR_GEN_AI_INPUT_MESSAGES, 'gen_ai.input.messages');
     assert.strictEqual(ATTR_GEN_AI_OUTPUT_MESSAGES, 'gen_ai.output.messages');
+    assert.strictEqual(ATTR_GEN_AI_PROMPT_VARIABLES, 'gen_ai.prompt.variables');
     assert.strictEqual(ATTR_GEN_AI_TOOL_TYPE, 'gen_ai.tool.type');
     assert.strictEqual(ATTR_GEN_AI_AGENT_VERSION, 'gen_ai.agent.version');
     assert.strictEqual(ATTR_GEN_AI_WORKFLOW_NAME, 'gen_ai.workflow.name');

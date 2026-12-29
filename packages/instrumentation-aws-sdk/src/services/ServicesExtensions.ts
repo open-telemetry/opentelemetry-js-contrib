@@ -2,7 +2,15 @@
  * Copyright The OpenTelemetry Authors
  * SPDX-License-Identifier: Apache-2.0
  */
-import { Tracer, Span, DiagLogger, Meter, HrTime } from '@opentelemetry/api';
+import {
+  Tracer,
+  TracerProvider,
+  Span,
+  DiagLogger,
+  Meter,
+  MeterProvider,
+  HrTime,
+} from '@opentelemetry/api';
 import { ServiceExtension, RequestMetadata } from './ServiceExtension';
 import { SqsServiceExtension } from './sqs';
 import {
@@ -78,6 +86,18 @@ export class ServicesExtensions implements ServiceExtension {
   updateMetricInstruments(meter: Meter) {
     for (const serviceExtension of this.services.values()) {
       serviceExtension.updateMetricInstruments?.(meter);
+    }
+  }
+
+  setTracerProvider(tracerProvider: TracerProvider) {
+    for (const serviceExtension of this.services.values()) {
+      serviceExtension.setTracerProvider?.(tracerProvider);
+    }
+  }
+
+  setMeterProvider(meterProvider: MeterProvider) {
+    for (const serviceExtension of this.services.values()) {
+      serviceExtension.setMeterProvider?.(meterProvider);
     }
   }
 }
