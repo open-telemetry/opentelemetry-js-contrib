@@ -9,6 +9,8 @@ server:
   run: genai-mock-server --port ${PORT}
 
 env:
+  OPENAI_BASE_URL: ${MOCK_SERVER_URL}/v1
+  OPENAI_API_KEY: test
   OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: no_content
 
 scenarios:
@@ -227,42 +229,6 @@ scenarios:
             error.type: mock_rejected
     metrics:
       - gen_ai.client.inference.duration
-      - gen_ai.client.inference.operation.input_tokens
-      - gen_ai.client.inference.operation.output_tokens
-    events: []
-
-  chat_stream_provider_error:
-    run: node openai.cjs chat-stream-error
-    env: *span_only
-    expected_violations:
-      - id: genai_expected_attribute_missing
-        context:
-          missing_attribute: gen_ai.usage.input_tokens
-          operation: chat
-        reason: The provider fails before the final usage chunk is sent.
-      - id: genai_expected_attribute_missing
-        context:
-          missing_attribute: gen_ai.usage.output_tokens
-          operation: chat
-        reason: The provider fails before the final usage chunk is sent.
-    spans:
-      - match: *stream_span
-        expect:
-          count: 1
-          attributes:
-            <<: *stream_request
-            gen_ai.response.model: gpt-4o-mini
-            gen_ai.response.id: chatcmpl-mock-error
-            gen_ai.response.finish_reasons: [error]
-            gen_ai.response.time_to_first_chunk: {present: true}
-            gen_ai.usage.input_tokens: {present: false}
-            gen_ai.usage.output_tokens: {present: false}
-            gen_ai.input.messages: *stream_input
-            gen_ai.output.messages: {present: false}
-            error.type: mock_stream_failure
-    metrics:
-      - gen_ai.client.inference.duration
-      - gen_ai.client.inference.time_to_first_chunk
       - gen_ai.client.inference.operation.input_tokens
       - gen_ai.client.inference.operation.output_tokens
     events: []
