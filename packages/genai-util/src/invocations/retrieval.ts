@@ -31,7 +31,10 @@ export class RetrievalInvocation extends BaseInvocation {
       startTime: options.startTime,
       metricAttributes: options.metricAttributes,
     });
-    if (this.shouldCaptureContent() && typeof options.queryText === 'string') {
+    if (
+      this._contentCaptureMode === 'span_only' &&
+      typeof options.queryText === 'string'
+    ) {
       this._span.setAttribute(
         ATTR_GEN_AI_RETRIEVAL_QUERY_TEXT,
         options.queryText
@@ -42,7 +45,7 @@ export class RetrievalInvocation extends BaseInvocation {
   public setDocuments(
     documents: ReadonlyArray<{ id?: string; score?: number }>
   ): void {
-    if (this.shouldCaptureContent()) {
+    if (this._contentCaptureMode === 'span_only') {
       this._span.setAttribute(
         ATTR_GEN_AI_RETRIEVAL_DOCUMENTS,
         Array.from(documents, ({ id, score }) => ({
