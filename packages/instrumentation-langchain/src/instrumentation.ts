@@ -35,7 +35,6 @@ import type {
 } from '@langchain/core/callbacks/manager';
 import type { StructuredTool } from '@langchain/core/tools';
 import type { VectorStoreRetriever } from '@langchain/core/vectorstores';
-import type { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
 import type * as PregelModule from '@langchain/langgraph/pregel';
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
@@ -177,7 +176,6 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   declare private _telemetryMeterProvider: MeterProvider | undefined;
   declare private _toolExecutors: Set<WeakRef<ToolExecutor>> | undefined;
   declare private _callbackManager: typeof CallbackManager | undefined;
-  declare private _memoryStorePrototypes: WeakSet<object> | undefined;
   declare private _getGraphConfig:
     | (typeof import('@langchain/langgraph'))['getConfig']
     | undefined;
@@ -358,25 +356,6 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
         undefined,
         undefined,
         files
-      ),
-      new InstrumentationNodeModuleDefinition(
-        '@langchain/classic',
-        SUPPORTED_VERSIONS,
-        undefined,
-        undefined,
-        ['cjs', 'js'].map(extension =>
-          createTrackedModuleFile(
-            `@langchain/classic/dist/vectorstores/memory.${extension}`,
-            (module: { MemoryVectorStore: typeof MemoryVectorStore }) =>
-              (this._memoryStorePrototypes ??= new WeakSet()).add(
-                module.MemoryVectorStore.prototype
-              ),
-            (module: { MemoryVectorStore: typeof MemoryVectorStore }) =>
-              this._memoryStorePrototypes?.delete(
-                module.MemoryVectorStore.prototype
-              )
-          )
-        )
       ),
       new InstrumentationNodeModuleDefinition(
         'langchain',
@@ -658,28 +637,18 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     invoke: () => ReturnType<VectorStoreRetriever['invoke']>
   ): ReturnType<VectorStoreRetriever['invoke']> {
     const parent = context.active();
-    if (!this._memoryStorePrototypes || isTracingSuppressed(parent))
-      return invoke();
-    let invocation: RetrievalInvocation | undefined;
+    if (isTracingSuppressed(parent)) return invoke();
+    let active: RetrievalInvocation;
     try {
-      // Only the concrete in-memory implementation is owned by LangChain.
-      // Never use a provider's methods or reported type name to identify it.
-      const store = ownValue(retriever, 'vectorStore');
-      if (
-        isRecord(store) &&
-        this._memoryStorePrototypes.has(Object.getPrototypeOf(store))
-      ) {
-        invocation = this._getTelemetry().startRetrieval({
-          queryText: query,
-          topK: retriever.k,
-          parentContext: parent,
-        });
-      }
+      active = this._getTelemetry().startRetrieval({
+        queryText: query,
+        topK: retriever.k,
+        parentContext: parent,
+      });
     } catch {
       this._diag.warn('LangChain: could not start retrieval telemetry');
+      return invoke();
     }
-    if (!invocation) return invoke();
-    const active = invocation;
     const fail = (error: unknown) =>
       active.fail({ errorType: this._errorType(error) });
     let result: ReturnType<VectorStoreRetriever['invoke']>;

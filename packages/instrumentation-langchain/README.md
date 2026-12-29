@@ -4,10 +4,10 @@
 [![Apache License][license-image]][license-image]
 
 This module provides automatic instrumentation for local agent invocations in
-[`langchain`](https://www.npmjs.com/package/langchain), composed workflows and tool execution in
-[`@langchain/core`](https://www.npmjs.com/package/@langchain/core), application-defined
-workflows in [`@langchain/langgraph`](https://www.npmjs.com/package/@langchain/langgraph),
-and in-memory document retrieval in [`@langchain/classic`](https://www.npmjs.com/package/@langchain/classic).
+[`langchain`](https://www.npmjs.com/package/langchain), composed workflows,
+tool execution and document retrieval in
+[`@langchain/core`](https://www.npmjs.com/package/@langchain/core), and application-defined
+workflows in [`@langchain/langgraph`](https://www.npmjs.com/package/@langchain/langgraph).
 
 Compatible with OpenTelemetry JS API and SDK `1.0+`.
 
@@ -21,7 +21,6 @@ npm install --save @opentelemetry/instrumentation-langchain
 
 - [`langchain`](https://www.npmjs.com/package/langchain) versions `>=1.0.0 <2` for `createAgent().invoke()`
 - [`@langchain/core`](https://www.npmjs.com/package/@langchain/core) versions `>=1.0.0 <2`
-- [`@langchain/classic`](https://www.npmjs.com/package/@langchain/classic) versions `>=1.0.0 <2` for `MemoryVectorStore.asRetriever()`
 - [`@langchain/langgraph`](https://www.npmjs.com/package/@langchain/langgraph) versions `>=1.0.0 <2`,
   with a Core version satisfying the graph SDK's peer dependencies.
 
@@ -187,18 +186,19 @@ skipped runs are ignored even if their run IDs or callback managers are reused.
 Runnable `.asTool()` adapters
 that emit only chain callbacks do not gain tool spans from this slice.
 
-### In-memory document retrieval
+### Vector store retrieval
 
-`MemoryVectorStore.asRetriever().invoke(query)` creates one `INTERNAL`
-`retrieval` span and records `gen_ai.retrieval.duration` in seconds. Both
-similarity and maximum marginal relevance searches use this boundary, including
-when the retriever runs inside a composed workflow. The span records the
-requested `gen_ai.retrieval.top_k` and sets `error.type` on failure.
+`VectorStoreRetriever.invoke(query)` creates one `INTERNAL` `retrieval` span
+and records `gen_ai.retrieval.duration` in seconds, regardless of the backing
+store. This includes similarity and maximum marginal relevance searches via
+`store.asRetriever()`. The span records the requested `gen_ai.retrieval.top_k`
+and sets `error.type` on failure.
 
 Query text and retrieved document IDs are opt-in. The retriever returns
 documents without scores. Document bodies, embeddings, filters and metadata
-are never recorded by this operation. Direct vector-store calls and retrievers
-backed by other stores are not instrumented.
+are never recorded by this operation. This instrumentation does not trace
+direct vector store calls. Provider instrumentation can create a separate
+`CLIENT` child span for the database request.
 
 ### Local agent invocation
 

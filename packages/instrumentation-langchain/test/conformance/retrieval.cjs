@@ -7,15 +7,14 @@ const assert = require('node:assert/strict');
 const withTelemetry = require('./with-telemetry.cjs');
 
 withTelemetry(async () => {
-  const { MemoryVectorStore } =
+  const { FakeEmbeddings, FakeVectorStore } =
     process.argv[2] === 'esm'
-      ? await import('@langchain/classic/vectorstores/memory')
-      : require('@langchain/classic/vectorstores/memory');
-  const { FakeEmbeddings } = require('@langchain/core/utils/testing');
-  const store = await MemoryVectorStore.fromDocuments(
-    [{ id: 'doc-1', pageContent: 'example text', metadata: {} }],
-    new FakeEmbeddings()
-  );
+      ? await import('@langchain/core/utils/testing')
+      : require('@langchain/core/utils/testing');
+  const store = new FakeVectorStore(new FakeEmbeddings());
+  store.similaritySearchVectorWithScore = async () => [
+    [{ id: 'doc-1', pageContent: 'example text', metadata: {} }, 1],
+  ];
   const retriever = store.asRetriever({ k: 1 });
   if (process.argv[2] === 'workflow') {
     const { context } = require('@opentelemetry/api');

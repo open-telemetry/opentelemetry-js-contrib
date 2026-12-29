@@ -5,7 +5,13 @@
 
 import { instrumentation } from './load-instrumentation';
 import * as assert from 'node:assert/strict';
-import { context, metrics, SpanKind, SpanStatusCode } from '@opentelemetry/api';
+import {
+  context,
+  metrics,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+} from '@opentelemetry/api';
 import { suppressTracing } from '@opentelemetry/core';
 import {
   getTestSpans,
@@ -13,13 +19,12 @@ import {
   TestMetricReader,
 } from '@opentelemetry/contrib-test-utils';
 import { DataPointType, MeterProvider } from '@opentelemetry/sdk-metrics';
-import { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
 import { FakeEmbeddings, FakeVectorStore } from '@langchain/core/utils/testing';
 import { RunnableLambda, RunnableSequence } from '@langchain/core/runnables';
-import type { BaseRetriever } from '@langchain/core/retrievers';
+import { BaseRetriever } from '@langchain/core/retrievers';
 import * as sinon from 'sinon';
 
-describe('LangChain memory retrieval', () => {
+describe('LangChain vector store retrieval', () => {
   const document = {
     id: 'doc-1',
     pageContent: 'private text',
@@ -44,10 +49,11 @@ describe('LangChain memory retrieval', () => {
 
   for (const searchType of ['similarity', 'mmr'] as const) {
     it(`nests one ${searchType} retrieval in the workflow without leaking documents`, async () => {
-      const store = await MemoryVectorStore.fromDocuments(
+      const store = await FakeVectorStore.fromDocuments(
         [document],
         new FakeEmbeddings()
       );
+      store.maxMarginalRelevanceSearch = async () => [document];
       const retriever = store.asRetriever({ k: 1, searchType });
       const workflow = RunnableSequence.from([
         RunnableLambda.from((input: string) => input),
@@ -87,12 +93,11 @@ describe('LangChain memory retrieval', () => {
 
   it('captures only the query and returned IDs, including an empty result', async () => {
     instrumentation.setConfig({ captureContent: 'span_only' });
-    const store = await MemoryVectorStore.fromDocuments(
-      [document],
-      new FakeEmbeddings()
-    );
+    const store = new FakeVectorStore(new FakeEmbeddings());
+    store.similaritySearch = async () => [document];
     await store.asRetriever().invoke('private query');
-    await store.asRetriever({ filter: () => false }).invoke('no matches');
+    store.similaritySearch = async () => [];
+    await store.asRetriever().invoke('no matches');
     const [found, empty] = getTestSpans();
     assert.equal(
       found.attributes['gen_ai.retrieval.query.text'],
@@ -104,27 +109,42 @@ describe('LangChain memory retrieval', () => {
     assert.deepEqual(empty.attributes['gen_ai.retrieval.documents'], []);
   });
 
-  it('respects a later BaseRetriever.invoke hook on memory and unrelated stores', async () => {
-    const embeddings = new FakeEmbeddings();
-    const memory = new MemoryVectorStore(embeddings).asRetriever();
-    const other = new FakeVectorStore(embeddings).asRetriever();
+  it('nests a provider client span under one retrieval span', async () => {
+    const store = new FakeVectorStore(new FakeEmbeddings());
+    store._vectorstoreType = () => 'provider';
+    store.similaritySearch = async () => {
+      trace
+        .getTracer('provider')
+        .startSpan('search', { kind: SpanKind.CLIENT })
+        .end();
+      return [document];
+    };
+    await store.asRetriever().invoke('query');
+    const spans = getTestSpans();
+    assert.equal(spans.length, 2);
+    const [client, retrieval] = spans;
+    assert.equal(client.kind, SpanKind.CLIENT);
+    assert.equal(retrieval.name, 'retrieval');
+    assert.equal(retrieval.kind, SpanKind.INTERNAL);
+    assert.equal(
+      client.parentSpanContext?.spanId,
+      retrieval.spanContext().spanId
+    );
+  });
+
+  it('respects a later BaseRetriever.invoke hook', async () => {
+    const retriever = new FakeVectorStore(new FakeEmbeddings()).asRetriever();
     const options = { tags: ['lookup'] };
-    for (const retriever of [other, memory]) {
-      // Classic and the test can resolve different copies of @langchain/core.
-      const base: BaseRetriever = Object.getPrototypeOf(
-        Object.getPrototypeOf(retriever)
-      );
-      const hook = sinon.spy(base, 'invoke');
-      try {
-        const result = retriever.invoke('query', options);
-        assert.ok(hook.calledOn(retriever));
-        assert.deepEqual(hook.lastCall.args, ['query', options]);
-        assert.equal(result, hook.lastCall.returnValue);
-        await result;
-        assert.equal(hook.callCount, 1);
-      } finally {
-        hook.restore();
-      }
+    const hook = sinon.spy(BaseRetriever.prototype, 'invoke');
+    try {
+      const result = retriever.invoke('query', options);
+      assert.ok(hook.calledOn(retriever));
+      assert.deepEqual(hook.lastCall.args, ['query', options]);
+      assert.equal(result, hook.lastCall.returnValue);
+      await result;
+      assert.equal(hook.callCount, 1);
+    } finally {
+      hook.restore();
     }
     assert.deepEqual(
       getTestSpans().map(span => span.name),
@@ -139,7 +159,7 @@ describe('LangChain memory retrieval', () => {
     embeddings.embedQuery = async () => {
       throw failure;
     };
-    const retriever = new MemoryVectorStore(embeddings).asRetriever();
+    const retriever = new FakeVectorStore(embeddings).asRetriever();
     await assert.rejects(retriever.invoke('query'), error => error === failure);
     const [span] = getTestSpans();
     assert.deepEqual(span.status, { code: SpanStatusCode.ERROR });
@@ -147,10 +167,10 @@ describe('LangChain memory retrieval', () => {
     assert.equal(span.attributes['gen_ai.retrieval.documents'], undefined);
   });
 
-  it('ignores other vector stores, suppressed calls, and disabled instrumentation', async () => {
-    const embeddings = new FakeEmbeddings();
-    await new FakeVectorStore(embeddings).asRetriever().invoke('other store');
-    const retriever = new MemoryVectorStore(embeddings).asRetriever();
+  it('ignores direct searches, suppressed calls, and disabled instrumentation', async () => {
+    const store = new FakeVectorStore(new FakeEmbeddings());
+    await store.similaritySearch('direct');
+    const retriever = store.asRetriever();
     await context.with(suppressTracing(context.active()), () =>
       retriever.invoke('suppressed')
     );

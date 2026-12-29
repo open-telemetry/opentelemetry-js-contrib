@@ -74,7 +74,6 @@ describe('LangChainInstrumentation', () => {
     );
     expect(instance.definitions.map(definition => definition.name)).toEqual([
       '@langchain/core',
-      '@langchain/classic',
       'langchain',
       '@langchain/langgraph',
     ]);
