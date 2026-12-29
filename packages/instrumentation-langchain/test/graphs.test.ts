@@ -1508,8 +1508,16 @@ describe('LangChain donated graph callbacks', () => {
     }
   });
 
-  for (const capture of ['no_content', 'span_only'] as const) {
-    it(`sums a createAgent run's own model usage and reports its last finish reason (${capture})`, async () => {
+  for (const [capture, callbacks] of [
+    ['no_content', 'child'],
+    ['span_only', 'child'],
+    ['no_content', 'implicit'],
+    ['no_content', 'parentConfig'],
+    ['no_content', 'copied handlers'],
+    ['no_content', 'disabled'],
+    ['no_content', 'nested chain'],
+  ] as const) {
+    it(`sums a createAgent run's own model usage and reports its last finish reason (${capture}, ${callbacks})`, async () => {
       instrumentation.setConfig({ captureContent: capture });
       const inTool = new (class extends FakeChatModel {
         override async _generate() {
@@ -1549,18 +1557,44 @@ describe('LangChain donated graph callbacks', () => {
       const agent = createAgent({
         name: 'weather',
         model,
+        middleware:
+          callbacks === 'disabled'
+            ? [
+                createMiddleware({
+                  name: 'disable',
+                  wrapToolCall: async (request, handler) => {
+                    instrumentation.disable();
+                    return handler(request);
+                  },
+                }),
+              ]
+            : [],
         tools: [
           new DynamicTool({
             name: 'get_weather',
             description: 'Offline weather',
-            func: async (city, runManager) =>
-              String(
-                (
-                  await inTool.invoke(city, {
-                    callbacks: runManager?.getChild(),
-                  })
-                ).content
-              ),
+            func: async (city, runManager, parentConfig) => {
+              if (callbacks === 'implicit')
+                return String((await inTool.invoke(city)).content);
+              if (callbacks === 'copied handlers') {
+                assert.ok(runManager);
+                const handlers = [...runManager.getChild().handlers];
+                return String(
+                  (await inTool.invoke(city, { callbacks: handlers })).content
+                );
+              }
+              const config =
+                callbacks === 'parentConfig'
+                  ? parentConfig
+                  : { callbacks: runManager?.getChild() };
+              if (callbacks === 'nested chain') {
+                const chain = RunnableLambda.from((value: string) =>
+                  inTool.invoke(value)
+                );
+                return String((await chain.invoke(city, config)).content);
+              }
+              return String((await inTool.invoke(city, config)).content);
+            },
           }),
         ],
       });
@@ -1792,6 +1826,37 @@ describe('LangChain donated graph callbacks', () => {
 
     type Answer = [string | undefined, Hooks, AgentOptions?];
     const answers: Record<string, Answer> = {
+      'wrapModelCall recovers from a failed model call': [
+        undefined,
+        {
+          wrapModelCall: async (request, handler) => {
+            try {
+              return await handler(request);
+            } catch {
+              return new AIMessage('fallback');
+            }
+          },
+        },
+        {
+          model: chatModel(history => {
+            if (history.at(-1)?._getType() === 'tool')
+              throw new Error('unavailable');
+            return reply('', [10, 5], 'tool_calls', {
+              name: 'get_weather',
+              args: { input: 'Tokyo' },
+            });
+          }),
+        },
+      ],
+      'wrapModelCall returns a cached answer without calling the model': [
+        undefined,
+        {
+          wrapModelCall: async (request, handler) =>
+            request.messages.at(-1)?._getType() === 'tool'
+              ? new AIMessage('cached')
+              : handler(request),
+        },
+      ],
       'afterModel calls a model': ['stop', { afterModel: callModel }],
       'afterAgent calls a model': ['stop', { afterAgent: callModel }],
       'wrapModelCall calls a model': [

@@ -39,12 +39,8 @@ let pendingRuns = 0;
 const runInvocations = new Map<string, CallbackInvocation>();
 const MAX_PENDING_TOOL_RUNS = 1000;
 const handlers = new WeakSet<object>();
+export const modelCallObservers = new WeakSet<object>();
 const parentInvocations = new WeakMap<object, CallbackInvocation>();
-
-/** Keeps an inherited handler from observing work done inside a tool. */
-export function excludeFromTools(handler: object): void {
-  handlers.add(handler);
-}
 
 export function getToolContext(
   manager: Pick<CallbackManagerForToolRun, 'runId' | 'handlers'> | undefined
@@ -77,6 +73,11 @@ export function addToolCallbacks(
   for (const callback of configured.handlers) {
     parentInvocation = parentInvocations.get(callback) ?? parentInvocation;
     if (handlers.has(callback)) configured.removeHandler(callback);
+    if (modelCallObservers.has(callback)) {
+      // Keep tool start and end events, but don't copy the observer into getChild().
+      configured.removeHandler(callback);
+      configured.addHandler(callback, false);
+    }
   }
   const invocation: CallbackInvocation = {};
   const handler = manager.fromHandlers(

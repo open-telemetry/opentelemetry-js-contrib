@@ -15,7 +15,7 @@ import type { CallbackManager } from '@langchain/core/callbacks/manager';
 import type { CallbackHandlerMethods } from '@langchain/core/callbacks/base';
 import { isRecord } from './content';
 import { ownValue } from './internal-workflows';
-import { excludeFromTools, getToolContext } from './tool-callbacks';
+import { getToolContext, modelCallObservers } from './tool-callbacks';
 
 interface GraphInvocation {
   context?: Context;
@@ -32,7 +32,6 @@ export interface AgentModelCalls {
 }
 
 const graphInvocations = new WeakMap<object, GraphInvocation>();
-const modelCallObservers = new WeakSet<object>();
 
 export function getGraphContext(callbacks: unknown): Context | undefined {
   const handlers = Array.isArray(callbacks)
@@ -110,6 +109,19 @@ function parseFinishReason(message: unknown): FinishReason | undefined {
   }
 }
 
+function modelStep(metadata: unknown): unknown {
+  return ownValue(metadata, 'langgraph_node') === 'model_request'
+    ? ownValue(metadata, 'langgraph_step')
+    : undefined;
+}
+
+function advanceModelStep(calls: AgentModelCalls, step: unknown): void {
+  if (typeof step === 'number' && step > calls.step) {
+    calls.step = step;
+    calls.responses = [];
+  }
+}
+
 function recordModelCall(
   calls: AgentModelCalls,
   response: unknown,
@@ -125,10 +137,7 @@ function recordModelCall(
   const finishReason = parseFinishReason(response);
   calls.finishReasons.set(ownValue(response, 'id'), finishReason);
   if (typeof step !== 'number' || step < calls.step) return;
-  if (step > calls.step) {
-    calls.step = step;
-    calls.responses = [];
-  }
+  advanceModelStep(calls, step);
   calls.responses.push({ message: response, finishReason });
 }
 
@@ -246,22 +255,48 @@ export function addGraphCallbacks(
   configured.addHandler(marker, true);
   if (modelCalls) {
     const steps = new Map<string, unknown>();
+    // getChild() makes the tool the parent. Implicit callbacks and forwarded
+    // parentConfig keep the enclosing node as parent. Track both only during
+    // the tool so wrapToolCall middleware can still make its own model calls.
+    const toolRuns = new Map<string, string | undefined>();
+    const insideTool = (parentRunId?: string) => {
+      if (parentRunId === undefined) return false;
+      if (toolRuns.has(parentRunId)) return true;
+      for (const node of toolRuns.values()) {
+        if (node === parentRunId) return true;
+      }
+      return false;
+    };
+    const endRun = (_result: unknown, runId: string) => {
+      toolRuns.delete(runId);
+    };
     const observer = manager.fromHandlers({
+      handleToolStart(_tool, _input, runId, parentRunId) {
+        toolRuns.set(runId, parentRunId);
+      },
+      handleToolEnd: endRun,
+      handleToolError: endRun,
+      handleChainStart(_chain, _input, runId, parentRunId, _tags, metadata) {
+        // A runnable inside a tool becomes the parent of its own model calls.
+        if (insideTool(parentRunId)) {
+          toolRuns.set(runId, undefined);
+          return;
+        }
+        // Middleware can recover from a failure or skip the model entirely.
+        advanceModelStep(modelCalls, modelStep(metadata));
+      },
+      handleChainEnd: endRun,
+      handleChainError: endRun,
       handleChatModelStart(
         _llm,
         _input,
         runId,
-        _parent,
+        parentRunId,
         _extra,
         _tags,
         metadata
       ) {
-        steps.set(
-          runId,
-          ownValue(metadata, 'langgraph_node') === 'model_request'
-            ? ownValue(metadata, 'langgraph_step')
-            : undefined
-        );
+        if (!insideTool(parentRunId)) steps.set(runId, modelStep(metadata));
       },
       handleLLMEnd(result, runId) {
         const step = steps.get(runId);
@@ -275,14 +310,14 @@ export function addGraphCallbacks(
         );
       },
       handleLLMError(_error, runId) {
+        advanceModelStep(modelCalls, steps.get(runId));
         steps.delete(runId);
       },
     }).handlers[0];
     observer.name = 'opentelemetry_langchain_agent_model_calls';
     observer.awaitHandlers = true;
-    // Nested graphs and tools do not count towards this agent.
+    // Nested graphs do not count towards this agent.
     modelCallObservers.add(observer);
-    excludeFromTools(observer);
     configured.addHandler(observer, true);
   }
   return configured;
