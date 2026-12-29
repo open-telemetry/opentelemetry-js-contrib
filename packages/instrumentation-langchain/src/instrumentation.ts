@@ -590,6 +590,11 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   private _withGraphContext<R>(options: unknown, invoke: () => R): R {
     const parent = context.active();
     if (isTracingSuppressed(parent)) return invoke();
+    const resolved = this._graphParent(options, parent);
+    return resolved === parent ? invoke() : context.with(resolved, invoke);
+  }
+
+  private _graphParent(options: unknown, parent: Context): Context {
     let graph: Context | undefined;
     try {
       graph = getGraphContext(ownValue(options, 'callbacks'));
@@ -598,8 +603,8 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     }
     // Descendant spans inherit this invocation marker; preserve their context.
     return graph && parent.getValue(ACTIVE_GRAPH_CONTEXT) !== graph
-      ? context.with(graph.setValue(ACTIVE_GRAPH_CONTEXT, graph), invoke)
-      : invoke();
+      ? graph.setValue(ACTIVE_GRAPH_CONTEXT, graph)
+      : parent;
   }
 
   private _patchRetriever(cls: typeof VectorStoreRetriever) {
@@ -625,7 +630,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
             return method.apply(this, args);
           };
           return owner
-            ? owner._traceRetrieval(this, args[0], invoke)
+            ? owner._traceRetrieval(this, args[0], args[1], invoke)
             : invoke();
         }
     );
@@ -634,6 +639,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   private _traceRetrieval(
     retriever: VectorStoreRetriever,
     query: string,
+    options: Parameters<VectorStoreRetriever['invoke']>[1],
     invoke: () => ReturnType<VectorStoreRetriever['invoke']>
   ): ReturnType<VectorStoreRetriever['invoke']> {
     const parent = context.active();
@@ -643,7 +649,7 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
       active = this._getTelemetry().startRetrieval({
         queryText: query,
         topK: retriever.k,
-        parentContext: parent,
+        parentContext: this._graphParent(options, parent),
       });
     } catch {
       this._diag.warn('LangChain: could not start retrieval telemetry');
