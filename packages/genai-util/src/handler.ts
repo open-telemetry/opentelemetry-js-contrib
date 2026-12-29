@@ -142,7 +142,7 @@ export class TelemetryHandler {
   private readonly _timeToFirstChunkHistogram: Histogram;
   private readonly _timePerOutputChunkHistogram: Histogram;
   private readonly _executeToolDurationHistogram: Histogram;
-  private _retrievalDurationHistogram?: Histogram;
+  private readonly _retrievalDurationHistogram?: Histogram;
   private readonly _invokeAgentDurationHistogram: Histogram;
   private readonly _invokeAgentInferenceCallsHistogram: Histogram;
   private readonly _invokeAgentToolCallsHistogram: Histogram;
@@ -203,6 +203,16 @@ export class TelemetryHandler {
     this._executeToolDurationHistogram = createExecuteToolDurationHistogram(
       this._meter
     );
+    try {
+      this._retrievalDurationHistogram = createRetrievalDurationHistogram(
+        this._meter
+      );
+    } catch (err) {
+      this._diag.error(
+        'Failed to create gen_ai.retrieval.duration histogram',
+        err
+      );
+    }
     this._invokeAgentDurationHistogram = createInvokeAgentDurationHistogram(
       this._meter
     );
@@ -596,10 +606,7 @@ export class TelemetryHandler {
     attributes: Attributes,
     context: Context
   ): void {
-    this._retrievalDurationHistogram ??= createRetrievalDurationHistogram(
-      this._meter
-    );
-    this._retrievalDurationHistogram.record(
+    this._retrievalDurationHistogram?.record(
       durationSeconds,
       attributes,
       context

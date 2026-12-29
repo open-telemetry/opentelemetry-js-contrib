@@ -9,7 +9,7 @@ import { TelemetryHandler } from '../../src';
 import { createTestTelemetryContext } from '../helpers/test-setup';
 
 describe('RetrievalInvocation', () => {
-  it('keeps tool and retrieval spans when the meter rejects retrieval duration', async () => {
+  it('reports a rejected retrieval histogram once and preserves spans and other metrics', async () => {
     const ctx = createTestTelemetryContext();
     try {
       const meter = ctx.meterProvider.getMeter('test');
@@ -27,13 +27,21 @@ describe('RetrievalInvocation', () => {
         meterProvider: { getMeter: () => meter },
         diag: { ...diag, error: (_message, err) => errors.push(err) },
       });
+      assert.deepEqual(errors, [failure]);
       handler.startTool({ toolName: 'lookup' }).stop();
-      assert.deepEqual(errors, []);
+      handler.startRetrieval({}).stop();
       handler.startRetrieval({}).stop();
       assert.deepEqual(errors, [failure]);
       assert.deepEqual(
         ctx.memoryExporter.getFinishedSpans().map(s => s.name),
-        ['execute_tool lookup', 'retrieval']
+        ['execute_tool lookup', 'retrieval', 'retrieval']
+      );
+      const { resourceMetrics } = await ctx.metricReader.collect();
+      assert.deepEqual(
+        resourceMetrics.scopeMetrics.flatMap(scope =>
+          scope.metrics.map(metric => metric.descriptor.name)
+        ),
+        ['gen_ai.execute_tool.duration']
       );
     } finally {
       await ctx.shutdown();
