@@ -29,6 +29,7 @@
     "prepublishOnly": "npm run compile",
     "tdd": "npm test -- --watch --watch-files \"**/*.ts\"",
     "test": "nyc --no-clean mocha --require '@opentelemetry/contrib-test-utils' 'test/**/*.test.ts'",
+    "test:conformance": "otel-conformance test/conformance --report-dir coverage/conformance --data-file coverage/conformance-data.json",
     "test-all-versions": "tav",
     "version:update": "node ../../scripts/version-update.js",
     "watch": "tsdown --watch --no-clean"
@@ -61,6 +62,9 @@
     "@anthropic-ai/sdk": "^0.65.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/contrib-test-utils": "^0.74.0",
+    "@opentelemetry/exporter-metrics-otlp-grpc": "^0.303.0",
+    "@opentelemetry/exporter-trace-otlp-grpc": "^0.303.0",
+    "@opentelemetry/sdk-metrics": "^3.0.0",
     "@opentelemetry/sdk-trace": "^3.0.0"
   },
   "dependencies": {

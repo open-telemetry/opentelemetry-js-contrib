@@ -185,6 +185,13 @@ Two tests do not use a cassette: the span-duration test needs `delayBody`,
 which is transfer timing that a recording does not preserve, and the ESM test
 runs in a child process against a local stand-in server.
 
+## Conformance tests
+
+After installing `otel-conformance` with the
+[GenAI conformance runner](https://github.com/open-telemetry/semantic-conventions-conformance/tree/main/tools/gen-ai/runner),
+compile this package and run
+`npm run test:conformance -w @opentelemetry/instrumentation-anthropic`.
+
 ## Useful links
 
 - For more information on OpenTelemetry, visit: <https://opentelemetry.io/>
