@@ -190,14 +190,17 @@ export class RestifyInstrumentation extends InstrumentationBase<RestifyInstrumen
           );
         }
 
-        // restify may trigger span end both via `next()` and via the
-        // handler's return value/promise, so end the span at most once
+        // next(), promise settlement and response completion can overlap.
         let ended = false;
+        let listeningForResponse = false;
         const endOnce = () => {
-          if (!ended) {
-            ended = true;
-            span.end();
+          if (ended) return;
+          ended = true;
+          if (listeningForResponse) {
+            res.removeListener('finish', endOnce);
+            res.removeListener('close', endOnce);
           }
+          span.end();
         };
 
         const patchedNext = (err?: any) => {
@@ -233,7 +236,16 @@ export class RestifyInstrumentation extends InstrumentationBase<RestifyInstrumen
               if (isPromise(result)) {
                 return wrapPromise(result);
               }
-              endOnce();
+              // A callback handler can return before calling next(). Fall
+              // back to the response for handlers that never call next().
+              if (ended) return result;
+              if (res.writableFinished || res.destroyed) {
+                endOnce();
+              } else {
+                listeningForResponse = true;
+                res.once('finish', endOnce);
+                res.once('close', endOnce);
+              }
               return result;
             } catch (err: any) {
               if (!ended) {

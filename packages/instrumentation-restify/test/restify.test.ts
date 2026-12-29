@@ -352,6 +352,58 @@ describe('Restify Instrumentation', () => {
       }
     });
 
+    it('should record events until a delayed next() call', async () => {
+      let recordingAfterNext: boolean | undefined;
+      const testLocalServer = await createServer((server: restify.Server) => {
+        server.get('/delayed', (req, res, next) => {
+          const span = trace.getActiveSpan();
+          setImmediate(() => {
+            span?.addEvent('work done');
+            res.send('ok');
+            next();
+            recordingAfterNext = span?.isRecording();
+          });
+        });
+      });
+
+      try {
+        const port = testLocalServer.address().port;
+        await httpRequest.get(`http://localhost:${port}/delayed`);
+
+        assert.strictEqual(recordingAfterNext, false);
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 1);
+        assert.deepStrictEqual(
+          spans[0].events.map(event => event.name),
+          ['work done']
+        );
+      } finally {
+        testLocalServer.close();
+      }
+    });
+
+    it('should end the span when a delayed response finishes without next()', async () => {
+      const testLocalServer = await createServer((server: restify.Server) => {
+        server.get('/no-next', (req, res, _next) => {
+          setImmediate(() => {
+            trace.getActiveSpan()?.addEvent('sending response');
+            res.send('ok');
+          });
+        });
+      });
+
+      try {
+        const port = testLocalServer.address().port;
+        await httpRequest.get(`http://localhost:${port}/no-next`);
+
+        const spans = memoryExporter.getFinishedSpans();
+        assert.strictEqual(spans.length, 1);
+        assert.strictEqual(spans[0].events[0]?.name, 'sending response');
+      } finally {
+        testLocalServer.close();
+      }
+    });
+
     it('should work with async handlers', async () => {
       const { promise: work, resolve: resolveWork } = defer();
       const { promise: started, resolve: resolveStarted } = defer();
