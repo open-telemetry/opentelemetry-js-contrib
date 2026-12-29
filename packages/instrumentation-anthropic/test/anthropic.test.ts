@@ -1045,12 +1045,18 @@ describe('Anthropic instrumentation', function () {
     ).toBe(1);
   });
 
-  it('preserves Symbol.asyncDispose on the wrapped stream iterator', async () => {
+  it('preserves Symbol.asyncDispose on the wrapped stream iterator', async function () {
     const asyncDisposeSymbol: symbol | undefined = (
       Symbol as { readonly asyncDispose?: symbol }
     ).asyncDispose;
-    if (!asyncDisposeSymbol) {
-      return;
+    const sampleIterator = (async function* () {
+      // empty
+    })() as AsyncIterator<unknown> & Record<symbol, unknown>;
+    if (
+      !asyncDisposeSymbol ||
+      typeof sampleIterator[asyncDisposeSymbol] !== 'function'
+    ) {
+      this.skip();
     }
 
     await withCassette('anthropic-messages-create-streaming.json', async () => {
