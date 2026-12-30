@@ -451,11 +451,13 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
             args[0] = addSqlCommenterComment(span, arg0);
           } else if (
             firstArgIsQueryObjectWithText &&
-            (!('name' in arg0) || arg0.name === undefined)
+            (!('name' in arg0) || arg0.name === undefined) &&
+            typeof (arg0 as { submit?: unknown }).submit !== 'function'
           ) {
-            // In the case of a query object, only skip when there is an actual
-            // prepared statement name. The comment would remain the same for
-            // every invocation and contain an outdated trace context.
+            // In the case of a query object, skip when there is an actual
+            // prepared statement name (the comment would contain an outdated
+            // trace context) or a Submittable (whose prototype submit() method
+            // would be lost by object spreading).
             args[0] = {
               ...arg0,
               text: addSqlCommenterComment(span, arg0.text),
