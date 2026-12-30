@@ -111,7 +111,7 @@ Attributes collected:
 
 | Attribute                      | Short Description                                                                                          |
 |--------------------------------|------------------------------------------------------------------------------------------------------------|
-| `error.type`                   | An HTTP status code, as a string, for HTTP responses >=400; or [an `'UND_ERR_*'` code](https://undici.nodejs.org/api/Errors) if the request errored without a server response. Excluded if the request succeeded. |
+| `error.type`                   | An HTTP status code, as a string, for HTTP responses >=400; or the error's code or name, such as `ENOTFOUND` or [`UND_ERR_CONNECT_TIMEOUT`](https://undici.nodejs.org/api/Errors), if the request errored without a server response. Excluded if the request succeeded. |
 | `http.request.method`          | HTTP request method.                                                                                       |
 | `http.request.method_original` | Original HTTP method sent by the client in the request line.                                               |
 | `http.response.status_code`    | [HTTP response status code](https://tools.ietf.org/html/rfc7231#section-6).                                |
@@ -123,7 +123,7 @@ Attributes collected:
 | `url.full`                     | Absolute URL describing a network resource according to [RFC3986](https://www.rfc-editor.org/rfc/rfc3986). |
 | `url.path`                     | The [URI path](https://www.rfc-editor.org/rfc/rfc3986#section-3.3) component.                              |
 | `url.query`                    | The [URI query](https://www.rfc-editor.org/rfc/rfc3986#section-3.4) component.                             |
-| `url.scheme`                   | HTTP request method.                                                                                       |
+| `url.scheme`                   | The [URI scheme](https://www.rfc-editor.org/rfc/rfc3986#section-3.1) component, such as `https`.           |
 | `user_agent.original`          | Value of the HTTP User-Agent header sent by the client.                                                    |
 
 ## Useful links
