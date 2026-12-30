@@ -4,7 +4,7 @@
  */
 
 import { InstrumentationConfig } from '@opentelemetry/instrumentation';
-import type { Span } from '@opentelemetry/api';
+import type { Span, TextMapPropagator } from '@opentelemetry/api';
 
 export interface MySQL2ResponseHookInformation {
   queryResults: any;
@@ -47,4 +47,10 @@ export interface MySQL2InstrumentationConfig extends InstrumentationConfig {
    * the tracing context, following the {@link https://github.com/open-telemetry/opentelemetry-sqlcommenter sqlcommenter} format
    */
   addSqlCommenterCommentToQueries?: boolean;
+
+  /**
+   * Optional custom propagator used when {@link addSqlCommenterCommentToQueries}
+   * is enabled. When omitted, the global propagator is used.
+   */
+  sqlCommenterPropagator?: TextMapPropagator;
 }

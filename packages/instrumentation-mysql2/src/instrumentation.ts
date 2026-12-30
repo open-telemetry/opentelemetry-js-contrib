@@ -110,11 +110,17 @@ export class MySQL2Instrumentation extends InstrumentationBase<MySQL2Instrumenta
           !isPrepared &&
           thisPlugin.getConfig().addSqlCommenterCommentToQueries
         ) {
+          const sqlCommenterPropagator =
+            thisPlugin.getConfig().sqlCommenterPropagator;
           arguments[0] = query =
             typeof query === 'string'
-              ? addSqlCommenterComment(span, query)
+              ? addSqlCommenterComment(span, query, sqlCommenterPropagator)
               : Object.assign(query, {
-                  sql: addSqlCommenterComment(span, query.sql),
+                  sql: addSqlCommenterComment(
+                    span,
+                    query.sql,
+                    sqlCommenterPropagator
+                  ),
                 });
         }
 

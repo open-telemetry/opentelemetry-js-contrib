@@ -7,11 +7,13 @@ import {
   SpanAttributes,
   SpanStatusCode,
   context,
+  propagation,
   Span,
   SpanKind,
   SpanStatus,
   trace,
 } from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import * as testUtils from '@opentelemetry/contrib-test-utils';
 import {
@@ -137,10 +139,12 @@ describe('pg', () => {
   });
 
   after(async () => {
+    propagation.disable();
     await client.end();
   });
 
   beforeEach(() => {
+    propagation.setGlobalPropagator(new W3CTraceContextPropagator());
     memoryExporter.reset();
 
     contextManager = new AsyncLocalStorageContextManager().enable();

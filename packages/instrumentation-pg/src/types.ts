@@ -92,6 +92,12 @@ export interface PgInstrumentationConfig extends InstrumentationConfig {
   addSqlCommenterCommentToQueries?: boolean;
 
   /**
+   * Optional custom propagator used when {@link addSqlCommenterCommentToQueries}
+   * is enabled. When omitted, the global propagator is used.
+   */
+  sqlCommenterPropagator?: api.TextMapPropagator;
+
+  /**
    * If true, `pg.connect` and `pg-pool.connect` spans will not be created.
    * Query spans and pool metrics are still recorded.
    *
