@@ -1032,5 +1032,31 @@ describe('UndiciInstrumentation `undici` tests', function () {
         '2'
       );
     });
+
+    it('should extract the last user-agent from raw string headers and normalize lowercase methods', function () {
+      const request: any = {
+        method: 'get',
+        origin: 'https://localhost:443',
+        path: '/test',
+        headers:
+          'Host: localhost\r\nUser-Agent: first-agent\r\nX-Other: val\r\nuser-agent:  second-agent  \r\n',
+      };
+
+      diagch.channel('undici:request:create').publish({ request });
+      diagch.channel('undici:request:trailers').publish({ request });
+
+      const spans = memoryExporter.getFinishedSpans();
+      assert.strictEqual(spans.length, 1);
+      assert.strictEqual(spans[0].name, 'GET');
+      assert.strictEqual(spans[0].attributes['http.request.method'], 'GET');
+      assert.strictEqual(
+        spans[0].attributes['http.request.method_original'],
+        'get'
+      );
+      assert.strictEqual(
+        spans[0].attributes['user_agent.original'],
+        'second-agent'
+      );
+    });
   });
 });
