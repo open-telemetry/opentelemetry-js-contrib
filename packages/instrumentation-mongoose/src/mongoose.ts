@@ -5,7 +5,11 @@
 import { context, Span, trace, Attributes, SpanKind } from '@opentelemetry/api';
 import { suppressTracing } from '@opentelemetry/core';
 import type * as mongoose from 'mongoose';
-import { MongooseInstrumentationConfig, SerializerPayload } from './types';
+import {
+  DbStatementSerializer,
+  MongooseInstrumentationConfig,
+  SerializerPayload,
+} from './types';
 import {
   handleCallbackResponse,
   handlePromiseResponse,
@@ -234,6 +238,19 @@ export class MongooseInstrumentation extends InstrumentationBase<MongooseInstrum
     this._unwrap(moduleExports.Model, 'bulkWrite');
   }
 
+  private _setQueryText(
+    attributes: Attributes,
+    serializer: DbStatementSerializer,
+    operation: string,
+    payload: SerializerPayload
+  ): void {
+    try {
+      attributes[ATTR_DB_QUERY_TEXT] = serializer(operation, payload);
+    } catch (error) {
+      this._diag.error('dbStatementSerializer failed', error, { operation });
+    }
+  }
+
   private patchAggregateExec(moduleVersion: string | undefined) {
     const self = this;
     return (originalAggregate: Function) => {
@@ -249,11 +266,10 @@ export class MongooseInstrumentation extends InstrumentationBase<MongooseInstrum
         const attributes: Attributes = {};
         const { dbStatementSerializer } = self.getConfig();
         if (dbStatementSerializer) {
-          const statement = dbStatementSerializer('aggregate', {
+          self._setQueryText(attributes, dbStatementSerializer, 'aggregate', {
             options: this.options,
             aggregatePipeline: this._pipeline,
           });
-          attributes[ATTR_DB_QUERY_TEXT] = statement;
         }
 
         const span = self._startSpan(
@@ -296,14 +312,13 @@ export class MongooseInstrumentation extends InstrumentationBase<MongooseInstrum
         const attributes: Attributes = {};
         const { dbStatementSerializer } = self.getConfig();
         if (dbStatementSerializer) {
-          const statement = dbStatementSerializer(this.op, {
+          self._setQueryText(attributes, dbStatementSerializer, this.op, {
             // Use public API methods (getFilter/getOptions) for better compatibility
             condition: this.getFilter?.() ?? this._conditions,
             updates: this._update,
             options: this.getOptions?.() ?? this.options,
             fields: this._fields,
           });
-          attributes[ATTR_DB_QUERY_TEXT] = statement;
         }
         const span = self._startSpan(
           this.mongooseCollection,
@@ -343,8 +358,12 @@ export class MongooseInstrumentation extends InstrumentationBase<MongooseInstrum
         const attributes: Attributes = {};
         const { dbStatementSerializer } = self.getConfig();
         if (dbStatementSerializer) {
-          const statement = dbStatementSerializer(op, serializePayload);
-          attributes[ATTR_DB_QUERY_TEXT] = statement;
+          self._setQueryText(
+            attributes,
+            dbStatementSerializer,
+            op,
+            serializePayload
+          );
         }
         const span = self._startSpan(
           this.constructor.collection,
@@ -407,13 +426,12 @@ export class MongooseInstrumentation extends InstrumentationBase<MongooseInstrum
         const attributes: Attributes = {};
         const dbStatementSerializer = self.getConfig().dbStatementSerializer;
         if (dbStatementSerializer) {
-          const statement = dbStatementSerializer(op, {
+          self._setQueryText(attributes, dbStatementSerializer, op, {
             // Document instance methods automatically use the document's _id as filter
             condition: { _id: this._id },
             updates: actualUpdate,
             options: actualOptions,
           });
-          attributes[ATTR_DB_QUERY_TEXT] = statement;
         }
 
         const span = self._startSpan(
@@ -481,8 +499,12 @@ export class MongooseInstrumentation extends InstrumentationBase<MongooseInstrum
         const attributes: Attributes = {};
         const { dbStatementSerializer } = self.getConfig();
         if (dbStatementSerializer) {
-          const statement = dbStatementSerializer(op, serializePayload);
-          attributes[ATTR_DB_QUERY_TEXT] = statement;
+          self._setQueryText(
+            attributes,
+            dbStatementSerializer,
+            op,
+            serializePayload
+          );
         }
 
         const span = self._startSpan(

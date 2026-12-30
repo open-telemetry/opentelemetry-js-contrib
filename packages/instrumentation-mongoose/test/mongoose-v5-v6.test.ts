@@ -6,7 +6,10 @@
 import 'mocha';
 import { expect } from 'expect';
 import { MongooseInstrumentation } from '../src';
-import { ATTR_DB_OPERATION_NAME } from '@opentelemetry/semantic-conventions';
+import {
+  ATTR_DB_OPERATION_NAME,
+  ATTR_DB_QUERY_TEXT,
+} from '@opentelemetry/semantic-conventions';
 import {
   getTestSpans,
   registerInstrumentationTesting,
@@ -99,6 +102,29 @@ describe('mongoose instrumentation [v5/v6]', () => {
     if (shouldTest) {
       await User.collection.drop().catch();
     }
+  });
+
+  it('preserves the query callback when dbStatementSerializer throws', done => {
+    let calls = 0;
+    instrumentation.setConfig({
+      dbStatementSerializer: () => {
+        calls++;
+        throw new Error('serializer failed');
+      },
+    });
+
+    const query = User.findOne({ firstName: 'John' });
+    // @ts-expect-error - Mongoose 7 removed callback support
+    query.exec((err: Error | null, user: IUser) => {
+      if (err) return done(err);
+      expect(calls).toBe(1);
+      expect(user.age).toBe(18);
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(1);
+      assertSpan(spans[0]);
+      expect(spans[0].attributes[ATTR_DB_QUERY_TEXT]).toBeUndefined();
+      done();
+    });
   });
 
   describe('when save call has callback', async () => {
