@@ -147,24 +147,136 @@ export function getSemanticAttributesFromConnection(
   return attributes;
 }
 
+interface ParsedConnectionString {
+  host?: string;
+  port?: number;
+  database?: string;
+  user?: string;
+}
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function safeDecodeURI(value: string): string {
+  try {
+    return decodeURI(value);
+  } catch {
+    return value;
+  }
+}
+
+const SOCKET_SCHEME_RE = /^socket:\//i;
+const SCHEME_AUTHORITY_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+function parsePortString(value: string | null): number | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) {
+    return undefined;
+  }
+  const parsed = Number(trimmed);
+  return parsed >= 1 && parsed <= 65535 ? parsed : undefined;
+}
+
+function parsePoolConnectionString(
+  connectionString?: string
+): ParsedConnectionString | undefined {
+  if (typeof connectionString !== 'string') {
+    return undefined;
+  }
+
+  const trimmed = connectionString.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  const isSocket = SOCKET_SCHEME_RE.test(trimmed);
+  if (!isSocket && !SCHEME_AUTHORITY_RE.test(trimmed)) {
+    return undefined;
+  }
+
+  let url: URL;
+  let hasDummyHost = false;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    const emptyHostIdx = trimmed.indexOf('@/');
+    // Fail closed if '@' appears more than once (including in query/hash)
+    // to prevent unescaped credential fragments from being parsed as host/db.
+    if (
+      isSocket ||
+      emptyHostIdx === -1 ||
+      trimmed.indexOf('@') !== emptyHostIdx ||
+      trimmed.lastIndexOf('@') !== emptyHostIdx
+    ) {
+      return undefined;
+    }
+    try {
+      url = new URL(
+        `${trimmed.slice(0, emptyHostIdx)}@___DUMMY___/${trimmed.slice(emptyHostIdx + 2)}`
+      );
+      hasDummyHost = true;
+    } catch {
+      return undefined;
+    }
+  }
+
+  const port =
+    parsePortString(url.searchParams.get('port')) ?? parsePortString(url.port);
+
+  const queryUser = url.searchParams.get('user');
+  const user =
+    queryUser ||
+    (url.username ? safeDecodeURIComponent(url.username) : undefined);
+
+  if (url.protocol === 'socket:') {
+    if (
+      !url.pathname.startsWith('/') ||
+      url.hostname ||
+      url.pathname.includes('@')
+    ) {
+      return undefined;
+    }
+    const host = safeDecodeURI(url.pathname);
+    const database = url.searchParams.get('db') || undefined;
+    return { host, port, database, user };
+  }
+
+  const rawDatabase = url.pathname.slice(1);
+  // Reject malformed unescaped credentials (e.g., user:1234/secret@host or
+  // user:1234#secret@host) where new URL() succeeds by treating part of the
+  // password as the path or fragment.
+  if (rawDatabase.includes('@') || url.hash.includes('@')) {
+    return undefined;
+  }
+
+  const queryHost = url.searchParams.get('host');
+  const host =
+    queryHost ||
+    (!hasDummyHost && url.hostname
+      ? safeDecodeURIComponent(url.hostname)
+      : undefined);
+
+  const database = rawDatabase ? safeDecodeURI(rawDatabase) : undefined;
+
+  return { host, port, database, user };
+}
+
 export function getSemanticAttributesFromPoolConnection(
   params: PgPoolOptionsParams
 ) {
-  let url: URL | undefined;
-  try {
-    url = params.connectionString
-      ? new URL(params.connectionString)
-      : undefined;
-  } catch (e) {
-    url = undefined;
-  }
+  const parsed = parsePoolConnectionString(params.connectionString);
   const attributes: Attributes = {
     [AttributeNames.IDLE_TIMEOUT_MILLIS]: params.idleTimeoutMillis,
     [AttributeNames.MAX_CLIENT]: params.maxClient,
     [ATTR_DB_SYSTEM_NAME]: DB_SYSTEM_NAME_VALUE_POSTGRESQL,
-    [ATTR_DB_NAMESPACE]: url?.pathname.slice(1) ?? params.database,
-    [ATTR_SERVER_ADDRESS]: url?.hostname ?? params.host,
-    [ATTR_SERVER_PORT]: Number(url?.port) || getPort(params.port),
+    [ATTR_DB_NAMESPACE]: parsed?.database ?? params.database,
+    [ATTR_SERVER_ADDRESS]: parsed?.host ?? params.host,
+    [ATTR_SERVER_PORT]: parsed?.port ?? getPort(params.port),
   };
 
   return attributes;
@@ -173,20 +285,13 @@ export function getSemanticAttributesFromPoolConnection(
 export function getConnectionInfoFromPoolConnection(
   params: PgPoolOptionsParams
 ): PgConnectionHookInformation['connection'] {
-  let url: URL | undefined;
-  try {
-    url = params.connectionString
-      ? new URL(params.connectionString)
-      : undefined;
-  } catch (e) {
-    url = undefined;
-  }
+  const parsed = parsePoolConnectionString(params.connectionString);
 
   return {
-    database: url?.pathname.slice(1) ?? params.database,
-    host: url?.hostname ?? params.host,
-    port: Number(url?.port) || getPort(params.port),
-    user: (url && decodeURIComponent(url.username)) || params.user,
+    database: parsed?.database ?? params.database,
+    host: parsed?.host ?? params.host,
+    port: parsed?.port ?? getPort(params.port),
+    user: parsed?.user ?? params.user,
   };
 }
 
@@ -340,10 +445,15 @@ export function patchCallback(
 }
 
 export function getPoolName(pool: PgPoolOptionsParams): string {
+  const parsed = parsePoolConnectionString(pool?.connectionString);
+  const host = parsed?.host || pool?.host;
+  const port = parsed?.port ?? pool?.port;
+  const database = parsed?.database || pool?.database;
+
   let poolName = '';
-  poolName += (pool?.host ? `${pool.host}` : 'unknown_host') + ':';
-  poolName += (pool?.port ? `${pool.port}` : 'unknown_port') + '/';
-  poolName += pool?.database ? `${pool.database}` : 'unknown_database';
+  poolName += (host ? `${host}` : 'unknown_host') + ':';
+  poolName += (port ? `${port}` : 'unknown_port') + '/';
+  poolName += database ? `${database}` : 'unknown_database';
 
   return poolName.trim();
 }
