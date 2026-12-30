@@ -327,7 +327,7 @@ export class AwsLambdaInstrumentation extends InstrumentationBase<AwsLambdaInstr
 
     if (supportsCallbacks) {
       // Node.js 22 and lower: Support callback-based handlers for backward compatibility
-      return function patchedHandlerWithCallback(
+      const patchedHandlerWithCallback = function patchedHandlerWithCallback(
         this: never,
         // The event can be a user type, it truly is any.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -410,6 +410,25 @@ export class AwsLambdaInstrumentation extends InstrumentationBase<AwsLambdaInstr
             );
           }
         });
+      };
+
+      // The nodejs22.x runtime warns about callback handlers when the handler it loads
+      // has three parameters and is not async. Only keep the three-parameter wrapper for
+      // handlers that declare a callback, like the nodejs24.x runtime decides it.
+      if (original.length >= 3) {
+        return patchedHandlerWithCallback;
+      }
+      return function patchedHandlerWithoutCallback(
+        this: never,
+        // Unused, but they give the wrapper the two-parameter `length` the runtime checks.
+        _event: unknown,
+        _context: Context
+      ) {
+        // Forward every argument, for handlers that read the callback via `...args`.
+        return patchedHandlerWithCallback.apply(
+          this,
+          arguments as unknown as Parameters<typeof patchedHandlerWithCallback>
+        );
       };
     } else {
       // Node.js 24+: Only Promise-based handlers (callbacks deprecated)
