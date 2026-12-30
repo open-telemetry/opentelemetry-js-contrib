@@ -79,6 +79,7 @@
     "@opentelemetry/instrumentation-hapi": "^0.73.0",
     "@opentelemetry/instrumentation-host-metrics": "^0.10.0",
     "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/instrumentation-ibmmq": "^0.1.0",
     "@opentelemetry/instrumentation-ioredis": "^0.75.0",
     "@opentelemetry/instrumentation-kafkajs": "^0.36.0",
     "@opentelemetry/instrumentation-knex": "^0.71.0",
