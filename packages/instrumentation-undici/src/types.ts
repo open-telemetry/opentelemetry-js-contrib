@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import type { InstrumentationConfig } from '@opentelemetry/instrumentation';
-import type { Attributes, Span } from '@opentelemetry/api';
+import type { Attributes, Context, Span } from '@opentelemetry/api';
 
 export interface UndiciRequest {
   origin: string;
@@ -49,6 +49,13 @@ export interface ResponseHookFunction<
   (span: Span, info: { request: RequestType; response: ResponseType }): void;
 }
 
+export interface ErrorHookFunction<RequestType = UndiciRequest> {
+  (
+    span: Span,
+    info: { request: RequestType; error: unknown; parentContext: Context }
+  ): void;
+}
+
 export interface StartSpanHookFunction<T = UndiciRequest> {
   (request: T): Attributes;
 }
@@ -65,6 +72,8 @@ export interface UndiciInstrumentationConfig<
   requestHook?: RequestHookFunction<RequestType>;
   /** Function called once response headers have been received */
   responseHook?: ResponseHookFunction<RequestType, ResponseType>;
+  /** Called before the span ends when a request fails or is aborted. */
+  errorHook?: ErrorHookFunction<RequestType>;
   /** Function for adding custom attributes before a span is started */
   startSpanHook?: StartSpanHookFunction<RequestType>;
   /** Require parent to create span for outgoing requests */

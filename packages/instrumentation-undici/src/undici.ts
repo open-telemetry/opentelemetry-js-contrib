@@ -13,6 +13,7 @@ import {
 import type { ConfigProvider } from '@opentelemetry/api-config';
 import {
   Attributes,
+  Context,
   context,
   Histogram,
   HrTime,
@@ -64,6 +65,7 @@ interface InstrumentationRecord {
   span: Span;
   attributes: Attributes;
   startTime: HrTime;
+  parentContext?: Context;
 }
 
 // A combination of https://github.com/elastic/apm-agent-nodejs and
@@ -362,7 +364,11 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
         request.headers.push(k, v);
       }
     }
-    this._recordFromReq.set(request, { span, attributes, startTime });
+    const record: InstrumentationRecord = { span, attributes, startTime };
+    if (config.errorHook) {
+      record.parentContext = activeCtx;
+    }
+    this._recordFromReq.set(request, record);
   }
 
   // This is the 2nd message we receive for each request. It is fired when connection with
@@ -496,38 +502,45 @@ export class UndiciInstrumentation extends InstrumentationBase<UndiciInstrumenta
       return;
     }
 
-    const { span, attributes, startTime } = record;
+    this._recordFromReq.delete(request);
+    const { span, attributes, startTime, parentContext } = record;
 
     // Per OTel HTTP spec: if the request was intentionally cancelled via an
     // AbortController signal, it SHOULD NOT be treated as an error.
     // Span status should be left unset and error.type should not be set.
     // https://opentelemetry.io/docs/specs/semconv/http/http-spans/#http-client
     const isAbort =
-      error.name === 'AbortError' ||
+      error?.name === 'AbortError' ||
       (typeof DOMException !== 'undefined' &&
         error instanceof DOMException &&
         error.code === DOMException.ABORT_ERR);
 
-    if (isAbort) {
-      span.end();
-    } else {
+    if (!isAbort) {
       // error.type must be a low-cardinality class of error per semconv, and an
       // empty value collapses into a duplicate series on Prometheus-based
       // exporters. Use the error code/name, never the free-form, possibly empty
       // message.
-      const errorType = error.code || error.name || 'Error';
+      const errorType = error?.code || error?.name || 'Error';
       attributes[ATTR_ERROR_TYPE] = errorType;
       span.setAttribute(ATTR_ERROR_TYPE, errorType);
 
       span.recordException(error);
       span.setStatus({
         code: SpanStatusCode.ERROR,
-        message: error.message,
+        message: error?.message,
       });
-      span.end();
     }
 
-    this._recordFromReq.delete(request);
+    if (parentContext) {
+      const config = this.getConfig();
+      safeExecuteInTheMiddle(
+        () => config.errorHook?.(span, { request, error, parentContext }),
+        e => e && this._diag.error('caught errorHook error: ', e),
+        true
+      );
+    }
+
+    span.end();
     this.recordRequestDuration(attributes, startTime);
   }
 
