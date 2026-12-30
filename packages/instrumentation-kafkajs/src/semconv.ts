@@ -24,6 +24,19 @@ export const ATTR_MESSAGING_BATCH_MESSAGE_COUNT =
   'messaging.batch.message_count' as const;
 
 /**
+ * The name of the consumer group with which a consumer is associated.
+ *
+ * @example my-group
+ * @example indexer
+ *
+ * @note Semantic conventions for individual messaging systems **SHOULD** document whether `messaging.consumer.group.name` is applicable and what it means in the context of that system.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+export const ATTR_MESSAGING_CONSUMER_GROUP_NAME =
+  'messaging.consumer.group.name' as const;
+
+/**
  * The message destination name
  *
  * @example MyQueue

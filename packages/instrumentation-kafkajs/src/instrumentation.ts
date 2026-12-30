@@ -45,6 +45,7 @@ import { EVENT_LISTENERS_SET } from './internal-types';
 import { bufferTextMapGetter } from './propagator';
 import {
   ATTR_MESSAGING_BATCH_MESSAGE_COUNT,
+  ATTR_MESSAGING_CONSUMER_GROUP_NAME,
   ATTR_MESSAGING_DESTINATION_NAME,
   ATTR_MESSAGING_DESTINATION_PARTITION_ID,
   ATTR_MESSAGING_KAFKA_CLUSTER_ID,
@@ -279,6 +280,10 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
         ...args: Parameters<kafkaJs.Kafka['consumer']>
       ) {
         const newConsumer: Consumer = original.apply(this, args);
+        const groupId = args[0]?.groupId;
+        const consumerGroupAttributes: Attributes = groupId
+          ? { [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: groupId }
+          : {};
 
         if (isWrapped(newConsumer.run)) {
           instrumentation._unwrap(newConsumer, 'run');
@@ -287,7 +292,7 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
         instrumentation._wrap(
           newConsumer,
           'run',
-          instrumentation._getConsumerRunPatch()
+          instrumentation._getConsumerRunPatch(consumerGroupAttributes)
         );
 
         instrumentation._setKafkaEventListeners(newConsumer);
@@ -366,7 +371,7 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
     };
   }
 
-  private _getConsumerRunPatch() {
+  private _getConsumerRunPatch(consumerGroupAttributes: Attributes) {
     const instrumentation = this;
     return (original: Consumer['run']) => {
       return function run(
@@ -381,7 +386,10 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
           instrumentation._wrap(
             config,
             'eachMessage',
-            instrumentation._getConsumerEachMessagePatch(this)
+            instrumentation._getConsumerEachMessagePatch(
+              this,
+              consumerGroupAttributes
+            )
           );
         }
         if (config?.eachBatch) {
@@ -391,7 +399,10 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
           instrumentation._wrap(
             config,
             'eachBatch',
-            instrumentation._getConsumerEachBatchPatch(this)
+            instrumentation._getConsumerEachBatchPatch(
+              this,
+              consumerGroupAttributes
+            )
           );
         }
         return original.call(this, config);
@@ -399,7 +410,10 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
     };
   }
 
-  private _getConsumerEachMessagePatch(kafkaClient?: unknown) {
+  private _getConsumerEachMessagePatch(
+    kafkaClient: unknown,
+    consumerGroupAttributes: Attributes
+  ) {
     const instrumentation = this;
     return (original: ConsumerRunConfig['eachMessage']) => {
       return function eachMessage(
@@ -419,6 +433,7 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
           ctx: propagatedContext,
           kafkaClient,
           attributes: {
+            ...consumerGroupAttributes,
             [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: String(
               payload.partition
             ),
@@ -436,6 +451,7 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
               [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: String(
                 payload.partition
               ),
+              ...consumerGroupAttributes,
             }
           ),
           prepareCounter(instrumentation._consumedMessages, 1, {
@@ -445,6 +461,7 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
             [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: String(
               payload.partition
             ),
+            ...consumerGroupAttributes,
           }),
         ];
 
@@ -463,7 +480,10 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
     };
   }
 
-  private _getConsumerEachBatchPatch(kafkaClient?: unknown) {
+  private _getConsumerEachBatchPatch(
+    kafkaClient: unknown,
+    consumerGroupAttributes: Attributes
+  ) {
     return (original: ConsumerRunConfig['eachBatch']) => {
       const instrumentation = this;
       return function eachBatch(
@@ -479,6 +499,7 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
           ctx: ROOT_CONTEXT,
           kafkaClient,
           attributes: {
+            ...consumerGroupAttributes,
             [ATTR_MESSAGING_BATCH_MESSAGE_COUNT]: payload.batch.messages.length,
             [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: String(
               payload.batch.partition
@@ -501,6 +522,7 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
                   [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: String(
                     payload.batch.partition
                   ),
+                  ...consumerGroupAttributes,
                 }
               ),
             ];
@@ -527,6 +549,7 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
                   link: origSpanLink,
                   kafkaClient,
                   attributes: {
+                    ...consumerGroupAttributes,
                     [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: String(
                       payload.batch.partition
                     ),
@@ -544,6 +567,7 @@ export class KafkaJsInstrumentation extends InstrumentationBase<KafkaJsInstrumen
                     [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: String(
                       payload.batch.partition
                     ),
+                    ...consumerGroupAttributes,
                   }
                 )
               );

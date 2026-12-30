@@ -17,6 +17,7 @@ import {
   ATTR_MESSAGING_SYSTEM,
   ATTR_MESSAGING_DESTINATION_NAME,
   ATTR_MESSAGING_OPERATION_TYPE,
+  ATTR_MESSAGING_CONSUMER_GROUP_NAME,
   ATTR_MESSAGING_DESTINATION_PARTITION_ID,
   ATTR_MESSAGING_KAFKA_MESSAGE_KEY,
   ATTR_MESSAGING_KAFKA_MESSAGE_TOMBSTONE,
@@ -1048,6 +1049,10 @@ describe('instrumentation-kafkajs', () => {
           undefined
         );
         assert.strictEqual(span.attributes[ATTR_MESSAGING_KAFKA_OFFSET], '123');
+        assert.strictEqual(
+          span.attributes[ATTR_MESSAGING_CONSUMER_GROUP_NAME],
+          'testing-group-id'
+        );
         assertMetricCollection(await metricReader.collect(), {
           [METRIC_MESSAGING_PROCESS_DURATION]: [
             {
@@ -1057,6 +1062,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
               },
             },
           ],
@@ -1068,6 +1074,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
               },
             },
           ],
@@ -1243,6 +1250,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
                 [ATTR_ERROR_TYPE]: 'Error',
               },
             },
@@ -1255,6 +1263,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
                 [ATTR_ERROR_TYPE]: 'Error',
               },
             },
@@ -1295,6 +1304,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
                 [ATTR_ERROR_TYPE]: '_OTHER',
               },
             },
@@ -1307,6 +1317,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
                 [ATTR_ERROR_TYPE]: '_OTHER',
               },
             },
@@ -1344,6 +1355,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
                 [ATTR_ERROR_TYPE]: '_OTHER',
               },
             },
@@ -1356,6 +1368,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
                 [ATTR_ERROR_TYPE]: '_OTHER',
               },
             },
@@ -1388,6 +1401,10 @@ describe('instrumentation-kafkajs', () => {
           assert.strictEqual(
             span.attributes[ATTR_MESSAGING_DESTINATION_NAME],
             'topic-name-1'
+          );
+          assert.strictEqual(
+            span.attributes[ATTR_MESSAGING_CONSUMER_GROUP_NAME],
+            'testing-group-id'
           );
         });
 
@@ -1441,6 +1458,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1234',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
               },
             },
           ],
@@ -1452,6 +1470,7 @@ describe('instrumentation-kafkajs', () => {
                 [ATTR_MESSAGING_DESTINATION_NAME]: 'topic-name-1',
                 [ATTR_MESSAGING_DESTINATION_PARTITION_ID]: '1234',
                 [ATTR_MESSAGING_OPERATION_NAME]: 'process',
+                [ATTR_MESSAGING_CONSUMER_GROUP_NAME]: 'testing-group-id',
               },
             },
           ],
