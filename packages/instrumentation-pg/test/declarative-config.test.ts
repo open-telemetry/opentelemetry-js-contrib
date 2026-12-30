@@ -62,6 +62,7 @@ describe('PgInstrumentation declarative config', function () {
       add_sql_commenter_comment_to_queries: true,
       ignore_connect_spans: true,
       enable_trace_context_propagation: true,
+      skip_query_text_sanitization: true,
     });
 
     assert.strictEqual(config.enhancedDatabaseReporting, true);
@@ -69,6 +70,7 @@ describe('PgInstrumentation declarative config', function () {
     assert.strictEqual(config.addSqlCommenterCommentToQueries, true);
     assert.strictEqual(config.ignoreConnectSpans, true);
     assert.strictEqual(config.enableTraceContextPropagation, true);
+    assert.strictEqual(config.skipQueryTextSanitization, true);
     sinon.assert.notCalled(warn);
   });
 
@@ -80,6 +82,7 @@ describe('PgInstrumentation declarative config', function () {
         add_sql_commenter_comment_to_queries: false,
         ignore_connect_spans: false,
         enable_trace_context_propagation: false,
+        skip_query_text_sanitization: false,
       },
       {
         enhancedDatabaseReporting: true,
@@ -87,6 +90,7 @@ describe('PgInstrumentation declarative config', function () {
         addSqlCommenterCommentToQueries: true,
         ignoreConnectSpans: true,
         enableTraceContextPropagation: true,
+        skipQueryTextSanitization: true,
       }
     );
 
@@ -95,6 +99,7 @@ describe('PgInstrumentation declarative config', function () {
     assert.strictEqual(config.addSqlCommenterCommentToQueries, false);
     assert.strictEqual(config.ignoreConnectSpans, false);
     assert.strictEqual(config.enableTraceContextPropagation, false);
+    assert.strictEqual(config.skipQueryTextSanitization, false);
   });
 
   it('leaves unset fields and hooks at their constructor value', function () {

@@ -11,6 +11,7 @@ export type {
   PgInstrumentationConnectionHook,
   PgInstrumentationExecutionRequestHook,
   PgInstrumentationExecutionResponseHook,
+  PgInstrumentationQueryTextSanitizationHook,
   PgRequestHookInformation,
   PgResponseHookInformation,
 } from './types';

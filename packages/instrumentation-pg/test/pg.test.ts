@@ -201,7 +201,7 @@ describe('pg', () => {
       const event = exceptionEvents[0];
       assert.strictEqual(
         event.attributes!['exception.message'],
-        "PostgreSQL error of type 'TypeError' occurred (code: UNKNOWN)"
+        'Client was passed a null or undefined query'
       );
       assert.ok(event.time.length === 2, 'Event time should be a HrTime array');
 
@@ -776,16 +776,131 @@ describe('pg', () => {
       });
     });
 
+    describe('query text sanitization', () => {
+      afterEach(() => {
+        create({});
+      });
+
+      it('applies a custom hook without changing the query sent to the server', async () => {
+        create({
+          queryTextSanitizationHook: () => 'REDACTED',
+        });
+
+        const query = "SELECT 'hunter2' as msg";
+        const span = tracer.startSpan('test span');
+        await context.with(trace.setSpan(context.active(), span), async () => {
+          const res = await client.query(query);
+          assert.strictEqual(res.rows[0].msg, 'hunter2');
+
+          const [pgSpan] = memoryExporter.getFinishedSpans();
+          assert.strictEqual(pgSpan.attributes[ATTR_DB_QUERY_TEXT], 'REDACTED');
+
+          // Sanitization is a telemetry concern only; the statement on the wire is
+          // whatever the application passed.
+          const executedQueries = getExecutedQueries();
+          assert.strictEqual(executedQueries.length, 1);
+          assert.strictEqual(executedQueries[0].text, query);
+        });
+      });
+
+      it('omits the query text when the hook throws, without failing the query', async () => {
+        create({
+          queryTextSanitizationHook: () => {
+            throw new Error('hook failure');
+          },
+        });
+
+        const span = tracer.startSpan('test span');
+        await context.with(trace.setSpan(context.active(), span), async () => {
+          const res = await client.query("SELECT 'hunter2' as msg");
+          assert.strictEqual(res.rows[0].msg, 'hunter2');
+
+          const [pgSpan] = memoryExporter.getFinishedSpans();
+          assert.strictEqual(
+            pgSpan.attributes[ATTR_DB_QUERY_TEXT],
+            undefined,
+            'query text should be omitted rather than fall back to the raw text'
+          );
+          assert.deepStrictEqual(pgSpan.attributes, DEFAULT_ATTRIBUTES);
+        });
+      });
+
+      it('does not record the sqlcommenter comment it appends to the wire query', async () => {
+        // Sanitization is skipped because it removes comments, which would hide
+        // one that had been recorded.
+        create({
+          addSqlCommenterCommentToQueries: true,
+          skipQueryTextSanitization: true,
+        });
+
+        const span = tracer.startSpan('test span');
+        await context.with(trace.setSpan(context.active(), span), async () => {
+          await client.query("SELECT 'hunter2' as msg");
+
+          const [pgSpan] = memoryExporter.getFinishedSpans();
+          assert.strictEqual(
+            pgSpan.attributes[ATTR_DB_QUERY_TEXT],
+            "SELECT 'hunter2' as msg"
+          );
+
+          const executedQueries = getExecutedQueries();
+          assert.strictEqual(executedQueries.length, 1);
+          assert.ok(
+            executedQueries[0].text?.includes('traceparent'),
+            'the query sent to the server should carry the comment'
+          );
+        });
+      });
+
+      it('sanitizes a literal by default', done => {
+        const query = "SELECT 'hunter2' as msg";
+        const attributes = {
+          ...DEFAULT_ATTRIBUTES,
+          [ATTR_DB_QUERY_TEXT]: 'SELECT ? as msg',
+        };
+        const span = tracer.startSpan('test span');
+        context.with(trace.setSpan(context.active(), span), () => {
+          client.query(query, (err, res) => {
+            assert.strictEqual(err, null);
+            assert.ok(res);
+            runCallbackTest(span, attributes, []);
+            done();
+          });
+        });
+      });
+
+      it('records a literal verbatim when skipQueryTextSanitization is true', done => {
+        create({ skipQueryTextSanitization: true });
+        const query = "SELECT 'hunter2' as msg";
+        const attributes = {
+          ...DEFAULT_ATTRIBUTES,
+          [ATTR_DB_QUERY_TEXT]: query,
+        };
+        const span = tracer.startSpan('test span');
+        context.with(trace.setSpan(context.active(), span), () => {
+          client.query(query, (err, res) => {
+            assert.strictEqual(err, null);
+            assert.ok(res);
+            runCallbackTest(span, attributes, []);
+            done();
+          });
+        });
+      });
+    });
+
     describe('when specifying a requestHook configuration', () => {
       const dataAttributeName = 'pg_data';
       const query = 'SELECT 0::text';
+      // db.query.text is sanitized by default, so the recorded attribute
+      // differs from the raw text the driver and the hook receive.
+      const sanitizedQuery = 'SELECT ?::text';
       const events: TimedEvent[] = [];
 
       // these are the attributes that we'd expect would end up on the final
       // span if there is no requestHook.
       const attributes = {
         ...DEFAULT_ATTRIBUTES,
-        [ATTR_DB_QUERY_TEXT]: query,
+        [ATTR_DB_QUERY_TEXT]: sanitizedQuery,
       };
 
       // These are the attributes we expect on the span after the requestHook
@@ -873,12 +988,15 @@ describe('pg', () => {
     describe('when specifying a responseHook configuration', () => {
       const dataAttributeName = 'pg_data';
       const query = 'SELECT 0::text';
+      // db.query.text is sanitized by default, so the recorded attribute
+      // differs from the raw text the driver receives.
+      const sanitizedQuery = 'SELECT ?::text';
       const events: TimedEvent[] = [];
 
       describe('AND valid responseHook', () => {
         const attributes = {
           ...DEFAULT_ATTRIBUTES,
-          [ATTR_DB_QUERY_TEXT]: query,
+          [ATTR_DB_QUERY_TEXT]: sanitizedQuery,
           [dataAttributeName]: '{"rowCount":1}',
         };
         beforeEach(async () => {
@@ -911,7 +1029,7 @@ describe('pg', () => {
         it('should attach response hook data to resulting spans for query returning a Promise', async () => {
           const attributes = {
             ...DEFAULT_ATTRIBUTES,
-            [ATTR_DB_QUERY_TEXT]: query,
+            [ATTR_DB_QUERY_TEXT]: sanitizedQuery,
             [dataAttributeName]: '{"rowCount":1}',
           };
 
@@ -936,7 +1054,7 @@ describe('pg', () => {
       describe('AND invalid responseHook', () => {
         const attributes = {
           ...DEFAULT_ATTRIBUTES,
-          [ATTR_DB_QUERY_TEXT]: query,
+          [ATTR_DB_QUERY_TEXT]: sanitizedQuery,
         };
 
         beforeEach(async () => {
@@ -1507,6 +1625,36 @@ describe('pg', () => {
         );
       });
     };
+
+    // The server quotes the offending value in its error message, and the
+    // statement has no whitespace after its keyword, so the literal has a way
+    // into the status and the span name as well as the query text.
+    const FAILING_QUERY = "SELECT'hunter2'::int";
+    const assertLiteralNotRecorded = () => {
+      const [pgSpan] = memoryExporter.getFinishedSpans();
+      const { name, attributes, status, events } = pgSpan;
+      assert.strictEqual(status.code, SpanStatusCode.ERROR);
+      assert.ok(status.message?.includes('22P02'), status.message);
+      const recorded = JSON.stringify({ name, attributes, status, events });
+      assert.ok(!/hunter2/i.test(recorded), recorded);
+    };
+
+    it('should not record a literal from a failed query (callback)', done => {
+      client.query(FAILING_QUERY, err => {
+        try {
+          assert.ok(err.message.includes('hunter2'));
+          assertLiteralNotRecorded();
+          done();
+        } catch (e) {
+          done(e);
+        }
+      });
+    });
+
+    it('should not record a literal from a failed query (promise)', async () => {
+      await assert.rejects(client.query(FAILING_QUERY), /hunter2/);
+      assertLiteralNotRecorded();
+    });
 
     it('should record exceptions as events on spans for a query to a nonexistent table (callback)', done => {
       client.query('SELECT foo FROM nonexistent_table', err => {
