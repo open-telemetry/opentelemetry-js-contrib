@@ -869,9 +869,26 @@ export class AwsLambdaInstrumentation extends InstrumentationBase<AwsLambdaInstr
     return undefined;
   }
 
-  private static _defaultEventContextExtractor(event: any): OtelContext {
+  private static _defaultEventContextExtractor(
+    event: any,
+    lambdaContext: Context
+  ): OtelContext {
     // The default extractor tries to get sampled trace header from HTTP headers.
-    const httpHeaders = event.headers || {};
+    const httpHeaders: Record<string, unknown> = { ...(event.headers || {}) };
+    const xRayTraceId = (
+      lambdaContext as Context & { xRayTraceId?: string }
+    ).xRayTraceId;
+    if (
+      xRayTraceId &&
+      !Object.keys(httpHeaders).some(
+        name => name.toLowerCase() === 'x-amzn-trace-id'
+      )
+    ) {
+      // Lambda Managed Instances expose the current request's trace context
+      // on the context object instead of the _X_AMZN_TRACE_ID environment
+      // variable. Keep an event-provided trace header as the first priority.
+      httpHeaders['X-Amzn-Trace-Id'] = xRayTraceId;
+    }
     return propagation.extract(otelContext.active(), httpHeaders, headerGetter);
   }
 
