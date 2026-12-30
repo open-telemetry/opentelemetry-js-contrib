@@ -410,7 +410,7 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
             }
           : firstArgIsQueryObjectWithText
             ? {
-                ...(arg0 as any),
+                // No `callback` here, the closures below keep this object alive.
                 name: arg0.name,
                 text: arg0.text,
                 values:
@@ -463,42 +463,50 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
           }
         }
 
+        let callerCallback: PostgresCallback | undefined;
+        let patchedCallback: PostgresCallback | undefined;
+
         // Bind callback (if any) to parent span (if any)
         if (args.length > 0) {
           const parentSpan = trace.getSpan(context.active());
           if (typeof args[args.length - 1] === 'function') {
             // Patch ParameterQuery callback
-            args[args.length - 1] = utils.patchCallback(
+            callerCallback = args[args.length - 1] as PostgresCallback; // nb: not type safe.
+            patchedCallback = utils.patchCallback(
               instrumentationConfig,
               span,
-              args[args.length - 1] as PostgresCallback, // nb: not type safe.
+              callerCallback,
               attributes,
               recordDuration
             );
 
             // If a parent span exists, bind the callback
             if (parentSpan) {
-              args[args.length - 1] = context.bind(
-                context.active(),
-                args[args.length - 1]
-              );
+              patchedCallback = context.bind(context.active(), patchedCallback);
             }
-          } else if (typeof queryConfig?.callback === 'function') {
+
+            args[args.length - 1] = patchedCallback;
+          } else if (
+            firstArgIsQueryObjectWithText &&
+            typeof arg0.callback === 'function'
+          ) {
             // Patch ConfigQuery callback
-            let callback = utils.patchCallback(
+            callerCallback = arg0.callback as PostgresCallback; // nb: not type safe.
+            patchedCallback = utils.patchCallback(
               plugin.getConfig(),
               span,
-              queryConfig.callback as PostgresCallback, // nb: not type safe.
+              callerCallback,
               attributes,
               recordDuration
             );
 
             // If a parent span existed, bind the callback
             if (parentSpan) {
-              callback = context.bind(context.active(), callback);
+              patchedCallback = context.bind(context.active(), patchedCallback);
             }
 
-            (args[0] as { callback?: PostgresCallback }).callback = callback;
+            (args[0] as { callback?: PostgresCallback }).callback =
+              patchedCallback;
           }
         }
 
@@ -590,6 +598,20 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
           });
           span.end();
           throw e;
+        } finally {
+          // pg reads a plain config's callback during the call. Put the caller's
+          // back, or the next call with the same config wraps ours again.
+          const config = args[0] as
+            | { callback?: PostgresCallback; submit?: unknown }
+            | null
+            | undefined;
+          if (
+            patchedCallback &&
+            config?.callback === patchedCallback &&
+            typeof config.submit !== 'function'
+          ) {
+            config.callback = callerCallback;
+          }
         }
 
         // Bind promise to parent span and end the span
