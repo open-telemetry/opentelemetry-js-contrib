@@ -111,7 +111,7 @@ export class AWSXRayPropagator implements TextMapPropagator {
     let trimmedPart: string;
     let parsedTraceId = INVALID_TRACEID;
     let parsedSpanId = INVALID_SPANID;
-    let parsedTraceFlags = null;
+    let parsedTraceFlags: TraceFlags | null = TraceFlags.NONE;
     while (pos < traceHeader.length) {
       const delimiterIndex = traceHeader.indexOf(TRACE_HEADER_DELIMITER, pos);
       if (delimiterIndex >= 0) {
@@ -123,14 +123,18 @@ export class AWSXRayPropagator implements TextMapPropagator {
         pos = traceHeader.length;
       }
       const equalsIndex = trimmedPart.indexOf(KV_DELIMITER);
+      if (equalsIndex < 0) {
+        return INVALID_SPAN_CONTEXT;
+      }
 
-      const value = trimmedPart.substring(equalsIndex + 1);
+      const key = trimmedPart.substring(0, equalsIndex).trim();
+      const value = trimmedPart.substring(equalsIndex + 1).trim();
 
-      if (trimmedPart.startsWith(TRACE_ID_KEY)) {
+      if (key === TRACE_ID_KEY) {
         parsedTraceId = AWSXRayPropagator._parseTraceId(value);
-      } else if (trimmedPart.startsWith(PARENT_ID_KEY)) {
+      } else if (key === PARENT_ID_KEY) {
         parsedSpanId = AWSXRayPropagator._parseSpanId(value);
-      } else if (trimmedPart.startsWith(SAMPLED_FLAG_KEY)) {
+      } else if (key === SAMPLED_FLAG_KEY) {
         parsedTraceFlags = AWSXRayPropagator._parseTraceFlag(value);
       }
     }
