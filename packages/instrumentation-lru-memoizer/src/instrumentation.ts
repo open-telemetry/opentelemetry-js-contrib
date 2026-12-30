@@ -30,7 +30,7 @@ export class LruMemoizerInstrumentation extends InstrumentationBase {
             // This following function is invoked every time the user wants to get a (possible) memoized value
             // We replace it with another function in which we bind the current context to the last argument (callback)
             const origMemoizer = moduleExports.apply(this, arguments);
-            return function (this: unknown) {
+            const patchedMemoizer = function (this: unknown) {
               const modifiedArguments = [...arguments];
               // last argument is the callback
               const origCallback = modifiedArguments.pop();
@@ -41,6 +41,24 @@ export class LruMemoizerInstrumentation extends InstrumentationBase {
               modifiedArguments.push(callbackWithContext);
               return origMemoizer.apply(this, modifiedArguments);
             };
+
+            // The memoizer function carries extra properties (del, reset, keys,
+            // on, once, ...). Proxy them through to the original so the patched
+            // function behaves like the one lru-memoizer returned.
+            for (const key of Object.keys(origMemoizer)) {
+              Object.defineProperty(patchedMemoizer, key, {
+                enumerable: true,
+                configurable: true,
+                get() {
+                  return origMemoizer[key];
+                },
+                set(value) {
+                  origMemoizer[key] = value;
+                },
+              });
+            }
+
+            return patchedMemoizer;
           };
 
           // sync function preserves context, but we still need to export it
