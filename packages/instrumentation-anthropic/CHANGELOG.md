@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-anthropic-v0.4.0...instrumentation-anthropic-v0.4.1) (2026-12-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/genai-util bumped from ^0.7.0 to ^0.8.0
+
 ## [0.4.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-anthropic-v0.3.1...instrumentation-anthropic-v0.4.0) (2026-12-16)
 
 
