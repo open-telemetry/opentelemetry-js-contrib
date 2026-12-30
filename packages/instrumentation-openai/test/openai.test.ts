@@ -594,6 +594,273 @@ describe('OpenAI capture and context', function () {
     expect(getTestSpans()[0].attributes['gen_ai.response.model']).toBe('test');
   });
 
+  async function assertOutputChunkCounts(outputChunks: number) {
+    await meterProvider.forceFlush();
+    const metrics = metricExporter
+      .getMetrics()
+      .flatMap(resource => resource.scopeMetrics)
+      .flatMap(scope => scope.metrics);
+    for (const [name, expectedCount] of [
+      ['time_to_first_chunk', outputChunks > 0 ? 1 : 0],
+      ['time_per_output_chunk', Math.max(0, outputChunks - 1)],
+    ] as const) {
+      const matching = metrics.filter(
+        m => m.descriptor.name === `gen_ai.client.inference.${name}`
+      );
+      if (expectedCount === 0) {
+        expect(matching).toHaveLength(0);
+      } else {
+        expect(matching).toHaveLength(1);
+        expect(matching[0].dataPoints).toHaveLength(1);
+        expect(matching[0].dataPoints[0].value).toMatchObject({
+          count: expectedCount,
+        });
+      }
+    }
+    expect(getTestSpans()).toHaveLength(1);
+    const firstChunk =
+      getTestSpans()[0].attributes['gen_ai.response.time_to_first_chunk'];
+    if (outputChunks > 0) {
+      expect(firstChunk).toEqual(expect.any(Number));
+    } else {
+      expect(firstChunk).toBeUndefined();
+    }
+  }
+
+  for (const outputChunks of [0, 1, 6]) {
+    it(`records timing for ${outputChunks} Chat output chunks, not metadata`, async () => {
+      const frames = [
+        { choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] },
+        ...Array.from({ length: outputChunks }, () => ({
+          choices: [{ index: 0, delta: { content: 'x' } }],
+        })),
+        { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      ].map(frame => ({ id: 'chat-test', model: 'test', ...frame }));
+      nock(endpoint)
+        .post('/chat/completions')
+        .reply(
+          200,
+          frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join('') +
+            'data: [DONE]\n\n',
+          { 'content-type': 'text/event-stream' }
+        );
+      const stream = await client.chat.completions.create({
+        model: 'test',
+        messages: [],
+        stream: true,
+      });
+      const received = [];
+      for await (const chunk of stream) received.push(chunk);
+      expect(received).toEqual(frames);
+      expect(
+        getTestSpans()[0].attributes['gen_ai.response.finish_reasons']
+      ).toEqual(['stop']);
+      await assertOutputChunkCounts(outputChunks);
+    });
+  }
+
+  it('counts Chat tool, refusal, reasoning and audio output once per event and preserves usage', async () => {
+    const deltas = [
+      { role: 'assistant' },
+      { tool_calls: [{ index: 0, id: 'call_1', type: 'function' }] },
+      {
+        tool_calls: [{ index: 0, function: { name: 'lookup', arguments: '' } }],
+      },
+      { tool_calls: [{ index: 0, function: { arguments: '{}' } }] },
+      { refusal: 'No' },
+      { reasoning_content: 'thinking' },
+      { audio: { id: 'audio_1' } },
+      { audio: { data: 'YQ==', transcript: 'a' } },
+      { content: ' ', refusal: '' },
+      { function_call: { name: 'legacy', arguments: '{}' } },
+      {},
+    ];
+    const frames = deltas.map((delta, index) => ({
+      id: 'chat-test',
+      model: 'test',
+      choices: [
+        {
+          index: 0,
+          delta,
+          finish_reason: index === deltas.length - 1 ? 'stop' : null,
+        },
+      ],
+    }));
+    const usageFrame = {
+      id: 'chat-test',
+      model: 'test',
+      choices: [],
+      usage: { prompt_tokens: 3, completion_tokens: 7, total_tokens: 10 },
+    };
+    nock(endpoint)
+      .post('/chat/completions')
+      .reply(
+        200,
+        [...frames, usageFrame]
+          .map(f => `data: ${JSON.stringify(f)}\n\n`)
+          .join('') + 'data: [DONE]\n\n',
+        { 'content-type': 'text/event-stream' }
+      );
+    const stream = await client.chat.completions.create({
+      model: 'test',
+      messages: [],
+      stream: true,
+    });
+    const received = [];
+    for await (const chunk of stream) received.push(chunk);
+    expect(received).toEqual([...frames, usageFrame]);
+    expect(getTestSpans()[0].attributes).toMatchObject({
+      'gen_ai.response.id': 'chat-test',
+      'gen_ai.response.model': 'test',
+      'gen_ai.response.finish_reasons': ['stop'],
+      'gen_ai.usage.input_tokens': 3,
+      'gen_ai.usage.output_tokens': 7,
+    });
+    await assertOutputChunkCounts(7);
+  });
+
+  it('does not record output timing for metadata-only Responses streams', async function () {
+    if (!client.responses) this.skip();
+    const response = {
+      id: 'resp_empty',
+      model: 'test',
+      status: 'completed',
+      output: [],
+    };
+    const events = [
+      { type: 'response.created', response },
+      { type: 'response.in_progress', response },
+      { type: 'response.output_text.delta', delta: '' },
+      { type: 'response.completed', response },
+    ];
+    nock(endpoint)
+      .post('/responses')
+      .reply(200, events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''), {
+        'content-type': 'text/event-stream',
+      });
+    const stream = await client.responses.create({
+      model: 'test',
+      input: 'hello',
+      stream: true,
+    });
+    const received = [];
+    for await (const event of stream) received.push(event);
+    expect(received).toEqual(events);
+    expect(getTestSpans()[0].attributes).toMatchObject({
+      'gen_ai.response.id': 'resp_empty',
+      'gen_ai.response.model': 'test',
+    });
+    await assertOutputChunkCounts(0);
+  });
+
+  it('records Responses timing only for new output payloads', async function () {
+    if (!client.responses) this.skip();
+    const response = {
+      id: 'resp_1',
+      model: 'test',
+      status: 'completed',
+      output: [],
+    };
+    const events = [
+      { type: 'response.created', response },
+      { type: 'response.in_progress', response },
+      {
+        type: 'response.output_item.added',
+        item: { type: 'message', id: 'msg_1', content: [] },
+      },
+      {
+        type: 'response.content_part.added',
+        part: { type: 'output_text', text: '' },
+      },
+      { type: 'response.output_text.delta', delta: 'Hello' },
+      { type: 'response.output_text.delta', delta: '' },
+      { type: 'response.output_text.delta', delta: ' world' },
+      { type: 'response.output_text.done', text: 'Hello world' },
+      {
+        type: 'response.content_part.done',
+        part: { type: 'output_text', text: 'Hello world' },
+      },
+      {
+        type: 'response.output_item.done',
+        item: {
+          type: 'message',
+          id: 'msg_1',
+          content: [{ type: 'output_text', text: 'Hello world' }],
+        },
+      },
+      { type: 'response.completed', response },
+    ];
+    nock(endpoint)
+      .post('/responses')
+      .reply(200, events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''), {
+        'content-type': 'text/event-stream',
+      });
+    const stream = await client.responses.create({
+      model: 'test',
+      input: 'hello',
+      stream: true,
+    });
+    const received = [];
+    for await (const event of stream) received.push(event);
+    expect(received).toEqual(events);
+    await assertOutputChunkCounts(2);
+  });
+
+  it('times output first delivered in Responses terminal snapshots without counting repeats', async function () {
+    if (!client.responses) this.skip();
+    const response = {
+      id: 'resp_terminal',
+      model: 'test',
+      status: 'completed',
+      output: [],
+    };
+    const message = {
+      id: 'msg_1',
+      type: 'message',
+      role: 'assistant',
+      content: [{ type: 'output_text', text: 'Hello' }],
+    };
+    const image = {
+      id: 'image_1',
+      type: 'image_generation_call',
+      result: 'YQ==',
+    };
+    const events = [
+      { type: 'response.created', response },
+      {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { ...message, content: [] },
+      },
+      {
+        type: 'response.output_text.done',
+        output_index: 0,
+        content_index: 0,
+        text: 'Hello',
+      },
+      { type: 'response.output_item.done', output_index: 0, item: message },
+      { type: 'response.output_item.done', output_index: 1, item: image },
+      {
+        type: 'response.completed',
+        response: { ...response, output: [message, image] },
+      },
+    ];
+    nock(endpoint)
+      .post('/responses')
+      .reply(200, events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''), {
+        'content-type': 'text/event-stream',
+      });
+    const stream = await client.responses.create({
+      model: 'test',
+      input: 'hello',
+      stream: true,
+    });
+    const received = [];
+    for await (const event of stream) received.push(event);
+    expect(received).toEqual(events);
+    await assertOutputChunkCounts(2);
+  });
+
   function openStream() {
     nock(endpoint)
       .post('/chat/completions')
