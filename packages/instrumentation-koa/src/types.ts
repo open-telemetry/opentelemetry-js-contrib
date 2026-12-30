@@ -13,23 +13,18 @@ export enum KoaLayerType {
 /**
  * Information about the current Koa middleware layer
  * The middleware layer type is any by default.
- * One can install koa types packages `@types/koa` and `@types/koa__router`
- * with compatible versions to the koa version used in the project
- * to get more specific types for the middleware layer property.
+ * For router layers, use the types bundled with `@koa/router` v15 or later.
  *
  * Example use in a custom attribute function:
  * ```ts
- * import type { Middleware, ParameterizedContext, DefaultState } from 'koa';
- * import type { RouterParamContext } from '@koa/router';
+ * import type { RouterContext, RouterMiddleware } from '@koa/router';
  *
- * type KoaContext = ParameterizedContext<DefaultState, RouterParamContext>;
- * type KoaMiddleware = Middleware<DefaultState, KoaContext>;
- *
- * const koaConfig: KoaInstrumentationConfig<KoaContext, KoaMiddleware> = {
- *  requestHook: (span: Span, info: KoaRequestInfo<KoaContext, KoaMiddleware>) => {
- *   // custom typescript code that can access the typed into.middlewareLayer and info.context
- * }
- *
+ * const koaConfig: KoaInstrumentationConfig<RouterContext, RouterMiddleware> = {
+ *   requestHook: (span, info) => {
+ *     span.setAttribute('http.method', info.context.request.method);
+ *   },
+ * };
+ * ```
  */
 export type KoaRequestInfo<KoaContextType = any, KoaMiddlewareType = any> = {
   context: KoaContextType;

@@ -61,18 +61,15 @@ Note that generator-based middleware are deprecated and won't be instrumented.
 
 Instrumentation configuration accepts a custom "hook" function which will be called for every instrumented Koa middleware layer involved in a request. Custom attributes can be set on the span or run any custom logic per layer.
 
-NOTE: `KoaRequestInfo.context` and `KoaRequestInfo.middlewareLayer` are typed as `any`. If you want type support make sure you have `@types/koa` and `@types/koa__router` installed then you can use the following type definitions:
+`KoaRequestInfo.context` and `KoaRequestInfo.middlewareLayer` default to `any`. For router layers, `@koa/router` v15 and later provide their own types. With older versions, use a matching version of `@types/koa__router`.
 
 ```typescript
-import { KoaInstrumentation } from "@opentelemetry/instrumentation-koa"
-import type { Middleware, ParameterizedContext, DefaultState } from 'koa';
-import type { RouterParamContext } from '@koa/router';
-
-type KoaContext = ParameterizedContext<DefaultState, RouterParamContext>;
-type KoaMiddleware = Middleware<DefaultState, KoaContext>;
+import { KoaInstrumentation, type KoaRequestInfo } from '@opentelemetry/instrumentation-koa';
+import type { Span } from '@opentelemetry/api';
+import type { RouterContext, RouterMiddleware } from '@koa/router';
 
 const koaInstrumentation = new KoaInstrumentation({
-  requestHook: function (span: Span, info: KoaRequestInfo<KoaContext, KoaMiddleware>) {
+  requestHook: function (span: Span, info: KoaRequestInfo<RouterContext, RouterMiddleware>) {
     span.setAttribute(
       'http.method',
       info.context.request.method
