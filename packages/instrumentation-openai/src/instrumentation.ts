@@ -56,6 +56,7 @@ import {
   extractResponsesSystemInstructions,
   hasCompactionItems,
 } from './responses';
+import { isChatOutputChunk, ResponsesOutputTracker } from './stream-output';
 import type { OpenAIInstrumentationConfig } from './types';
 import {
   ChatStreamAccumulator,
@@ -356,6 +357,7 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
               return {
                 onChunk: chunk => {
                   accumulator.onChunk(chunk, invocation);
+                  return isChatOutputChunk(chunk);
                 },
                 onEnd: streamEnd => {
                   accumulator.finalize(invocation, streamEnd);
@@ -668,6 +670,7 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
       completedItems ?? [];
     let terminalResponse: Response | undefined;
     let streamErrorType: string | undefined;
+    const outputTracker = new ResponsesOutputTracker();
 
     return {
       onChunk: event => {
@@ -712,6 +715,7 @@ export class OpenAIInstrumentation extends InstrumentationBase<OpenAIInstrumenta
             break;
           }
         }
+        return outputTracker.onEvent(event);
       },
       onEnd: streamEnd => {
         if (terminalResponse) {

@@ -668,6 +668,67 @@ describe('TelemetryHandler.wrapAsyncStream', () => {
     );
   });
 
+  it('preserves metadata hooks and stream delivery when async classification excludes timing', async () => {
+    const handler = new TelemetryHandler({
+      instrumentationName: 'test',
+      instrumentationVersion: '1.2.3',
+      tracerProvider: ctx.tracerProvider,
+      meterProvider: ctx.meterProvider,
+    });
+    const invocation = handler.startInference({
+      providerName: 'openai',
+      requestModel: 'model-a',
+    });
+    const chunks = ['start', 'output', 'usage'];
+    const seen: string[] = [];
+    const received: string[] = [];
+    let ends = 0;
+    const wrapped = handler.wrapAsyncStream(createAsyncChunkGenerator(chunks), {
+      invocation,
+      onChunk: async chunk => {
+        await Promise.resolve();
+        seen.push(chunk);
+        if (chunk === 'start') invocation.setResponseModel('resolved-model');
+        return chunk === 'output';
+      },
+      onEnd: () => {
+        ends++;
+      },
+    });
+    for await (const chunk of wrapped) received.push(chunk);
+    assert.deepStrictEqual(seen, chunks);
+    assert.deepStrictEqual(received, chunks);
+    assert.strictEqual(ends, 1);
+    const spans = ctx.memoryExporter.getFinishedSpans();
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(
+      spans[0].attributes[ATTR_GEN_AI_RESPONSE_MODEL],
+      'resolved-model'
+    );
+    const { resourceMetrics } = await ctx.metricReader.collect();
+    const metrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];
+    const first = metrics.find(
+      m =>
+        m.descriptor.name === METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK
+    );
+    assert.ok(first);
+    assert.strictEqual(
+      (first.dataPoints[0].value as { count: number }).count,
+      1
+    );
+    assert.strictEqual(
+      first.dataPoints[0].attributes[ATTR_GEN_AI_RESPONSE_MODEL],
+      'resolved-model'
+    );
+    assert.ok(
+      !metrics.some(
+        m =>
+          m.descriptor.name ===
+          METRIC_GEN_AI_CLIENT_INFERENCE_TIME_PER_OUTPUT_CHUNK
+      )
+    );
+  });
+
   it('should record no chunk timing when no chunk carries model output', async () => {
     const handler = new TelemetryHandler({
       instrumentationName: 'test',
