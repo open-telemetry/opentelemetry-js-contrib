@@ -18,7 +18,7 @@ const instrumentation = registerInstrumentationTesting(
   new RedisInstrumentation()
 );
 
-import { createClient } from 'redis';
+import { createClient, defineScript } from 'redis';
 import type { RedisClientType } from 'redis';
 import {
   Span,
@@ -29,6 +29,7 @@ import {
 } from '@opentelemetry/api';
 import {
   ATTR_DB_SYSTEM_NAME,
+  ATTR_DB_OPERATION_BATCH_SIZE,
   ATTR_DB_OPERATION_NAME,
   ATTR_DB_QUERY_TEXT,
   ATTR_SERVER_ADDRESS,
@@ -550,6 +551,399 @@ describe('redis v4-v5', () => {
         multiGetSpan.attributes['test.db.response'],
         'another-value'
       );
+    });
+  });
+
+  describe('aggregate multi command spans', () => {
+    beforeEach(() => {
+      instrumentation.setConfig({ aggregateMultiCommandSpans: true });
+    });
+
+    afterEach(() => {
+      instrumentation.setConfig({});
+    });
+
+    it('emits one span for a transaction containing the same command', async () => {
+      const replies = await client
+        .multi()
+        .set('key-1', 'value-1')
+        .set('key-2', 'value-2')
+        .exec();
+
+      assert.deepStrictEqual(replies, ['OK', 'OK']);
+      const [span] = getTestSpans();
+      assert.strictEqual(getTestSpans().length, 1);
+      assert.strictEqual(span.name, 'redis-MULTI SET');
+      assert.strictEqual(span.kind, SpanKind.CLIENT);
+      assert.strictEqual(span.attributes[ATTR_DB_OPERATION_NAME], 'MULTI SET');
+      assert.strictEqual(span.attributes[ATTR_DB_OPERATION_BATCH_SIZE], 2);
+      assert.strictEqual(span.attributes[ATTR_DB_SYSTEM_NAME], 'redis');
+      assert.strictEqual(span.attributes[ATTR_DB_QUERY_TEXT], undefined);
+    });
+
+    it('uses a generic operation name for a transaction containing mixed commands', async () => {
+      await context.with(suppressTracing(context.active()), () =>
+        client.set('another-key', 'another-value')
+      );
+      const replies = await client
+        .multi()
+        .set('key', 'value')
+        .get('another-key')
+        .exec();
+
+      assert.deepStrictEqual(replies, ['OK', 'another-value']);
+      const [span] = getTestSpans();
+      assert.strictEqual(getTestSpans().length, 1);
+      assert.strictEqual(span.name, 'redis-MULTI');
+      assert.strictEqual(span.attributes[ATTR_DB_OPERATION_NAME], 'MULTI');
+      assert.strictEqual(span.attributes[ATTR_DB_OPERATION_BATCH_SIZE], 2);
+    });
+
+    it('does not mark a single-command transaction as a batch', async () => {
+      await client.multi().set('key', 'value').exec();
+
+      const [span] = getTestSpans();
+      assert.strictEqual(getTestSpans().length, 1);
+      assert.strictEqual(span.name, 'redis-SET');
+      assert.strictEqual(span.attributes[ATTR_DB_OPERATION_NAME], 'SET');
+      assert.strictEqual(
+        span.attributes[ATTR_DB_OPERATION_BATCH_SIZE],
+        undefined
+      );
+      assert.strictEqual(
+        span.attributes[ATTR_DB_QUERY_TEXT],
+        'SET key [1 other arguments]'
+      );
+    });
+
+    it('marks an empty transaction as a zero-size batch', async () => {
+      await client.multi().exec();
+
+      const [span] = getTestSpans();
+      assert.strictEqual(getTestSpans().length, 1);
+      assert.strictEqual(span.name, 'redis-MULTI');
+      assert.strictEqual(span.attributes[ATTR_DB_OPERATION_NAME], 'MULTI');
+      assert.strictEqual(span.attributes[ATTR_DB_OPERATION_BATCH_SIZE], 0);
+    });
+
+    it('emits one span for a pipeline', async () => {
+      const replies = await client
+        .multi()
+        .set('key-1', 'value-1')
+        .set('key-2', 'value-2')
+        .execAsPipeline();
+
+      assert.deepStrictEqual(replies, ['OK', 'OK']);
+      const [span] = getTestSpans();
+      assert.strictEqual(getTestSpans().length, 1);
+      assert.strictEqual(span.name, 'redis-PIPELINE SET');
+      assert.strictEqual(
+        span.attributes[ATTR_DB_OPERATION_NAME],
+        'PIPELINE SET'
+      );
+      assert.strictEqual(span.attributes[ATTR_DB_OPERATION_BATCH_SIZE], 2);
+    });
+
+    it('records transaction command errors on the aggregate span', async () => {
+      await context.with(suppressTracing(context.active()), () =>
+        client.set('key', 'value')
+      );
+
+      let replies;
+      try {
+        replies = await client
+          .multi()
+          .set('other-key', 'value')
+          .incr('key')
+          .exec();
+      } catch (error) {
+        replies = (error as MultiErrorReply).replies;
+      }
+      assert.ok(replies[1] instanceof Error);
+
+      const [span] = getTestSpans();
+      assert.strictEqual(getTestSpans().length, 1);
+      assert.strictEqual(span.name, 'redis-MULTI');
+      assert.strictEqual(span.status.code, SpanStatusCode.ERROR);
+      assert.strictEqual(
+        span.events.filter(event => event.name === 'exception').length,
+        1
+      );
+    });
+
+    it('invokes the response hook once for the aggregate operation', async () => {
+      const calls: Array<{
+        commandName: string;
+        commandArgs: Array<string | Buffer>;
+        response: unknown;
+      }> = [];
+      instrumentation.setConfig({
+        aggregateMultiCommandSpans: true,
+        responseHook: (_span, commandName, commandArgs, response) =>
+          calls.push({ commandName, commandArgs, response }),
+      });
+
+      await client.multi().set('key', 'value').get('key').exec();
+
+      assert.deepStrictEqual(calls, [
+        {
+          commandName: 'MULTI',
+          commandArgs: [],
+          response: ['OK', 'value'],
+        },
+      ]);
+      assert.strictEqual(getTestSpans().length, 1);
+    });
+
+    it('emits one pipeline span and invokes responseHook once for exec(true)', async () => {
+      const calls: Array<{
+        commandName: string;
+        commandArgs: Array<string | Buffer>;
+        response: unknown;
+      }> = [];
+      instrumentation.setConfig({
+        aggregateMultiCommandSpans: true,
+        responseHook: (_span, commandName, commandArgs, response) =>
+          calls.push({ commandName, commandArgs, response }),
+      });
+
+      const replies = await client
+        .multi()
+        .set('key-1', 'value-1')
+        .set('key-2', 'value-2')
+        .exec(true);
+
+      assert.deepStrictEqual(replies, ['OK', 'OK']);
+      const spans = getTestSpans();
+      assert.strictEqual(spans.length, 1);
+      assert.strictEqual(spans[0].name, 'redis-PIPELINE SET');
+      assert.strictEqual(
+        spans[0].attributes[ATTR_DB_OPERATION_NAME],
+        'PIPELINE SET'
+      );
+      assert.strictEqual(spans[0].attributes[ATTR_DB_OPERATION_BATCH_SIZE], 2);
+      assert.deepStrictEqual(calls, [
+        {
+          commandName: 'PIPELINE SET',
+          commandArgs: [],
+          response: ['OK', 'OK'],
+        },
+      ]);
+    });
+
+    it('tracks select() in transaction metadata and responseHook replies', async function () {
+      if (typeof client.multi().select !== 'function') {
+        this.skip();
+      }
+      await context.with(suppressTracing(context.active()), () =>
+        client.set('select-key', 'select-value')
+      );
+      const calls: Array<{
+        commandName: string;
+        commandArgs: Array<string | Buffer>;
+        response: unknown;
+      }> = [];
+      instrumentation.setConfig({
+        aggregateMultiCommandSpans: true,
+        responseHook: (_span, commandName, commandArgs, response) =>
+          calls.push({ commandName, commandArgs, response }),
+      });
+
+      const replies = await client.multi().select(0).get('select-key').exec();
+
+      assert.deepStrictEqual(replies, ['OK', 'select-value']);
+      const spans = getTestSpans();
+      assert.strictEqual(spans.length, 1);
+      assert.strictEqual(spans[0].name, 'redis-MULTI');
+      assert.strictEqual(spans[0].attributes[ATTR_DB_OPERATION_NAME], 'MULTI');
+      assert.strictEqual(spans[0].attributes[ATTR_DB_OPERATION_BATCH_SIZE], 2);
+      assert.deepStrictEqual(calls, [
+        {
+          commandName: 'MULTI',
+          commandArgs: [],
+          response: ['OK', 'select-value'],
+        },
+      ]);
+    });
+
+    it('tracks configured scripts in transaction metadata', async () => {
+      const getKeyScript = Object.assign(
+        defineScript({
+          NUMBER_OF_KEYS: 1,
+          SCRIPT: 'return redis.call("GET", KEYS[1])',
+          parseCommand(parser, key: string) {
+            parser.push(key);
+          },
+          transformReply(reply: string) {
+            return reply;
+          },
+        }),
+        {
+          transformArguments(key: string) {
+            return [key];
+          },
+        }
+      );
+
+      const scriptClient = createClient({
+        url: redisTestUrl,
+        scripts: {
+          getKey: getKeyScript,
+        },
+      });
+      await context.with(suppressTracing(context.active()), async () => {
+        await scriptClient.connect();
+        await scriptClient.set('script-key', 'script-value');
+      });
+
+      try {
+        const calls: Array<{
+          commandName: string;
+          commandArgs: Array<string | Buffer>;
+          response: unknown;
+        }> = [];
+        instrumentation.setConfig({
+          aggregateMultiCommandSpans: true,
+          responseHook: (_span, commandName, commandArgs, response) =>
+            calls.push({ commandName, commandArgs, response }),
+        });
+
+        const singleReplies = await (scriptClient.multi() as any)
+          .getKey('script-key')
+          .exec();
+
+        assert.deepStrictEqual(singleReplies, ['script-value']);
+        const batchReplies = await (scriptClient.multi() as any)
+          .getKey('script-key')
+          .getKey('script-key')
+          .exec();
+
+        assert.deepStrictEqual(batchReplies, ['script-value', 'script-value']);
+
+        const spans = getTestSpans();
+        assert.strictEqual(spans.length, 2);
+        assert.strictEqual(spans[0].name, 'redis-EVAL');
+        assert.strictEqual(spans[0].attributes[ATTR_DB_OPERATION_NAME], 'EVAL');
+        assert.strictEqual(
+          spans[0].attributes[ATTR_DB_OPERATION_BATCH_SIZE],
+          undefined
+        );
+        assert.ok(spans[0].attributes[ATTR_DB_QUERY_TEXT]);
+
+        assert.strictEqual(spans[1].name, 'redis-MULTI');
+        assert.strictEqual(
+          spans[1].attributes[ATTR_DB_OPERATION_NAME],
+          'MULTI'
+        );
+        assert.strictEqual(
+          spans[1].attributes[ATTR_DB_OPERATION_BATCH_SIZE],
+          2
+        );
+
+        assert.strictEqual(calls.length, 2);
+        assert.strictEqual(calls[0].commandName, 'EVAL');
+        assert.strictEqual(calls[0].response, 'script-value');
+        assert.deepStrictEqual(calls[1], {
+          commandName: 'MULTI',
+          commandArgs: [],
+          response: ['script-value', 'script-value'],
+        });
+      } finally {
+        await scriptClient.disconnect();
+      }
+    });
+
+    it('preserves queue metadata when reusing a multi object', async () => {
+      const calls: Array<{
+        commandName: string;
+        commandArgs: Array<string | Buffer>;
+        response: unknown;
+      }> = [];
+      instrumentation.setConfig({
+        aggregateMultiCommandSpans: true,
+        responseHook: (_span, commandName, commandArgs, response) =>
+          calls.push({ commandName, commandArgs, response }),
+      });
+
+      const multi = client.multi().set('reuse-1', 'v1').set('reuse-2', 'v2');
+
+      const firstReplies = await multi.exec();
+      const secondReplies = await multi.exec();
+      multi.get('reuse-1');
+      const thirdReplies = await multi.exec();
+
+      assert.deepStrictEqual(firstReplies, ['OK', 'OK']);
+      assert.deepStrictEqual(secondReplies, ['OK', 'OK']);
+      assert.deepStrictEqual(thirdReplies, ['OK', 'OK', 'v1']);
+
+      const spans = getTestSpans();
+      assert.strictEqual(spans.length, 3);
+
+      assert.strictEqual(spans[0].name, 'redis-MULTI SET');
+      assert.strictEqual(spans[0].attributes[ATTR_DB_OPERATION_BATCH_SIZE], 2);
+
+      assert.strictEqual(spans[1].name, 'redis-MULTI SET');
+      assert.strictEqual(spans[1].attributes[ATTR_DB_OPERATION_BATCH_SIZE], 2);
+
+      assert.strictEqual(spans[2].name, 'redis-MULTI');
+      assert.strictEqual(spans[2].attributes[ATTR_DB_OPERATION_BATCH_SIZE], 3);
+
+      assert.deepStrictEqual(calls, [
+        { commandName: 'MULTI SET', commandArgs: [], response: ['OK', 'OK'] },
+        { commandName: 'MULTI SET', commandArgs: [], response: ['OK', 'OK'] },
+        {
+          commandName: 'MULTI',
+          commandArgs: [],
+          response: ['OK', 'OK', 'v1'],
+        },
+      ]);
+    });
+
+    it('preserves queue metadata across error and skipped-tracing executions', async () => {
+      instrumentation.setConfig({
+        aggregateMultiCommandSpans: true,
+        requireParentSpan: true,
+      });
+
+      const multi = client.multi().set('retry-1', 'v1').set('retry-2', 'v2');
+
+      await context.with(ROOT_CONTEXT, async () => {
+        const replies = await multi.exec();
+        assert.deepStrictEqual(replies, ['OK', 'OK']);
+      });
+      assert.strictEqual(getTestSpans().length, 0);
+
+      await context.with(suppressTracing(context.active()), async () => {
+        await client.watch('watched-reuse-key');
+        await client.set('watched-reuse-key', 'changed');
+      });
+
+      const parentSpan = trace.getTracer('test').startSpan('parent');
+      await context.with(
+        trace.setSpan(context.active(), parentSpan),
+        async () => {
+          await assert.rejects(() => multi.exec());
+          const replies = await multi.exec();
+          assert.deepStrictEqual(replies, ['OK', 'OK']);
+        }
+      );
+      parentSpan.end();
+
+      const redisSpans = getTestSpans().filter(s => s.name !== 'parent');
+      assert.strictEqual(redisSpans.length, 2);
+      assert.strictEqual(redisSpans[0].name, 'redis-MULTI SET');
+      assert.strictEqual(
+        redisSpans[0].attributes[ATTR_DB_OPERATION_BATCH_SIZE],
+        2
+      );
+      assert.strictEqual(redisSpans[0].status.code, SpanStatusCode.ERROR);
+
+      assert.strictEqual(redisSpans[1].name, 'redis-MULTI SET');
+      assert.strictEqual(
+        redisSpans[1].attributes[ATTR_DB_OPERATION_BATCH_SIZE],
+        2
+      );
+      assert.strictEqual(redisSpans[1].status.code, SpanStatusCode.UNSET);
     });
   });
 
