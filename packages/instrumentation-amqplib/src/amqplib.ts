@@ -396,17 +396,12 @@ export class AmqplibInstrumentation extends InstrumentationBase<AmqplibInstrumen
         }
 
         const headers = msg.properties.headers ?? {};
-        let parentContext: Context | undefined = propagation.extract(
-          ROOT_CONTEXT,
-          headers
-        );
+        let parentContext: Context = propagation.extract(ROOT_CONTEXT, headers);
         const exchange = msg.fields?.exchange;
         let links: Link[] | undefined;
         if (self._config.useLinksForConsume) {
-          const parentSpanContext = parentContext
-            ? trace.getSpan(parentContext)?.spanContext()
-            : undefined;
-          parentContext = undefined;
+          const parentSpanContext = trace.getSpan(parentContext)?.spanContext();
+          parentContext = ROOT_CONTEXT;
           if (parentSpanContext) {
             links = [
               {
@@ -457,10 +452,7 @@ export class AmqplibInstrumentation extends InstrumentationBase<AmqplibInstrumen
           // store the span on the message, so we can end it when user call 'ack' on it
           msg[MESSAGE_STORED_SPAN] = span;
         }
-        const setContext: Context = parentContext
-          ? parentContext
-          : ROOT_CONTEXT;
-        context.with(trace.setSpan(setContext, span), () => {
+        context.with(trace.setSpan(parentContext, span), () => {
           onMessage.call(this, msg);
         });
 
