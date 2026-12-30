@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { context, trace } from '@opentelemetry/api';
+import { context, SpanKind, trace } from '@opentelemetry/api';
 import {
   isWrapped,
   InstrumentationBase,
@@ -387,7 +387,9 @@ export class GraphQLInstrumentation extends InstrumentationBase<GraphQLInstrumen
   ): Span {
     const config = this.getConfig();
 
-    const span = this.tracer.startSpan(SpanNames.EXECUTE, {});
+    const span = this.tracer.startSpan(SpanNames.EXECUTE, {
+      kind: SpanKind.SERVER,
+    });
     if (operation) {
       const { operation: operationType, name: nameNode } =
         operation as graphqlTypes.OperationDefinitionNode;

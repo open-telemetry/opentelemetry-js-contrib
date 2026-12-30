@@ -9,7 +9,7 @@ import {
   ReadableSpan,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace';
-import { Span, SpanStatusCode } from '@opentelemetry/api';
+import { Span, SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { ATTR_EXCEPTION_MESSAGE } from '@opentelemetry/semantic-conventions';
 import * as assert from 'assert';
 import type * as graphqlTypes from 'graphql';
@@ -145,12 +145,14 @@ describe('graphql', () => {
             '  }\n'
         );
         assert.deepStrictEqual(parseSpan.name, SpanNames.PARSE);
+        assert.strictEqual(parseSpan.kind, SpanKind.INTERNAL);
       });
 
       it('should instrument validate', () => {
         const validateSpan = spans[1];
 
         assert.deepStrictEqual(validateSpan.name, SpanNames.VALIDATE);
+        assert.strictEqual(validateSpan.kind, SpanKind.INTERNAL);
         assert.deepStrictEqual(
           validateSpan.parentSpanContext?.spanId,
           undefined
@@ -159,6 +161,7 @@ describe('graphql', () => {
 
       it('should instrument execute', () => {
         const executeSpan = spans[6];
+        assert.strictEqual(executeSpan.kind, SpanKind.SERVER);
 
         assert.deepStrictEqual(
           executeSpan.attributes[AttributeNames.SOURCE],
