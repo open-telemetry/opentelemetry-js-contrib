@@ -21,6 +21,14 @@ export interface GraphQLInstrumentationConfig extends InstrumentationConfig {
   allowValues?: boolean;
 
   /**
+   * Set to true to record graphql.document only on the operation span.
+   * Set to false to omit the document entirely. Omit this option to retain
+   * the legacy graphql.source attributes on parse, operation and resolver spans.
+   * This option does not control variable attributes.
+   */
+  recordDocument?: boolean;
+
+  /**
    * The maximum depth of fields/resolvers to instrument.
    * When set to 0 it will not instrument fields and resolvers
    *
