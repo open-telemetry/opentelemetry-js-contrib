@@ -5,6 +5,7 @@
 
 export { RedisInstrumentation } from './redis';
 export type {
+  DbStatementMaskingHook,
   DbStatementSerializer,
   RedisInstrumentationConfig,
   RedisResponseCustomAttributeFunction,
