@@ -192,6 +192,48 @@ new WinstonInstrumentation({
 });
 ```
 
+## Declarative Configuration
+
+**Note: declarative configuration is under development and may change.**
+
+This instrumentation reads the `instrumentation/development` section of a
+[declarative configuration](https://opentelemetry.io/docs/specs/otel/configuration/) file.
+Properties set in the file take precedence over the same option passed in code.
+Options not listed here, including `severityMapping` and every function-valued
+option, are in-code only.
+
+Its properties live under `instrumentation/development.js.@opentelemetry/instrumentation-winston`:
+
+| Config property | Type | Instrumentation option |
+| --------------- | ---- | ---------------------- |
+| `disable_log_sending` | boolean | `disableLogSending` |
+| `disable_log_correlation` | boolean | `disableLogCorrelation` |
+| `log_severity` | string | `logSeverity` |
+
+`log_severity` takes the lowercase severity names used elsewhere in the
+configuration schema, `trace` through `fatal4`, and maps them to the matching
+`SeverityNumber`. For example, `warn2` is `SeverityNumber.WARN2`.
+
+`disable_log_sending` and `log_severity` apply when a Winston logger is created
+or reconfigured, so loggers created before the SDK starts keep their in-code
+behavior.
+
+For example:
+
+```yaml
+file_format: "1.1"
+
+instrumentation/development:
+  js:
+    "@opentelemetry/instrumentation-winston":
+      log_severity: warn
+      disable_log_correlation: true
+```
+
+A property with a value of the wrong type, or a `log_severity` that is not a
+severity name, is ignored with a warning, leaving the in-code value in place. A
+property this instrumentation does not support is also reported with a warning.
+
 ## Semantic Conventions
 
 This package does not currently generate any attributes from semantic conventions.
