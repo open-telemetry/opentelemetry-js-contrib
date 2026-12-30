@@ -26,6 +26,11 @@ import {
 
 /** Koa instrumentation for OpenTelemetry */
 export class KoaInstrumentation extends InstrumentationBase<KoaInstrumentationConfig> {
+  private readonly _routerWrappers = new WeakMap<
+    KoaMiddleware,
+    { original: KoaMiddleware; path?: string | RegExp }
+  >();
+
   constructor(config: KoaInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
   }
@@ -100,10 +105,11 @@ export class KoaInstrumentation extends InstrumentationBase<KoaInstrumentationCo
       // Type cast needed: router.stack comes from @types/koa@2.x but we use @types/koa@3.x
       // See internal-types.ts for full explanation
       const pathStack = pathLayer.stack as any;
-      for (let j = 0; j < pathStack.length; j++) {
-        const routedMiddleware: KoaMiddleware = pathStack[j];
-        pathStack[j] = this._patchLayer(routedMiddleware, true, path);
-      }
+      pathLayer.stack = pathStack.map((handler: KoaMiddleware) => {
+        const wrapper = this._routerWrappers.get(handler);
+        if (wrapper && wrapper.path === path) return handler;
+        return this._patchLayer(wrapper?.original ?? handler, true, path);
+      });
     }
 
     return dispatchLayer;
@@ -126,7 +132,7 @@ export class KoaInstrumentation extends InstrumentationBase<KoaInstrumentationCo
     const layerType = isRouter ? KoaLayerType.ROUTER : KoaLayerType.MIDDLEWARE;
     // Skip patching layer if its ignored in the config
     if (
-      middlewareLayer[kLayerPatched] === true ||
+      (!isRouter && middlewareLayer[kLayerPatched] === true) ||
       isLayerIgnored(layerType, this.getConfig())
     )
       return middlewareLayer;
@@ -139,10 +145,8 @@ export class KoaInstrumentation extends InstrumentationBase<KoaInstrumentationCo
       return middlewareLayer;
     }
 
-    middlewareLayer[kLayerPatched] = true;
-
     api.diag.debug('patching Koa middleware layer');
-    return async (context: KoaContext, next: koa.Next) => {
+    const wrapped = async (context: KoaContext, next: koa.Next) => {
       const parent = api.trace.getSpan(api.context.active());
       if (parent === undefined) {
         return middlewareLayer(context, next);
@@ -193,5 +197,15 @@ export class KoaInstrumentation extends InstrumentationBase<KoaInstrumentationCo
         }
       });
     };
+
+    if (isRouter) {
+      this._routerWrappers.set(wrapped, {
+        original: middlewareLayer,
+        path: layerPath,
+      });
+    } else {
+      middlewareLayer[kLayerPatched] = true;
+    }
+    return wrapped;
   }
 }
