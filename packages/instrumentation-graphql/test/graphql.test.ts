@@ -1508,6 +1508,109 @@ describe('graphql', () => {
         assert.deepStrictEqual(graphqlResult.data?.books?.length, 13);
       });
     });
+
+    describe('when setting span status based on ExecutionResult errors', () => {
+      const errorSchema = buildSchema(`
+        type Query {
+          failWithCode: String
+          failBadInput: String
+        }
+      `);
+
+      const rootValue = {
+        failWithCode: () => {
+          const err = new Error('internal failure') as Error & {
+            extensions?: Record<string, unknown>;
+          };
+          err.extensions = { code: 'INTERNAL_SERVER_ERROR' };
+          throw err;
+        },
+        failBadInput: () => {
+          const err = new Error('bad input') as Error & {
+            extensions?: Record<string, unknown>;
+          };
+          err.extensions = { code: 'BAD_USER_INPUT' };
+          throw err;
+        },
+      };
+
+      const configureErrorResponseHook = () => {
+        create({
+          responseHook: (span: Span, data: graphqlTypes.ExecutionResult) => {
+            const serverErrors = data.errors?.filter(
+              err => err.extensions?.code !== 'BAD_USER_INPUT'
+            );
+            if (serverErrors?.length) {
+              span.setStatus({ code: SpanStatusCode.ERROR });
+              const errorCode = serverErrors[0].extensions?.code;
+              span.setAttribute(
+                'error.type',
+                typeof errorCode === 'string' && errorCode.length > 0
+                  ? errorCode
+                  : serverErrors[0].name || 'GraphQLError'
+              );
+            }
+          },
+        });
+      };
+
+      it('marks span as ERROR when responseHook treats result errors as failures', async () => {
+        configureErrorResponseHook();
+
+        await graphql({
+          schema: errorSchema,
+          rootValue,
+          source: '{ failWithCode }',
+        });
+
+        const executeSpan = exporter
+          .getFinishedSpans()
+          .find(span => span.name === 'query');
+        assert.ok(executeSpan);
+        assert.strictEqual(executeSpan.status.code, SpanStatusCode.ERROR);
+        assert.strictEqual(
+          executeSpan.attributes['error.type'],
+          'INTERNAL_SERVER_ERROR'
+        );
+      });
+
+      it('leaves span status UNSET when responseHook ignores expected errors', async () => {
+        configureErrorResponseHook();
+
+        await graphql({
+          schema: errorSchema,
+          rootValue,
+          source: '{ failBadInput }',
+        });
+
+        const executeSpan = exporter
+          .getFinishedSpans()
+          .find(span => span.name === 'query');
+        assert.ok(executeSpan);
+        assert.strictEqual(executeSpan.status.code, SpanStatusCode.UNSET);
+        assert.strictEqual(executeSpan.attributes['error.type'], undefined);
+      });
+
+      it('marks span as ERROR for graphqlSync execution results', () => {
+        configureErrorResponseHook();
+
+        graphqlSync({
+          schema: errorSchema,
+          rootValue,
+          source: '{ failWithCode }',
+        });
+
+        const executeSpan = exporter
+          .getFinishedSpans()
+          .find(span => span.name === 'query');
+        assert.ok(executeSpan);
+        assert.strictEqual(executeSpan.status.code, SpanStatusCode.ERROR);
+        assert.strictEqual(
+          executeSpan.attributes['error.type'],
+          'INTERNAL_SERVER_ERROR'
+        );
+      });
+    });
   });
 
   describe('when query operation is not supported', () => {

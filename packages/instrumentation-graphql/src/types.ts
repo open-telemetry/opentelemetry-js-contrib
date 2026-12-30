@@ -64,8 +64,9 @@ export interface GraphQLInstrumentationConfig extends InstrumentationConfig {
   mergeItems?: boolean;
 
   /**
-   * Hook that allows adding custom span attributes based on the data
-   * returned from "execute" GraphQL action.
+   * Hook that allows customizing the operation span (for example, adding custom
+   * span attributes or setting span status) based on the data returned from
+   * "execute" GraphQL action.
    *
    * @param data - A GraphQL `ExecutionResult` object. For the exact type definitions, see the following:
    *  - {@linkcode https://github.com/graphql/graphql-js/blob/v14.7.0/src/execution/execute.js#L115 graphql@14}
