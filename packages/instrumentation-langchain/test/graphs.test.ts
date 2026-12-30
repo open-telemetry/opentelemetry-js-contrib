@@ -53,7 +53,11 @@ import {
 import { Pregel } from '@langchain/langgraph/pregel';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import * as sinon from 'sinon';
-import { FakeChatModel } from '@langchain/core/utils/testing';
+import {
+  FakeChatModel,
+  FakeEmbeddings,
+  FakeVectorStore,
+} from '@langchain/core/utils/testing';
 import { createAgent, createMiddleware } from 'langchain';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import * as content from '../src/content';
@@ -1793,6 +1797,60 @@ describe('LangChain donated graph callbacks', () => {
     const [span] = getTestSpans();
     assert.equal(span.attributes['gen_ai.input.messages'], undefined);
     assert.equal(span.attributes['gen_ai.output.messages'], undefined);
+  });
+
+  it('parents retrieval to the graph through callbacks without a context manager', async () => {
+    const retriever = new FakeVectorStore(new FakeEmbeddings()).asRetriever();
+    const operation = new StateGraph(State)
+      .addNode('search', async (state, config) => {
+        await retriever.invoke('query', config);
+        return state;
+      })
+      .addEdge(START, 'search')
+      .addEdge('search', END)
+      .compile({ name: 'lookup' });
+    context.disable();
+    try {
+      await operation.invoke(input());
+      const [retrieval, graph] = getTestSpans();
+      assert.equal(graph.name, 'invoke_workflow lookup');
+      assert.equal(retrieval.name, 'retrieval');
+      assert.equal(
+        retrieval.parentSpanContext?.spanId,
+        graph.spanContext().spanId
+      );
+    } finally {
+      context.setGlobalContextManager(
+        new AsyncLocalStorageContextManager().enable()
+      );
+    }
+  });
+
+  it('keeps an intermediate span as the retrieval parent inside a graph', async () => {
+    const retriever = new FakeVectorStore(new FakeEmbeddings()).asRetriever();
+    const tracer = trace.getTracer('graph-test');
+    const operation = new StateGraph(State)
+      .addNode('search', (state, config) =>
+        tracer.startActiveSpan('intermediate', async span => {
+          try {
+            await retriever.invoke('query', config);
+            return state;
+          } finally {
+            span.end();
+          }
+        })
+      )
+      .addEdge(START, 'search')
+      .addEdge('search', END)
+      .compile({ name: 'lookup' });
+    await operation.invoke(input());
+    const [retrieval, intermediate] = getTestSpans();
+    assert.equal(intermediate.name, 'intermediate');
+    assert.equal(retrieval.name, 'retrieval');
+    assert.equal(
+      retrieval.parentSpanContext?.spanId,
+      intermediate.spanContext().spanId
+    );
   });
 
   it('preserves explicit graph/tool parentage without a context manager', async () => {

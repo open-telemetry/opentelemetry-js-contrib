@@ -4,7 +4,8 @@
 [![Apache License][license-image]][license-image]
 
 This module provides automatic instrumentation for local agent invocations in
-[`langchain`](https://www.npmjs.com/package/langchain), composed workflows and tool execution in
+[`langchain`](https://www.npmjs.com/package/langchain), composed workflows,
+tool execution and document retrieval in
 [`@langchain/core`](https://www.npmjs.com/package/@langchain/core), and application-defined
 workflows in [`@langchain/langgraph`](https://www.npmjs.com/package/@langchain/langgraph).
 
@@ -185,6 +186,22 @@ skipped runs are ignored even if their run IDs or callback managers are reused.
 Runnable `.asTool()` adapters
 that emit only chain callbacks do not gain tool spans from this slice.
 
+### Vector store retrieval
+
+`VectorStoreRetriever.invoke(query)` creates one `INTERNAL` `retrieval` span
+and records `gen_ai.retrieval.duration` in seconds, regardless of the backing
+store. This includes similarity and maximum marginal relevance searches via
+`store.asRetriever()`. The span records the requested `gen_ai.retrieval.top_k`
+and sets `error.type` on failure.
+
+With `captureContent: 'span_only'`, the span records the query in
+`gen_ai.retrieval.query.text` and, on success, the returned document IDs in
+`gen_ai.retrieval.documents`. The retriever returns documents without scores.
+This operation never records document bodies, embeddings, filters or metadata.
+
+Direct vector store calls are not instrumented. Provider instrumentation can
+create a separate `CLIENT` child span for the database request.
+
 ### Local agent invocation
 
 `createAgent(...).invoke(state, config)` creates one `INTERNAL` `invoke_agent`
@@ -270,7 +287,8 @@ Content remains disabled by default.
 
 Graph invocations preserve the active workflow, tool, or application span as
 their immediate parent. When no active span is available, inherited callback
-markers preserve graph/tool parentage without relying on unique run IDs.
+markers preserve parentage for graphs, tools and vector store retrievers
+without relying on unique run IDs.
 Context-only hooks around graph node execution and internal sequences
 keep nested tools and application spans under the graph across asynchronous
 work. Re-entering the same graph invocation preserves any active child span,
@@ -408,9 +426,9 @@ Tool spans additionally use `gen_ai.tool.name`, `gen_ai.tool.description`,
 by `@opentelemetry/genai-util`. The late ToolMessage call-ID mapping also uses
 that package's shared `ATTR_GEN_AI_TOOL_CALL_ID` constant.
 
-### Tool, graph, and agent conformance
+### Tool, graph, agent, and retrieval conformance
 
-The tool, graph, and agent scenarios use the upstream
+The tool, graph, agent, and retrieval scenarios use the upstream
 [semantic-conventions-conformance runner](https://github.com/open-telemetry/semantic-conventions-conformance/tree/main/tools/gen-ai/runner),
 not a package-specific validation framework. Install that runner and its
 pinned Weaver executable, build this package, then run:
@@ -420,7 +438,7 @@ npm run test:conformance --workspace @opentelemetry/instrumentation-langchain
 ```
 
 The scenario registry is pinned in `test/conformance/conformance.yaml`.
-The scenarios execute real offline tools, graphs, and agents and export spans and metrics through
+The scenarios execute real offline tools, graphs, agents, and in-memory retrievers and export spans and metrics through
 OTLP/gRPC to Weaver. They cover capture disabled, capture enabled and execution
 failure, graph streaming, and tool results whose JSON serialization is not an object. Reports are
 written under the package's ignored `coverage` directory.

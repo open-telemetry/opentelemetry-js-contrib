@@ -29,6 +29,7 @@ import {
 } from './invocations/agent';
 import { EmbeddingInvocation } from './invocations/embedding';
 import { InferenceInvocation } from './invocations/inference';
+import { RetrievalInvocation } from './invocations/retrieval';
 import { ToolInvocation } from './invocations/tool';
 import {
   createCacheReadInputTokenUsageCounter,
@@ -47,6 +48,7 @@ import {
   createOutputTokenOperationHistogram,
   createOutputTokenUsageCounter,
   createReasoningOutputTokenUsageCounter,
+  createRetrievalDurationHistogram,
   createTimePerOutputChunkHistogram,
   createTimeToFirstChunkHistogram,
 } from './metrics';
@@ -70,6 +72,7 @@ import type {
   InferenceInvocationOptions,
   LocalAgentInvocationOptions,
   RemoteAgentInvocationOptions,
+  RetrievalInvocationOptions,
   TokenCountsByModality,
   TokenModality,
   TokenUsageDetails,
@@ -140,6 +143,7 @@ export class TelemetryHandler {
   private readonly _timeToFirstChunkHistogram: Histogram;
   private readonly _timePerOutputChunkHistogram: Histogram;
   private readonly _executeToolDurationHistogram: Histogram;
+  private readonly _retrievalDurationHistogram?: Histogram;
   private readonly _invokeAgentDurationHistogram: Histogram;
   private readonly _invokeAgentInferenceCallsHistogram: Histogram;
   private readonly _invokeAgentToolCallsHistogram: Histogram;
@@ -200,6 +204,16 @@ export class TelemetryHandler {
     this._executeToolDurationHistogram = createExecuteToolDurationHistogram(
       this._meter
     );
+    try {
+      this._retrievalDurationHistogram = createRetrievalDurationHistogram(
+        this._meter
+      );
+    } catch (err) {
+      this._diag.error(
+        'Failed to create gen_ai.retrieval.duration histogram',
+        err
+      );
+    }
     this._invokeAgentDurationHistogram = createInvokeAgentDurationHistogram(
       this._meter
     );
@@ -297,6 +311,13 @@ export class TelemetryHandler {
    */
   public startTool(options: ToolInvocationOptions): ToolInvocation {
     return new ToolInvocation(this, options);
+  }
+
+  /** Start a framework retrieval operation. Complete it with `stop()` or `fail()`. */
+  public startRetrieval(
+    options: RetrievalInvocationOptions
+  ): RetrievalInvocation {
+    return new RetrievalInvocation(this, options);
   }
 
   /**
@@ -575,6 +596,27 @@ export class TelemetryHandler {
     context?: Context
   ): void {
     this._executeToolDurationHistogram.record(
+      durationSeconds,
+      attributes,
+      context
+    );
+  }
+
+  /**
+   * Record the `gen_ai.retrieval.duration` metric for a single retrieval.
+   *
+   * @param durationSeconds - The duration of the retrieval, in seconds.
+   * @param attributes - Metric attributes.
+   * @param context - Context used to associate an exemplar with the
+   *   measurement. Defaults to the currently active context. Pass the
+   *   invocation's context explicitly if it is no longer active.
+   */
+  public recordRetrievalDuration(
+    durationSeconds: number,
+    attributes?: Attributes,
+    context?: Context
+  ): void {
+    this._retrievalDurationHistogram?.record(
       durationSeconds,
       attributes,
       context

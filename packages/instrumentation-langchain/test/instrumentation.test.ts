@@ -86,6 +86,7 @@ describe('LangChainInstrumentation', () => {
       normalize('@langchain/core/dist/language_models/structured_output.cjs'),
       normalize('@langchain/core/dist/tools/index.cjs'),
       normalize('@langchain/core/dist/callbacks/manager.cjs'),
+      normalize('@langchain/core/dist/vectorstores.cjs'),
       normalize('@langchain/core/dist/runnables/base.js'),
       normalize('@langchain/core/dist/runnables/config.js'),
       normalize('@langchain/core/dist/runnables/history.js'),
@@ -94,6 +95,7 @@ describe('LangChainInstrumentation', () => {
       normalize('@langchain/core/dist/language_models/structured_output.js'),
       normalize('@langchain/core/dist/tools/index.js'),
       normalize('@langchain/core/dist/callbacks/manager.js'),
+      normalize('@langchain/core/dist/vectorstores.js'),
     ]);
     const file = instance.definitions[0].files.find(file =>
       file.name.endsWith('base.cjs')

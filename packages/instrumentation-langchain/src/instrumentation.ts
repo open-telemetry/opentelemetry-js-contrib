@@ -19,6 +19,7 @@ import {
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_WORKFLOW,
   getContentCaptureMode,
   type LocalAgentInvocation,
+  type RetrievalInvocation,
   TelemetryHandler,
 } from '@opentelemetry/genai-util';
 import {
@@ -33,6 +34,7 @@ import type {
   CallbackManagerForToolRun,
 } from '@langchain/core/callbacks/manager';
 import type { StructuredTool } from '@langchain/core/tools';
+import type { VectorStoreRetriever } from '@langchain/core/vectorstores';
 import type * as PregelModule from '@langchain/langgraph/pregel';
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
@@ -339,6 +341,13 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
           this._callbackManager = module.CallbackManager;
         }
       ),
+      createTrackedModuleFile(
+        `${MODULE_NAME}/dist/vectorstores.${extension}`,
+        (module: { VectorStoreRetriever: typeof VectorStoreRetriever }) =>
+          this._patchRetriever(module.VectorStoreRetriever),
+        (module: { VectorStoreRetriever: typeof VectorStoreRetriever }) =>
+          this._unpatchMethod(module.VectorStoreRetriever.prototype, 'invoke')
+      ),
     ]);
     return [
       new InstrumentationNodeModuleDefinition(
@@ -581,6 +590,11 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
   private _withGraphContext<R>(options: unknown, invoke: () => R): R {
     const parent = context.active();
     if (isTracingSuppressed(parent)) return invoke();
+    const resolved = this._graphParent(options, parent);
+    return resolved === parent ? invoke() : context.with(resolved, invoke);
+  }
+
+  private _graphParent(options: unknown, parent: Context): Context {
     let graph: Context | undefined;
     try {
       graph = getGraphContext(ownValue(options, 'callbacks'));
@@ -589,8 +603,77 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     }
     // Descendant spans inherit this invocation marker; preserve their context.
     return graph && parent.getValue(ACTIVE_GRAPH_CONTEXT) !== graph
-      ? context.with(graph.setValue(ACTIVE_GRAPH_CONTEXT, graph), invoke)
-      : invoke();
+      ? graph.setValue(ACTIVE_GRAPH_CONTEXT, graph)
+      : parent;
+  }
+
+  private _patchRetriever(cls: typeof VectorStoreRetriever) {
+    const inheritsInvoke = !Object.hasOwn(cls.prototype, 'invoke');
+    this._patchMethod(
+      cls.prototype,
+      'invoke',
+      (owners, restore) => original =>
+        function (this: VectorStoreRetriever, ...args) {
+          const owner = Array.from(owners)
+            .reverse()
+            .find(instance => instance.isEnabled());
+          if (!owner) restore();
+          const invoke = () => {
+            // BaseRetriever.invoke can be wrapped or unwrapped after we enable.
+            const method: typeof original = inheritsInvoke
+              ? Reflect.get(
+                  Object.getPrototypeOf(cls.prototype),
+                  'invoke',
+                  this
+                )
+              : original;
+            return method.apply(this, args);
+          };
+          return owner
+            ? owner._traceRetrieval(this, args[0], args[1], invoke)
+            : invoke();
+        }
+    );
+  }
+
+  private _traceRetrieval(
+    retriever: VectorStoreRetriever,
+    query: string,
+    options: Parameters<VectorStoreRetriever['invoke']>[1],
+    invoke: () => ReturnType<VectorStoreRetriever['invoke']>
+  ): ReturnType<VectorStoreRetriever['invoke']> {
+    const parent = context.active();
+    if (isTracingSuppressed(parent)) return invoke();
+    let active: RetrievalInvocation;
+    try {
+      active = this._getTelemetry().startRetrieval({
+        queryText: query,
+        topK: retriever.k,
+        parentContext: this._graphParent(options, parent),
+      });
+    } catch {
+      this._diag.warn('LangChain: could not start retrieval telemetry');
+      return invoke();
+    }
+    const fail = (error: unknown) =>
+      active.fail({ errorType: this._errorType(error) });
+    let result: ReturnType<VectorStoreRetriever['invoke']>;
+    try {
+      result = active.withContext(invoke);
+    } catch (error) {
+      fail(error);
+      throw error;
+    }
+    try {
+      void result.then(
+        documents => active.setDocuments(documents).stop(),
+        fail
+      );
+    } catch {
+      this._diag.warn('LangChain: could not observe retrieval result');
+      active.stop();
+    }
+    return result;
   }
 
   private _patchGraphs(module: typeof PregelModule) {
@@ -1009,11 +1092,13 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
     }
     const owners = new Set([this]);
     const original = target[method];
+    const inherited = !Object.hasOwn(target, method);
     const patch: WorkflowPatch = {
       owners,
       restore: () => {
         if (owners.size !== 0 || target[method] !== wrapped) return;
-        target[method] = original;
+        if (inherited) Reflect.deleteProperty(target, method);
+        else target[method] = original;
         if (patches.get(method) === patch) patches.delete(method);
       },
     };

@@ -13,7 +13,7 @@
  * 2. Ensure the API is generic across GenAI libraries, not tailored to a single SDK.
  *
  * Invocations are created through the {@link TelemetryHandler} factory methods
- * (`startInference`, `startEmbedding`, `startTool`, `startLocalAgent`, `startRemoteAgent`),
+ * (`startInference`, `startEmbedding`, `startTool`, `startRetrieval`, `startLocalAgent`, `startRemoteAgent`),
  * so export the invocation classes with `export type` when consumers need to name the
  * returned type: that keeps the type usable in annotations without exposing a constructor
  * that would bypass the handler.
@@ -32,6 +32,7 @@ export { TelemetryHandler } from './handler';
 export type { LocalAgentInvocation } from './invocations/agent';
 export type { EmbeddingInvocation } from './invocations/embedding';
 export type { InferenceInvocation } from './invocations/inference';
+export type { RetrievalInvocation } from './invocations/retrieval';
 export type { ToolInvocation } from './invocations/tool';
 export type { AsyncStreamWrapperOptions } from './stream';
 export type {
