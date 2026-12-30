@@ -22,12 +22,6 @@ import { getTimeConverter, OTelPinoStream } from './log-sending-utils';
 
 const pinoVersions = ['>=5.14.0 <11'];
 
-const DEFAULT_LOG_KEYS = {
-  traceId: 'trace_id',
-  spanId: 'span_id',
-  traceFlags: 'trace_flags',
-};
-
 export class PinoInstrumentation extends InstrumentationBase<PinoInstrumentationConfig> {
   constructor(config: PinoInstrumentationConfig = {}) {
     super(PACKAGE_NAME, PACKAGE_VERSION, config);
@@ -155,10 +149,11 @@ export class PinoInstrumentation extends InstrumentationBase<PinoInstrumentation
   private _getMixinFunction() {
     const instrumentation = this;
     return function otelMixin(_context: object, level: number) {
-      if (
-        !instrumentation.isEnabled() ||
-        instrumentation.getConfig().disableLogCorrelation
-      ) {
+      if (!instrumentation.isEnabled()) {
+        return {};
+      }
+      const config = instrumentation.getConfig();
+      if (config.disableLogCorrelation) {
         return {};
       }
 
@@ -174,15 +169,26 @@ export class PinoInstrumentation extends InstrumentationBase<PinoInstrumentation
         return {};
       }
 
-      const logKeys = instrumentation.getConfig().logKeys ?? DEFAULT_LOG_KEYS;
+      const flags = spanContext.traceFlags;
+      const traceFlags =
+        flags === 1 ? '01' : flags === 0 ? '00' : `0${flags.toString(16)}`;
 
-      const record = {
-        [logKeys.traceId]: spanContext.traceId,
-        [logKeys.spanId]: spanContext.spanId,
-        [logKeys.traceFlags]: `0${spanContext.traceFlags.toString(16)}`,
-      };
+      const logKeys = config.logKeys;
+      const record: Record<string, string> = logKeys
+        ? {
+            [logKeys.traceId]: spanContext.traceId,
+            [logKeys.spanId]: spanContext.spanId,
+            [logKeys.traceFlags]: traceFlags,
+          }
+        : {
+            trace_id: spanContext.traceId,
+            span_id: spanContext.spanId,
+            trace_flags: traceFlags,
+          };
 
-      instrumentation._callHook(span, record, level);
+      if (config.logHook) {
+        instrumentation._callHook(span, record, level);
+      }
 
       return record;
     };
