@@ -601,10 +601,19 @@ export class TelemetryHandler {
     );
   }
 
+  /**
+   * Record the `gen_ai.retrieval.duration` metric for a single retrieval.
+   *
+   * @param durationSeconds - The duration of the retrieval, in seconds.
+   * @param attributes - Metric attributes.
+   * @param context - Context used to associate an exemplar with the
+   *   measurement. Defaults to the currently active context. Pass the
+   *   invocation's context explicitly if it is no longer active.
+   */
   public recordRetrievalDuration(
     durationSeconds: number,
-    attributes: Attributes,
-    context: Context
+    attributes?: Attributes,
+    context?: Context
   ): void {
     this._retrievalDurationHistogram?.record(
       durationSeconds,

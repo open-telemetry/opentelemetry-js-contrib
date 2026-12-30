@@ -194,11 +194,13 @@ store. This includes similarity and maximum marginal relevance searches via
 `store.asRetriever()`. The span records the requested `gen_ai.retrieval.top_k`
 and sets `error.type` on failure.
 
-Query text and retrieved document IDs are opt-in. The retriever returns
-documents without scores. Document bodies, embeddings, filters and metadata
-are never recorded by this operation. This instrumentation does not trace
-direct vector store calls. Provider instrumentation can create a separate
-`CLIENT` child span for the database request.
+With `captureContent: 'span_only'`, the span records the query in
+`gen_ai.retrieval.query.text` and, on success, the returned document IDs in
+`gen_ai.retrieval.documents`. The retriever returns documents without scores.
+This operation never records document bodies, embeddings, filters or metadata.
+
+Direct vector store calls are not instrumented. Provider instrumentation can
+create a separate `CLIENT` child span for the database request.
 
 ### Local agent invocation
 

@@ -35,6 +35,7 @@ import {
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_OUTPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_REASONING_OUTPUT_TOKENS,
+  METRIC_GEN_AI_RETRIEVAL_DURATION,
 } from '../src/semconv';
 import {
   createTestTelemetryContext,
@@ -178,6 +179,17 @@ describe('TelemetryHandler', () => {
     assert.ok(scopeMetric);
     assert.strictEqual(scopeMetric.scope.version, instrumentationVersion);
     assert.strictEqual(scopeMetric.scope.schemaUrl, GEN_AI_SCHEMA_URL);
+  });
+
+  it('records retrieval duration without explicit attributes or context', async () => {
+    const handler = createHandler({ meterProvider: ctx.meterProvider });
+    handler.recordRetrievalDuration(0.25);
+
+    const metrics = await collectMetricsByName(ctx.metricReader);
+    assert.deepStrictEqual(
+      histogramPoints(metrics.get(METRIC_GEN_AI_RETRIEVAL_DURATION)),
+      [{ attributes: {}, count: 1, sum: 0.25 }]
+    );
   });
 
   describe('recordTokenUsage', () => {

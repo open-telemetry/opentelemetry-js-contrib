@@ -27,7 +27,7 @@ npm install --save @opentelemetry/genai-util
   - `LocalAgentInvocation` / `RemoteAgentInvocation` (`AgentInvocation`): In-process agent, workflow, and framework entrypoint invocations (`invoke_agent`, `invoke_workflow`, `invoke_runner` with `SpanKind.INTERNAL`) and remote hosted agent invocations (`invoke_agent` with `SpanKind.CLIENT`).
   - `EmbeddingInvocation`: Text and multimodal embedding generation (`embeddings`).
   - `ToolInvocation`: Tool / function execution (`execute_tool`).
-  - `RetrievalInvocation`: In-process framework document retrieval (`retrieval`).
+  - `RetrievalInvocation`: In-process framework document retrieval (`retrieval`). With `span_only` capture, the span includes the query text and, on success, document IDs and finite scores when available.
   - `FetchResponseInvocation`: Asynchronous response polling and retrieval (`fetch_response`).
 - **Streaming Telemetry & TTFT (`wrapAsyncStream`)**:
   - Wraps SDK stream objects in-place via `[Symbol.asyncIterator]`, preserving stream identity and `instanceof`.
