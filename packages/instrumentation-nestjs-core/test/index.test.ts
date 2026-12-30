@@ -73,40 +73,49 @@ describe('nestjs-core', () => {
     ]);
   });
 
-  it('should capture requests', async () => {
-    const path = semver.intersects(LIB_VERSION, '<5.0.0') ? '/' : '/users';
-    const url = '/users';
-    const instance = 'UsersController';
-    const callback = 'getUsers';
+  for (const { name, url, response } of [
+    { name: 'Users', url: '/users', response: 'Hello, world!\n' },
+    { name: 'Guarded', url: '/guarded', response: 'Hello, guarded!\n' },
+    {
+      name: 'Intercepted',
+      url: '/intercepted',
+      response: 'HELLO, INTERCEPTED!\n',
+    },
+  ]) {
+    it(`should capture requests to ${url}`, async () => {
+      const path = semver.intersects(LIB_VERSION, '<5.0.0') ? '/' : url;
+      const instance = `${name}Controller`;
+      const callback = `get${name}`;
 
-    assert.strictEqual(await request('/users'), 'Hello, world!\n');
+      assert.strictEqual(await request(url), response);
 
-    assertSpans(memoryExporter.getFinishedSpans(), [
-      {
-        type: 'app_creation',
-        service: 'test',
-        name: 'Create Nest App',
-        module: 'AppModule',
-      },
-      {
-        type: 'handler',
-        service: 'test',
-        name: callback,
-        callback,
-        parentSpanName: `${instance}.${callback}`,
-      },
-      {
-        type: 'request_context',
-        service: 'test',
-        name: `${instance}.${callback}`,
-        method: 'GET',
-        url,
-        path,
-        callback,
-        instance,
-      },
-    ]);
-  });
+      assertSpans(memoryExporter.getFinishedSpans(), [
+        {
+          type: 'app_creation',
+          service: 'test',
+          name: 'Create Nest App',
+          module: 'AppModule',
+        },
+        {
+          type: 'handler',
+          service: 'test',
+          name: callback,
+          callback,
+          parentSpanName: `${instance}.${callback}`,
+        },
+        {
+          type: 'request_context',
+          service: 'test',
+          name: `${instance}.${callback}`,
+          method: 'GET',
+          url,
+          path,
+          callback,
+          instance,
+        },
+      ]);
+    });
+  }
 
   it('should redact sensitive query string values in url.full', async () => {
     assert.strictEqual(
