@@ -51,6 +51,38 @@ You can set the following instrumentation options:
 | `maskStatementHook`               | `MySQL2InstrumentationQueryMaskingHook` (function)      | Function for masking the `db.query.text` attribute in spans  Default: `return query.replace(/\b\d+\b/g, '?').replace(/(["'])(?:(?=(\\?))\2.)*?\1/g, '?');`                                                                                                                                                                   |
 
 
+## Declarative Configuration
+
+**Note: declarative configuration is under development and may change.**
+
+This instrumentation reads the `instrumentation/development` section of a
+[declarative configuration](https://opentelemetry.io/docs/specs/otel/configuration/) file.
+Properties set in the file take precedence over the same option passed in code.
+Options not listed here, including every function-valued option, are in-code only.
+
+Its properties live under `instrumentation/development.js.@opentelemetry/instrumentation-mysql2`:
+
+| Config property | Type | Instrumentation option |
+| --------------- | ---- | ---------------------- |
+| `mask_statement` | boolean | `maskStatement` |
+| `add_sql_commenter_comment_to_queries` | boolean | `addSqlCommenterCommentToQueries` |
+
+For example:
+
+```yaml
+file_format: "1.1"
+
+instrumentation/development:
+  js:
+    "@opentelemetry/instrumentation-mysql2":
+      mask_statement: true
+      add_sql_commenter_comment_to_queries: true
+```
+
+A property with a value of the wrong type is ignored with a warning, leaving the
+in-code value in place. A property this instrumentation does not support is also
+reported with a warning.
+
 ## Semantic Conventions
 
 The `@opentelemetry/instrumentation-mysql2` versions 0.66.0 and later emit the stable v1.33.0+ semantic conventions.
