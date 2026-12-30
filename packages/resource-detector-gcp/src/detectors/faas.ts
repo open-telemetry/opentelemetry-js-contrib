@@ -5,8 +5,8 @@
  */
 
 /**
- * Implementation in this file copied from
- * https://github.com/GoogleCloudPlatform/opentelemetry-operations-go/blob/v1.8.0/detectors/gcp/faas.go
+ * Implementation in this file adapted from
+ * https://github.com/open-telemetry/opentelemetry-go-contrib/blob/main/detectors/gcp/internal/faas.go
  */
 
 import { diag } from '@opentelemetry/api';
@@ -18,6 +18,9 @@ const CLOUD_FUNCTION_TARGET_ENV = 'FUNCTION_TARGET';
 const CLOUD_RUN_JOB_ENV = 'CLOUD_RUN_JOB';
 const CLOUD_RUN_EXECUTION_ENV = 'CLOUD_RUN_EXECUTION';
 const CLOUD_RUN_TASK_INDEX_ENV = 'CLOUD_RUN_TASK_INDEX';
+const CLOUD_RUN_WORKER_POOL_ENV = 'CLOUD_RUN_WORKER_POOL';
+const CLOUD_RUN_REVISION_ENV = 'CLOUD_RUN_REVISION';
+const CLOUD_RUN_INSTANCE_ENV = 'CLOUD_RUN_INSTANCE';
 const FAAS_SERVICE_ENV = 'K_SERVICE';
 const FAAS_REVISION_ENV = 'K_REVISION';
 const REGION_METADATA_ATTR = 'region';
@@ -27,11 +30,22 @@ export async function onCloudRun(): Promise<boolean> {
 }
 
 export async function onCloudFunctions(): Promise<boolean> {
-  return process.env[CLOUD_FUNCTION_TARGET_ENV] !== undefined;
+  return (
+    process.env[CLOUD_FUNCTION_TARGET_ENV] !== undefined &&
+    process.env[FAAS_SERVICE_ENV] !== undefined
+  );
 }
 
 export async function onCloudRunJob(): Promise<boolean> {
   return process.env[CLOUD_RUN_JOB_ENV] !== undefined;
+}
+
+export async function onCloudRunWorkerPool(): Promise<boolean> {
+  return process.env[CLOUD_RUN_WORKER_POOL_ENV] !== undefined;
+}
+
+export async function onCloudRunInstance(): Promise<boolean> {
+  return process.env[CLOUD_RUN_INSTANCE_ENV] !== undefined;
 }
 
 /**
@@ -95,8 +109,33 @@ export async function cloudRunJobTaskIndex(): Promise<number | undefined> {
 }
 
 /**
- * The ID for the running instance of a Cloud Run or Cloud Function. Check that {@link
- * onCloudRun()} or {@link onCloudFunctions()} is true before calling this, or it may throw
+ * The name of the Cloud Run worker pool. Check that {@link onCloudRunWorkerPool()} is true
+ * before calling this, or it may throw exceptions.
+ */
+export async function cloudRunWorkerPoolName(): Promise<string> {
+  return lookupEnv(CLOUD_RUN_WORKER_POOL_ENV);
+}
+
+/**
+ * The revision of the Cloud Run worker pool, or undefined if unset or empty.
+ */
+export async function cloudRunWorkerPoolRevision(): Promise<
+  string | undefined
+> {
+  return process.env[CLOUD_RUN_REVISION_ENV] || undefined;
+}
+
+/**
+ * The name of the Cloud Run instance. Check that {@link onCloudRunInstance()} is true before
+ * calling this, or it may throw exceptions.
+ */
+export async function cloudRunInstanceName(): Promise<string> {
+  return lookupEnv(CLOUD_RUN_INSTANCE_ENV);
+}
+
+/**
+ * The ID for the running instance of a Cloud Run workload or Cloud Function. Check that a Cloud
+ * Run or Cloud Functions platform detector is true before calling this, or it may throw
  * exceptions.
  */
 export async function faasInstance(): Promise<string> {
@@ -107,9 +146,9 @@ export async function faasInstance(): Promise<string> {
 }
 
 /**
- * The cloud region where the running instance of a Cloud Run or Cloud Function is located.
- * Check that {@link onCloudRun()} or {@link onCloudFunctions()} is true before calling this,
- * or it may throw exceptions.
+ * The cloud region where the running instance of a Cloud Run workload or Cloud Function is
+ * located. Check that a Cloud Run or Cloud Functions platform detector is true before calling
+ * this, or it may throw exceptions.
  */
 export async function faasCloudRegion(): Promise<string> {
   const region = await metadata.instance<string>(REGION_METADATA_ATTR);
