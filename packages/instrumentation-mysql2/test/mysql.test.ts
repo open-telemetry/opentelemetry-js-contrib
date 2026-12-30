@@ -345,6 +345,148 @@ describe('mysql2', () => {
         });
       });
 
+      it('should intercept connection.query(text: string, values: []) without a callback', done => {
+        const span = provider.getTracer('default').startSpan('test span');
+        context.with(trace.setSpan(context.active(), span), () => {
+          const sql = 'SELECT ? as solution';
+          const query = connection.query(sql, [1]);
+
+          query.on('end', () => {
+            try {
+              const spans = memoryExporter.getFinishedSpans();
+              assert.strictEqual(spans.length, 1);
+              assertSpan(spans[0], sql, [1]);
+              done();
+            } catch (e) {
+              done(e);
+            }
+          });
+        });
+      });
+
+      it('should end the span of connection.query(text: string) once every row is returned', done => {
+        const span = provider.getTracer('default').startSpan('test span');
+        context.with(trace.setSpan(context.active(), span), () => {
+          const sql = 'SELECT 1 as solution UNION ALL SELECT 2';
+          const query = connection.query(sql);
+          const finishedAtEachRow: number[] = [];
+
+          query.on('result', () => {
+            finishedAtEachRow.push(memoryExporter.getFinishedSpans().length);
+          });
+
+          query.on('end', () => {
+            try {
+              assert.deepStrictEqual(finishedAtEachRow, [0, 0]);
+              assert.strictEqual(memoryExporter.getFinishedSpans().length, 1);
+              done();
+            } catch (e) {
+              done(e);
+            }
+          });
+        });
+      });
+
+      it('should end the span of connection.query(text: string) that returns no rows', done => {
+        const span = provider.getTracer('default').startSpan('test span');
+        context.with(trace.setSpan(context.active(), span), () => {
+          const sql = 'SELECT 1 as solution FROM DUAL WHERE 1 = 0';
+          const query = connection.query(sql);
+
+          query.on('end', () => {
+            try {
+              const spans = memoryExporter.getFinishedSpans();
+              assert.strictEqual(spans.length, 1);
+              assertSpan(spans[0], sql);
+              done();
+            } catch (e) {
+              done(e);
+            }
+          });
+        });
+      });
+
+      it('should end the span of connection.query(text: options, values: []).stream() once the stream ends', done => {
+        const span = provider.getTracer('default').startSpan('test span');
+        context.with(trace.setSpan(context.active(), span), () => {
+          const sql = 'SELECT ? as solution UNION ALL SELECT ?';
+          const rows: RowDataPacket[] = [];
+          const stream = connection.query({ sql }, [1, 2]).stream();
+
+          stream.on('data', (row: RowDataPacket) => rows.push(row));
+          stream.on('end', () => {
+            try {
+              assert.strictEqual(rows.length, 2);
+              const spans = memoryExporter.getFinishedSpans();
+              assert.strictEqual(spans.length, 1);
+              assertSpan(spans[0], sql, [1, 2]);
+              done();
+            } catch (e) {
+              done(e);
+            }
+          });
+        });
+      });
+
+      it('should attach error messages to spans of connection.query(text: string, values: []) without a callback', done => {
+        const span = provider.getTracer('default').startSpan('test span');
+        context.with(trace.setSpan(context.active(), span), () => {
+          const sql = 'SELECT ? as solution FROM missing_table';
+          const query = connection.query(sql, [1]);
+
+          query.on('error', err => {
+            try {
+              const spans = memoryExporter.getFinishedSpans();
+              assert.strictEqual(spans.length, 1);
+              assertSpan(spans[0], sql, [1], err.message);
+              done();
+            } catch (e) {
+              done(e);
+            }
+          });
+        });
+      });
+
+      describe('when nothing listens for the error of a query', () => {
+        let ownConnection: Connection | undefined;
+
+        afterEach(() => {
+          ownConnection?.destroy();
+          ownConnection = undefined;
+        });
+
+        it('should leave the error to mysql2, which reports it on the connection', function (done) {
+          if (semver.lt(LIB_VERSION, '3.5.0')) {
+            // Before 3.5.0, mysql2 doesn't catch the error, which escapes the driver.
+            this.skip();
+          }
+          const span = provider.getTracer('default').startSpan('test span');
+          context.with(trace.setSpan(context.active(), span), () => {
+            const sql = 'SELECT ? as solution FROM missing_table';
+            const erroring = createConnection({
+              port,
+              user,
+              host,
+              password,
+              database,
+            });
+            ownConnection = erroring;
+
+            erroring.on('error', err => {
+              try {
+                const spans = memoryExporter.getFinishedSpans();
+                assert.strictEqual(spans.length, 1);
+                assertSpan(spans[0], sql, [1], err.message);
+                done();
+              } catch (e) {
+                done(e);
+              }
+            });
+            erroring.query(sql, [1]);
+          });
+        });
+      });
+
       it('should not add comment by default', done => {
         const span = provider.getTracer('default').startSpan('test span');
         context.with(trace.setSpan(context.active(), span), () => {
@@ -434,6 +576,25 @@ describe('mysql2', () => {
             assert.strictEqual(spans.length, 1);
             assertSpan(spans[0], sql);
             done();
+          });
+        });
+      });
+
+      it('should intercept connection.execute(text: string, values: []) without a callback', done => {
+        const span = provider.getTracer('default').startSpan('test span');
+        context.with(trace.setSpan(context.active(), span), () => {
+          const sql = 'SELECT 1+? as solution';
+          const query = connection.execute(sql, [1]);
+
+          query.on('end', () => {
+            try {
+              const spans = memoryExporter.getFinishedSpans();
+              assert.strictEqual(spans.length, 1);
+              assertSpan(spans[0], sql, [1]);
+              done();
+            } catch (e) {
+              done(e);
+            }
           });
         });
       });
@@ -1177,6 +1338,25 @@ describe('mysql2', () => {
                 );
                 done();
               });
+            });
+          });
+        });
+
+        it('should extract data from responseHook - pool.query', done => {
+          const span = provider.getTracer('default').startSpan('test span');
+          context.with(trace.setSpan(context.active(), span), () => {
+            const sql = 'SELECT 1+1 as solution';
+            pool.query(sql, (err, res: RowDataPacket[]) => {
+              assert.ifError(err);
+              assert.strictEqual(res[0].solution, 2);
+              const spans = memoryExporter.getFinishedSpans();
+              assert.strictEqual(spans.length, 1);
+              assertSpan(spans[0], sql);
+              assert.strictEqual(
+                spans[0].attributes[queryResultAttribute],
+                JSON.stringify(res)
+              );
+              done();
             });
           });
         });
