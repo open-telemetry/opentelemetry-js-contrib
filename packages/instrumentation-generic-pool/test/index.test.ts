@@ -110,4 +110,18 @@ describe('GenericPool instrumentation', () => {
     assert.strictEqual(await acquire(), CLIENT);
     assert.strictEqual(memoryExporter.getFinishedSpans().length, 0);
   });
+
+  it('should return the result of the v2 acquire method', () => {
+    for (const result of [true, false]) {
+      const acquire = plugin['_acquireWithCallbacksPatcher']((cb: Function) => {
+        cb(null, CLIENT);
+        return result;
+      });
+      assert.strictEqual(
+        acquire.call({} as any, () => {}, 0),
+        result
+      );
+    }
+    assert.strictEqual(memoryExporter.getFinishedSpans().length, 2);
+  });
 });

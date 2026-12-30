@@ -152,7 +152,7 @@ export class GenericPoolInstrumentation extends InstrumentationBase {
       );
 
       return api.context.with(api.trace.setSpan(parent, span), () => {
-        original.call(
+        return original.call(
           this,
           (err: unknown, client: unknown) => {
             span.end();
