@@ -1008,6 +1008,26 @@ describe('UndiciInstrumentation `undici` tests', function () {
       );
     });
 
+    it('should redact credentials and preserve fragment alongside redacted query in url.full', function () {
+      const request: any = {
+        method: 'GET',
+        origin: 'https://user:pass@localhost:443',
+        path: '/p?sig=secret&a=1#frag',
+        headers: [],
+      };
+
+      diagch.channel('undici:request:create').publish({ request });
+      diagch.channel('undici:request:trailers').publish({ request });
+
+      const spans = memoryExporter.getFinishedSpans();
+      assert.strictEqual(spans.length, 1);
+      assert.strictEqual(
+        spans[0].attributes['url.full'],
+        'https://REDACTED:REDACTED@localhost/p?sig=REDACTED&a=1#frag'
+      );
+      assert.strictEqual(spans[0].attributes['url.query'], 'sig=REDACTED&a=1');
+    });
+
     it('should set network.protocol.version to 2 when ALPN is h2', function () {
       const request: any = {
         method: 'GET',
