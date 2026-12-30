@@ -98,8 +98,10 @@ export const setup = async (version: string): Promise<App> => {
   const common = require('@nestjs/common');
 
   let AppModule = class AppModule {};
+  let guardRan = false;
   let MyGuard = class MyGuard implements CanActivate {
     canActivate(context: ExecutionContext): boolean {
+      guardRan = true;
       return true;
     }
   };
@@ -156,7 +158,7 @@ export const setup = async (version: string): Promise<App> => {
   );
   const [GuardedController, GuardedModule] = makeModule(
     'Guarded',
-    () => 'Hello, guarded!\n',
+    () => (guardRan ? 'Hello, guarded!\n' : 'Guard did not run'),
     [common.Controller('guarded'), common.UseGuards(MyGuard)]
   );
   const [InterceptedController, InterceptedModule] = makeModule(
