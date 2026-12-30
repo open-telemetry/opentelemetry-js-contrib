@@ -17,7 +17,9 @@ import {
   InstrumentationNodeModuleFile,
   isWrapped,
   safeExecuteInTheMiddle,
+  readDeclarativeConfig,
 } from '@opentelemetry/instrumentation';
+import type { ConfigProvider } from '@opentelemetry/api-config';
 import {
   ATTR_DB_COLLECTION_NAME,
   ATTR_DB_NAMESPACE,
@@ -86,6 +88,26 @@ export class MongoDBInstrumentation extends InstrumentationBase<MongoDBInstrumen
 
   override setConfig(config: MongoDBInstrumentationConfig = {}) {
     super.setConfig({ ...DEFAULT_CONFIG, ...config });
+  }
+
+  /** Merges settings from declarative config into the current config. */
+  setConfigProvider(configProvider: ConfigProvider): void {
+    const config = readDeclarativeConfig({
+      configProvider,
+      instrumentationName: this.instrumentationName,
+      currentConfig: this.getConfig() as Record<string, unknown>,
+      diag: this._diag,
+      reader: (own): Partial<MongoDBInstrumentationConfig> => ({
+        enhancedDatabaseReporting: own.getBoolean(
+          'enhanced_database_reporting'
+        ),
+        requireParentSpan: own.getBoolean('require_parent_span'),
+      }),
+    });
+
+    if (Object.keys(config).length > 0) {
+      this.setConfig({ ...this.getConfig(), ...config });
+    }
   }
 
   override _updateMetricInstruments() {

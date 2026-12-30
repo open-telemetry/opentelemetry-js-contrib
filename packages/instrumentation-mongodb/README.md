@@ -52,6 +52,38 @@ Mongodb instrumentation has few options available to choose from. You can set th
 | `dbStatementSerializer`     | function | Custom serializer function for the `db.statement` / `db.query.text` span attribute. See type `DbStatementSerializer`. |
 | `requireParentSpan`         | boolean  | Require a parent span in order to create mongodb spans, default when unset is `true`. |
 
+## Declarative Configuration
+
+**Note: declarative configuration is under development and may change.**
+
+This instrumentation reads the `instrumentation/development` section of a
+[declarative configuration](https://opentelemetry.io/docs/specs/otel/configuration/) file.
+Properties set in the file take precedence over the same option passed in code.
+Options not listed here, including every function-valued option, are in-code only.
+
+Its properties live under `instrumentation/development.js.@opentelemetry/instrumentation-mongodb`:
+
+| Config property | Type | Instrumentation option |
+| --------------- | ---- | ---------------------- |
+| `enhanced_database_reporting` | boolean | `enhancedDatabaseReporting` |
+| `require_parent_span` | boolean | `requireParentSpan` |
+
+For example:
+
+```yaml
+file_format: "1.1"
+
+instrumentation/development:
+  js:
+    "@opentelemetry/instrumentation-mongodb":
+      enhanced_database_reporting: true
+      require_parent_span: false
+```
+
+A property with a value of the wrong type is ignored with a warning, leaving the
+in-code value in place. A property this instrumentation does not support is also
+reported with a warning.
+
 ## Semantic Conventions
 
 This instrumentation creates spans with database and network attributes following the OpenTelemetry Semantic Conventions.
