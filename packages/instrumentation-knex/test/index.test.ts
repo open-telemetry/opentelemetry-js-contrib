@@ -6,6 +6,7 @@
 import {
   INVALID_SPAN_CONTEXT,
   SpanKind,
+  SpanStatusCode,
   context,
   trace,
 } from '@opentelemetry/api';
@@ -298,6 +299,19 @@ describe('Knex instrumentation', () => {
           ]);
         }
       );
+    });
+
+    it('should end the span when the bindings cannot be formatted', async () => {
+      // knex formats bindings with JSON.stringify(), which throws on a BigInt.
+      await assert.rejects(
+        client.raw('select * from testTable1 where title = ?', [{ id: 1n }]),
+        TypeError
+      );
+
+      const spans = memoryExporter.getFinishedSpans();
+      assert.strictEqual(spans.length, 1);
+      assert.strictEqual(spans[0].status.code, SpanStatusCode.ERROR);
+      assert.strictEqual(spans[0].events[0].name, 'exception');
     });
 
     it('should catch better-sqlite3 errors', async () => {
