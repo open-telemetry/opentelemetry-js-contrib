@@ -388,6 +388,33 @@ describe('Koa Instrumentation', function () {
         }
       );
     });
+
+    it('should keep the param handler order when a mounted router is nested', async () => {
+      const calls: string[] = [];
+      const child = new KoaRouter();
+      child.param('currency', (_value, _ctx, next) => {
+        calls.push('currency');
+        return next();
+      });
+      child.get('/:currency/:amount', ctx => {
+        ctx.body = 'ok';
+      });
+      // The first mount wraps the handlers in the child router's stack.
+      app.use(child.routes());
+
+      const parent = new KoaRouter();
+      parent.param('amount', (_value, _ctx, next) => {
+        calls.push('amount');
+        return next();
+      });
+      parent.use('/v2', child.routes());
+      app.use(parent.routes());
+
+      const body = await httpRequest.get(`http://localhost:${port}/v2/usd/42`);
+
+      assert.strictEqual(body, 'ok');
+      assert.deepStrictEqual(calls, ['currency', 'amount']);
+    });
   });
 
   describe('Instrumenting core middleware calls', () => {
