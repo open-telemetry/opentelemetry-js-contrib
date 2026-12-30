@@ -266,6 +266,77 @@ async function assertInferenceMetrics(
   }
 }
 
+// The conformance manifest verifies exported attribute and metric presence.
+// Check stream-specific relationships and content privacy with in-memory
+// telemetry here, without turning a conformance workload into a unit test.
+function assertStreamTelemetry(
+  span: ReadableSpan,
+  privateContent: string[],
+  chunkCount: number
+): void {
+  const batches = metricExporter.getMetrics();
+  const metrics = batches.flatMap(batch =>
+    batch.scopeMetrics.flatMap(scope => scope.metrics)
+  );
+  const point = (name: string, errorType?: string) => {
+    const matches = metrics.filter(
+      metric => metric.descriptor.name === `gen_ai.client.inference.${name}`
+    );
+    expect(matches).toHaveLength(1);
+    expect(matches[0].descriptor.unit).toBe('s');
+    expect(matches[0].dataPoints).toHaveLength(1);
+    const sample = matches[0].dataPoints[0];
+    for (const key of [
+      'gen_ai.operation.name',
+      'gen_ai.provider.name',
+      'gen_ai.request.model',
+      'gen_ai.response.model',
+    ]) {
+      expect(sample.attributes[key]).toBe(span.attributes[key]);
+    }
+    expect(sample.attributes[ATTR_ERROR_TYPE]).toBe(errorType);
+    return sample.value as { count: number; sum: number };
+  };
+
+  const errorType = span.attributes[ATTR_ERROR_TYPE] as string | undefined;
+  const duration = point('duration', errorType);
+  expect(duration.count).toBe(1);
+  expect(Number.isFinite(duration.sum)).toBe(true);
+  expect(duration.sum).toBeGreaterThan(0);
+  if (chunkCount > 0) {
+    const firstChunk = point('time_to_first_chunk');
+    expect(firstChunk.count).toBe(1);
+    expect(firstChunk.sum).toBe(
+      span.attributes['gen_ai.response.time_to_first_chunk']
+    );
+    expect(Number.isFinite(firstChunk.sum)).toBe(true);
+    expect(firstChunk.sum).toBeGreaterThanOrEqual(0);
+    expect(firstChunk.sum).toBeLessThanOrEqual(duration.sum);
+  }
+  if (chunkCount > 1) {
+    const perChunk = point('time_per_output_chunk');
+    expect(Number.isFinite(perChunk.sum)).toBe(true);
+    expect(perChunk.sum).toBeGreaterThanOrEqual(0);
+  }
+
+  expect(span.events).toEqual([]);
+  const attributes = { ...span.attributes };
+  delete attributes['gen_ai.input.messages'];
+  delete attributes['gen_ai.output.messages'];
+  const telemetry = JSON.stringify({
+    attributes,
+    name: span.name,
+    status: span.status,
+    links: span.links,
+    resource: span.resource.attributes,
+    scope: span.instrumentationScope,
+    metrics: batches,
+  });
+  for (const content of privateContent) {
+    expect(telemetry).not.toContain(content);
+  }
+}
+
 async function assertEmbeddingMetrics(options: {
   requestModel: string;
   responseModel?: string;
@@ -619,6 +690,254 @@ describe('OpenAI capture and context', function () {
       expect(await raw.text()).toContain('data: [DONE]');
     });
   }
+
+  const streamPrompt = 'otel-private-stream-prompt';
+  const streamPieces = ['otel-private-delta-one', 'otel-private-delta-two'];
+  const streamModel = 'gpt-4o-mini';
+  const responseId = 'chatcmpl-test-stream';
+
+  function chatFrame(
+    delta: object,
+    finishReason: string | null = null
+  ): object {
+    return {
+      id: responseId,
+      object: 'chat.completion.chunk',
+      model: streamModel,
+      choices: [{ index: 0, delta, finish_reason: finishReason }],
+    };
+  }
+
+  function mockChatStream(frames: object[], done = true): void {
+    nock(endpoint)
+      .post('/chat/completions')
+      .reply(
+        200,
+        frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') +
+          (done ? 'data: [DONE]\n\n' : ''),
+        { 'content-type': 'text/event-stream' }
+      );
+  }
+
+  function startChatStream() {
+    return client.chat.completions.create({
+      model: streamModel,
+      messages: [{ role: 'user', content: streamPrompt }],
+      stream: true,
+      stream_options: { include_usage: true },
+    });
+  }
+
+  for (const captureContent of ['no_content', 'span_only'] as const) {
+    it(`keeps a streaming chat span open and respects ${captureContent} capture`, async () => {
+      instrumentation.setConfig({ captureContent });
+      mockChatStream([
+        chatFrame({ role: 'assistant', content: streamPieces[0] }),
+        chatFrame({ content: streamPieces[1] }),
+        chatFrame({}, 'stop'),
+        {
+          id: responseId,
+          model: streamModel,
+          choices: [],
+          usage: { prompt_tokens: 25, completion_tokens: 6, total_tokens: 31 },
+        },
+      ]);
+
+      const stream = await startChatStream();
+      expect(getTestSpans()).toHaveLength(0);
+      const pieces: string[] = [];
+      for await (const chunk of stream) {
+        expect(getTestSpans()).toHaveLength(0);
+        const content = chunk.choices[0]?.delta.content;
+        if (content) pieces.push(content);
+      }
+      expect(pieces).toEqual(streamPieces);
+      const spans = getTestSpans();
+      expect(spans).toHaveLength(1);
+      const [span] = spans;
+      expect(span.status.code).toBe(SpanStatusCode.UNSET);
+      expect(span.attributes).toMatchObject({
+        'gen_ai.response.id': responseId,
+        'gen_ai.response.finish_reasons': ['stop'],
+        'gen_ai.usage.input_tokens': 25,
+        'gen_ai.usage.output_tokens': 6,
+      });
+      if (captureContent === 'span_only') {
+        expect(
+          JSON.parse(String(span.attributes['gen_ai.input.messages']))
+        ).toEqual([
+          { role: 'user', parts: [{ type: 'text', content: streamPrompt }] },
+        ]);
+        expect(
+          JSON.parse(String(span.attributes['gen_ai.output.messages']))
+        ).toEqual([
+          {
+            role: 'assistant',
+            parts: [{ type: 'text', content: streamPieces.join('') }],
+            finish_reason: 'stop',
+          },
+        ]);
+      } else {
+        expect(span.attributes['gen_ai.input.messages']).toBeUndefined();
+        expect(span.attributes['gen_ai.output.messages']).toBeUndefined();
+      }
+      await assertInferenceMetrics({
+        requestModel: streamModel,
+        responseModel: streamModel,
+        serverAddress: 'example.test',
+        inputTokens: 25,
+        outputTokens: 6,
+        isStreaming: true,
+      });
+      assertStreamTelemetry(span, [streamPrompt, ...pieces], pieces.length);
+      expect(getTestSpans()).toHaveLength(1);
+    });
+  }
+
+  it('ends a partially consumed chat stream once and aborts the SDK stream', async () => {
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    mockChatStream([
+      chatFrame({ role: 'assistant', content: streamPieces[0] }),
+      chatFrame({ content: streamPieces[1] }),
+      chatFrame({ content: 'unconsumed' }),
+      chatFrame({}, 'stop'),
+    ]);
+    const stream = await startChatStream();
+    const pieces: string[] = [];
+    expect(getTestSpans()).toHaveLength(0);
+    for await (const chunk of stream) {
+      expect(getTestSpans()).toHaveLength(0);
+      const content = chunk.choices[0]?.delta.content;
+      if (content) pieces.push(content);
+      if (pieces.length === 2) break;
+    }
+    expect(pieces).toEqual(streamPieces);
+    expect(stream.controller.signal.aborted).toBe(true);
+    const spans = getTestSpans();
+    expect(spans).toHaveLength(1);
+    const [span] = spans;
+    expect(span.status.code).toBe(SpanStatusCode.UNSET);
+    expect(span.attributes['gen_ai.response.finish_reasons']).toEqual([
+      'interrupted',
+    ]);
+    expect(span.attributes['gen_ai.usage.input_tokens']).toBeUndefined();
+    expect(span.attributes['gen_ai.usage.output_tokens']).toBeUndefined();
+    expect(
+      JSON.parse(String(span.attributes['gen_ai.output.messages']))
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [{ type: 'text', content: pieces.join('') }],
+        finish_reason: 'interrupted',
+      },
+    ]);
+    await assertInferenceMetrics({
+      requestModel: streamModel,
+      responseModel: streamModel,
+      serverAddress: 'example.test',
+      isStreaming: true,
+    });
+    assertStreamTelemetry(span, [streamPrompt, ...pieces], pieces.length);
+    expect(getTestSpans()).toHaveLength(1);
+  });
+
+  it('records initial streaming request rejection without response content or usage', async () => {
+    nock(endpoint)
+      .post('/chat/completions')
+      .reply(400, { error: { message: 'Rejected', code: 'mock_rejected' } });
+    await expect(startChatStream()).rejects.toMatchObject({
+      status: 400,
+      code: 'mock_rejected',
+    });
+    const spans = getTestSpans();
+    expect(spans).toHaveLength(1);
+    const [span] = spans;
+    expect(span.status.code).toBe(SpanStatusCode.ERROR);
+    expect(span.attributes[ATTR_ERROR_TYPE]).toBe('mock_rejected');
+    expect(span.attributes['gen_ai.response.finish_reasons']).toEqual([
+      'error',
+    ]);
+    for (const attr of [
+      'gen_ai.response.id',
+      'gen_ai.response.model',
+      'gen_ai.response.time_to_first_chunk',
+      'gen_ai.usage.input_tokens',
+      'gen_ai.usage.output_tokens',
+      'gen_ai.output.messages',
+    ]) {
+      expect(span.attributes[attr]).toBeUndefined();
+    }
+    await assertInferenceMetrics({
+      requestModel: streamModel,
+      serverAddress: 'example.test',
+      errorType: 'mock_rejected',
+    });
+    assertStreamTelemetry(span, [streamPrompt], 0);
+    expect(getTestSpans()).toHaveLength(1);
+  });
+
+  it('propagates an in-band provider error after a partial chat stream', async () => {
+    instrumentation.setConfig({ captureContent: 'span_only' });
+    mockChatStream(
+      [
+        chatFrame({ role: 'assistant', content: streamPieces[0] }),
+        {
+          error: {
+            message: 'The mock provider failed after sending a chunk.',
+            type: 'server_error',
+            code: 'mock_stream_failure',
+          },
+        },
+      ],
+      false
+    );
+    const stream = await startChatStream();
+    expect(getTestSpans()).toHaveLength(0);
+    const pieces: string[] = [];
+    await expect(
+      (async () => {
+        for await (const chunk of stream) {
+          expect(getTestSpans()).toHaveLength(0);
+          const content = chunk.choices[0]?.delta.content;
+          if (content) pieces.push(content);
+        }
+      })()
+    ).rejects.toMatchObject({ code: 'mock_stream_failure' });
+    expect(pieces).toEqual([streamPieces[0]]);
+    const spans = getTestSpans();
+    expect(spans).toHaveLength(1);
+    const [span] = spans;
+    expect(span.status.code).toBe(SpanStatusCode.ERROR);
+    expect(span.attributes).toMatchObject({
+      [ATTR_ERROR_TYPE]: 'mock_stream_failure',
+      'gen_ai.response.id': responseId,
+      'gen_ai.response.model': streamModel,
+      'gen_ai.response.finish_reasons': ['error'],
+    });
+    // Partial output is allowed by the semantic conventions, but the current
+    // iterator error path does not finalize the accumulator. Do not require
+    // absence: if partial output is recorded, it must be the actual output.
+    const output = span.attributes['gen_ai.output.messages'];
+    if (output !== undefined) {
+      expect(JSON.parse(String(output))).toEqual([
+        {
+          role: 'assistant',
+          parts: [{ type: 'text', content: pieces.join('') }],
+          finish_reason: 'error',
+        },
+      ]);
+    }
+    expect(span.attributes['gen_ai.usage.input_tokens']).toBeUndefined();
+    expect(span.attributes['gen_ai.usage.output_tokens']).toBeUndefined();
+    await assertInferenceMetrics({
+      requestModel: streamModel,
+      responseModel: streamModel,
+      serverAddress: 'example.test',
+      errorType: 'mock_stream_failure',
+    });
+    assertStreamTelemetry(span, [streamPrompt, ...pieces], pieces.length);
+    expect(getTestSpans()).toHaveLength(1);
+  });
 
   it('ends the span when a stream is closed before the first read', async () => {
     const stream = await openStream();
@@ -3225,10 +3544,15 @@ describe('OpenAI', function () {
         input,
       });
       let content = '';
+      expect(getTestSpans()).toHaveLength(0);
+      let chunks = 0;
       for await (const part of stream) {
+        expect(getTestSpans()).toHaveLength(0);
+        if (part.type === 'response.output_text.delta' && part.delta) chunks++;
         content += part.type === 'response.output_text.delta' ? part.delta : '';
       }
       expect(content).toEqual('Atlantic Ocean.');
+      expect(chunks).toBeGreaterThan(1);
 
       const spans = getTestSpans();
       expect(spans.length).toBe(1);
@@ -3275,6 +3599,8 @@ describe('OpenAI', function () {
         reasoningTokens: 0,
         isStreaming: true,
       });
+      assertStreamTelemetry(spans[0], [input, content], chunks);
+      expect(getTestSpans()).toHaveLength(1);
     });
 
     it('does not misbehave with double iteration', async () => {
