@@ -188,9 +188,10 @@ runs in a child process against a local stand-in server.
 ## Conformance tests
 
 After installing `otel-conformance` with the
-[GenAI conformance runner](https://github.com/open-telemetry/semantic-conventions-conformance/tree/main/tools/gen-ai/runner),
-compile this package and run
-`npm run test:conformance -w @opentelemetry/instrumentation-anthropic`.
+[GenAI conformance runner](https://github.com/open-telemetry/semantic-conventions-conformance/tree/main/tools/gen-ai/runner)
+and its pinned Weaver executable, compile this package with its workspace
+dependencies (`npm run compile:with-dependencies -w @opentelemetry/instrumentation-anthropic`)
+and run `npm run test:conformance -w @opentelemetry/instrumentation-anthropic`.
 
 ## Useful links
 
