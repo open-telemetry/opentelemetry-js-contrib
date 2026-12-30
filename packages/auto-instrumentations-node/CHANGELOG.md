@@ -1,6 +1,16 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.85.1](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-instrumentations-node-v0.85.0...auto-instrumentations-node-v0.85.1) (2026-12-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/instrumentation-aws-sdk bumped from ^0.82.0 to ^0.83.0
+    * @opentelemetry/instrumentation-openai bumped from ^0.25.0 to ^0.25.1
+
 ## [0.85.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/auto-instrumentations-node-v0.84.1...auto-instrumentations-node-v0.85.0) (2026-12-16)
 
 

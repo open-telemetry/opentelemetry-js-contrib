@@ -1,6 +1,24 @@
 <!-- markdownlint-disable MD007 MD034 -->
 # Changelog
 
+## [0.83.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-sdk-v0.82.0...instrumentation-aws-sdk-v0.83.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **instrumentation-aws-sdk:** build bedrock-runtime extension on genai-util ([#3892](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3892))
+
+### Features
+
+* **instrumentation-aws-sdk:** build bedrock-runtime extension on genai-util ([#3892](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3892)) ([dc9abf6](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/dc9abf6567fe30858707142231ca2c8ba65a6340))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @opentelemetry/genai-util bumped from ^0.7.0 to ^0.8.0
+
 ## [0.82.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/instrumentation-aws-sdk-v0.81.1...instrumentation-aws-sdk-v0.82.0) (2026-12-16)
 
 

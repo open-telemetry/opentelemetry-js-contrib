@@ -1,6 +1,6 @@
 {
   "name": "@opentelemetry/instrumentation-anthropic",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "OpenTelemetry instrumentation for the `@anthropic-ai/sdk` Anthropic client library",
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.cts",
@@ -65,7 +65,7 @@
   },
   "dependencies": {
     "@opentelemetry/core": "^3.0.0",
-    "@opentelemetry/genai-util": "^0.7.0",
+    "@opentelemetry/genai-util": "^0.8.0",
     "@opentelemetry/instrumentation": "^0.303.0"
   },
   "homepage": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-anthropic#readme"

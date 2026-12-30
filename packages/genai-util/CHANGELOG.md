@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/genai-util-v0.7.0...genai-util-v0.8.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **instrumentation-aws-sdk:** build bedrock-runtime extension on genai-util ([#3892](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3892))
+* **genai-util:** add transfer support, tool/agent setters, and gate tool definitions on span_only ([#3942](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3942))
+
+### Features
+
+* **genai-util:** add transfer support, tool/agent setters, and gate tool definitions on span_only ([#3942](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3942)) ([d51cce7](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/d51cce7882b016887981b9b299da7052469996d1))
+* **instrumentation-aws-sdk:** build bedrock-runtime extension on genai-util ([#3892](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3892)) ([dc9abf6](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/dc9abf6567fe30858707142231ca2c8ba65a6340))
+
+
+### Bug Fixes
+
+* **genai-util:** default streaming finish_reasons to error only once the stream is observed ([#3917](https://github.com/open-telemetry/opentelemetry-js-contrib/issues/3917)) ([394230f](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/394230fb9fe48d8ff192d1bec3e044436a64bc8f))
+
 ## [0.7.0](https://github.com/open-telemetry/opentelemetry-js-contrib/compare/genai-util-v0.6.1...genai-util-v0.7.0) (2026-12-16)
 
 
