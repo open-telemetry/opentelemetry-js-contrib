@@ -5,6 +5,13 @@ instrumentation_library: '@opentelemetry/instrumentation-beeai'
 weaver:
   registry: https://github.com/open-telemetry/semantic-conventions-genai.git@f6929856c11c99f2c39fd66456cecc3251ac5f44[model]
 
+server:
+  run: genai-mock-server --port ${PORT}
+
+env:
+  OPENAI_API_ENDPOINT: ${MOCK_SERVER_URL}/v1
+  OPENAI_API_KEY: test
+
 scenarios:
   agent_content_disabled:
     run: node beeai.cjs agent
@@ -30,10 +37,10 @@ scenarios:
           count: 1
           attributes:
             gen_ai.agent.name: ReAct
-            gen_ai.request.model: llama3.1
+            gen_ai.request.model: gpt-4o-mini
             gen_ai.response.finish_reasons: [stop]
-            gen_ai.usage.input_tokens: 10
-            gen_ai.usage.output_tokens: 5
+            gen_ai.usage.input_tokens: 25
+            gen_ai.usage.output_tokens: 6
             gen_ai.input.messages: {present: false}
             gen_ai.output.messages: {present: false}
             error.type: {present: false}
@@ -44,14 +51,13 @@ scenarios:
         expect:
           count: 1
           attributes:
-            gen_ai.provider.name: ollama
-            gen_ai.request.model: llama3.1
+            gen_ai.provider.name: openai
+            gen_ai.request.model: gpt-4o-mini
             gen_ai.request.stream: true
-            gen_ai.response.id: resp_123
             gen_ai.response.finish_reasons: [stop]
             gen_ai.response.time_to_first_chunk: {present: true}
-            gen_ai.usage.input_tokens: 10
-            gen_ai.usage.output_tokens: 5
+            gen_ai.usage.input_tokens: 25
+            gen_ai.usage.output_tokens: 6
             gen_ai.response.model: {present: false}
             server.address: {present: false}
             gen_ai.input.messages: {present: false}
@@ -64,6 +70,7 @@ scenarios:
       - gen_ai.client.inference.duration
       - gen_ai.client.inference.operation.input_tokens
       - gen_ai.client.inference.operation.output_tokens
+      - gen_ai.client.inference.time_per_output_chunk
       - gen_ai.client.inference.time_to_first_chunk
       - gen_ai.client.inference.usage.input_tokens
       - gen_ai.client.inference.usage.output_tokens
@@ -83,12 +90,12 @@ scenarios:
           count: 1
           attributes:
             gen_ai.agent.name: ReAct
-            gen_ai.request.model: llama3.1
+            gen_ai.request.model: gpt-4o-mini
             gen_ai.response.finish_reasons: [stop]
-            gen_ai.usage.input_tokens: 10
-            gen_ai.usage.output_tokens: 5
+            gen_ai.usage.input_tokens: 25
+            gen_ai.usage.output_tokens: 6
             gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"hello"}]}]'
-            gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"text","content":"Final response"}]}]'
+            gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"text","content":"This is a mock streamed response."}]}]'
             error.type: {present: false}
       - match:
           kind: CLIENT
@@ -97,14 +104,13 @@ scenarios:
         expect:
           count: 1
           attributes:
-            gen_ai.provider.name: ollama
-            gen_ai.request.model: llama3.1
+            gen_ai.provider.name: openai
+            gen_ai.request.model: gpt-4o-mini
             gen_ai.request.stream: true
-            gen_ai.response.id: resp_123
             gen_ai.response.finish_reasons: [stop]
             gen_ai.response.time_to_first_chunk: {present: true}
-            gen_ai.usage.input_tokens: 10
-            gen_ai.usage.output_tokens: 5
+            gen_ai.usage.input_tokens: 25
+            gen_ai.usage.output_tokens: 6
             gen_ai.response.model: {present: false}
             server.address: {present: false}
             gen_ai.input.messages: {present: true}
@@ -126,12 +132,12 @@ scenarios:
         expect:
           count: 1
           attributes:
-            gen_ai.provider.name: ollama
-            gen_ai.request.model: llama3.1
-            gen_ai.response.id: resp_123
+            gen_ai.provider.name: openai
+            gen_ai.request.model: gpt-4o-mini
+            gen_ai.response.id: chatcmpl-mock-001
             gen_ai.response.finish_reasons: [stop]
-            gen_ai.usage.input_tokens: 10
-            gen_ai.usage.output_tokens: 5
+            gen_ai.usage.input_tokens: 25
+            gen_ai.usage.output_tokens: 12
             gen_ai.response.model: {present: false}
             server.address: {present: false}
             gen_ai.input.messages: {present: false}
@@ -158,16 +164,16 @@ scenarios:
         expect:
           count: 1
           attributes:
-            gen_ai.provider.name: ollama
-            gen_ai.request.model: llama3.1
-            gen_ai.response.id: resp_123
+            gen_ai.provider.name: openai
+            gen_ai.request.model: gpt-4o-mini
+            gen_ai.response.id: chatcmpl-mock-001
             gen_ai.response.finish_reasons: [stop]
-            gen_ai.usage.input_tokens: 10
-            gen_ai.usage.output_tokens: 5
+            gen_ai.usage.input_tokens: 25
+            gen_ai.usage.output_tokens: 12
             gen_ai.response.model: {present: false}
             server.address: {present: false}
             gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"hello"}]}]'
-            gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"text","content":"chat response"}]}]'
+            gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"text","content":"This is a response from the mock server."}]}]'
             error.type: {present: false}
     metrics: *inference_metrics
     events: []
@@ -200,10 +206,10 @@ scenarios:
         expect:
           count: 1
           attributes:
-            gen_ai.provider.name: ollama
-            gen_ai.request.model: nomic-embed-text
-            gen_ai.embeddings.dimension.count: 3
-            gen_ai.usage.input_tokens: 10
+            gen_ai.provider.name: openai
+            gen_ai.request.model: text-embedding-3-small
+            gen_ai.embeddings.dimension.count: 256
+            gen_ai.usage.input_tokens: 8
             gen_ai.request.encoding_formats: {present: false}
             gen_ai.response.model: {present: false}
             server.address: {present: false}
