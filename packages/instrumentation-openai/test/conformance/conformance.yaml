@@ -102,3 +102,92 @@ scenarios:
             gen_ai.request.encoding_formats: {present: false}
     metrics: *embeddings_metrics
     events: []
+
+  tool_calling:
+    run: node openai.cjs tool-calling
+    env:
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
+    spans:
+      - match:
+          type: gen_ai.client.inference
+          kind: CLIENT
+          attributes:
+            gen_ai.response.finish_reasons: [tool_call]
+        expect:
+          count: 1
+          attributes:
+            gen_ai.operation.name: chat
+            gen_ai.provider.name: openai
+            gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"What''s the weather in Seattle today?"}]}]'
+            gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"tool_call","id":"call_mock_001","name":"get_current_weather","arguments":{"location":"Seattle"}}],"finish_reason":"tool_call"}]'
+      - match:
+          type: gen_ai.client.inference
+          kind: CLIENT
+          attributes:
+            gen_ai.response.finish_reasons: [stop]
+        expect:
+          count: 1
+          attributes:
+            gen_ai.operation.name: chat
+            gen_ai.provider.name: openai
+            gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"What''s the weather in Seattle today?"}]},{"role":"assistant","parts":[{"type":"tool_call","id":"call_mock_001","name":"get_current_weather","arguments":{"location":"Seattle"}}]},{"role":"tool","parts":[{"type":"tool_call_response","id":"call_mock_001","response":"70 degrees and sunny in Seattle"}]}]'
+            gen_ai.output.messages: {present: true}
+    metrics: &chat_metrics
+      - gen_ai.client.inference.duration
+      - gen_ai.client.inference.operation.input_tokens
+      - gen_ai.client.inference.operation.output_tokens
+      - gen_ai.client.inference.usage.input_tokens
+      - gen_ai.client.inference.usage.output_tokens
+    events: []
+
+  structured_output:
+    run: node openai.cjs structured-output
+    env:
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
+    spans:
+      - match:
+          type: gen_ai.client.inference
+          kind: CLIENT
+        expect:
+          count: 1
+          attributes:
+            gen_ai.operation.name: chat
+            gen_ai.provider.name: openai
+            gen_ai.output.type: json
+            gen_ai.response.finish_reasons: [stop]
+            gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"What is the weather in Seattle?"}]}]'
+            gen_ai.output.messages: {present: true}
+    metrics: *chat_metrics
+    events: []
+
+  multimodal:
+    run: node openai.cjs multimodal
+    env:
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: span_only
+    spans:
+      - match:
+          type: gen_ai.client.inference
+          kind: CLIENT
+          attributes:
+            gen_ai.request.model: gpt-4o-mini
+        expect:
+          count: 1
+          attributes:
+            gen_ai.operation.name: chat
+            gen_ai.provider.name: openai
+            gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"What is in this image?"},{"type":"blob","modality":"image","mime_type":"image/png","content":""}]}]'
+            gen_ai.output.messages: {present: true}
+      - match:
+          type: gen_ai.client.inference
+          kind: CLIENT
+          attributes:
+            gen_ai.request.model: gpt-4o-audio-preview
+        expect:
+          count: 1
+          attributes:
+            gen_ai.operation.name: chat
+            gen_ai.provider.name: openai
+            gen_ai.input.messages: '[{"role":"user","parts":[{"type":"text","content":"Repeat what you hear."},{"type":"blob","modality":"audio","mime_type":"audio/wav","content":""}]}]'
+            gen_ai.output.messages: '[{"role":"assistant","parts":[{"type":"blob","modality":"audio","content":""},{"type":"text","content":"This is a response from the mock server."}],"finish_reason":"stop"}]'
+    metrics: *chat_metrics
+    events: []
