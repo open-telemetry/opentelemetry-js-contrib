@@ -10,7 +10,7 @@
  */
 
 import { diag } from '@opentelemetry/api';
-import * as metadata from 'gcp-metadata';
+import { getGcpMetadata } from './metadata';
 
 const MACHINE_TYPE_METADATA_ATTR = 'machine-type';
 const ID_METADATA_ATTR = 'id';
@@ -26,6 +26,7 @@ const CREATED_BY_MIG_RE =
 
 export async function onGce(): Promise<boolean> {
   try {
+    const metadata = await getGcpMetadata();
     await metadata.instance<string>(MACHINE_TYPE_METADATA_ATTR);
     return true;
   } catch (err) {
@@ -43,6 +44,7 @@ export async function onGce(): Promise<boolean> {
  * onGce()} is true before calling this, or it may throw exceptions.
  */
 export async function hostType(): Promise<string> {
+  const metadata = await getGcpMetadata();
   return metadata.instance<string>(MACHINE_TYPE_METADATA_ATTR);
 }
 
@@ -51,6 +53,7 @@ export async function hostType(): Promise<string> {
  * is true before calling this, or it may throw exceptions.
  */
 export async function hostId(): Promise<string> {
+  const metadata = await getGcpMetadata();
   // May be a bignumber.js BigNumber which can just be converted with toString(). See
   // https://github.com/googleapis/gcp-metadata#take-care-with-large-number-valued-properties
   const id = await metadata.instance<number | object>(ID_METADATA_ATTR);
@@ -62,6 +65,7 @@ export async function hostId(): Promise<string> {
  * is true before calling this, or it may throw exceptions.
  */
 export async function hostName(): Promise<string> {
+  const metadata = await getGcpMetadata();
   return metadata.instance<string>(HOST_NAME_METADATA_ATTR);
 }
 
@@ -71,6 +75,7 @@ export async function hostName(): Promise<string> {
  */
 export async function instanceHostname(): Promise<string | undefined> {
   try {
+    const metadata = await getGcpMetadata();
     const hostname = await metadata.instance<string>(
       INSTANCE_HOSTNAME_METADATA_ATTR
     );
@@ -101,6 +106,7 @@ export async function managedInstanceGroup(): Promise<
 > {
   let createdBy: string | undefined;
   try {
+    const metadata = await getGcpMetadata();
     createdBy = await metadata.instance<string>(CREATED_BY_METADATA_ATTR);
   } catch (err) {
     diag.debug(
@@ -133,6 +139,7 @@ export async function availabilityZoneAndRegion(): Promise<{
   zone: string;
   region: string;
 }> {
+  const metadata = await getGcpMetadata();
   const fullZone = await metadata.instance<string>(ZONE_METADATA_ATTR);
 
   // Format described in

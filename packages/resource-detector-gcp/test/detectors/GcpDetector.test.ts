@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { execFileSync } from 'node:child_process';
+import * as path from 'node:path';
 import * as sinon from 'sinon';
 import * as metadata from 'gcp-metadata';
 
@@ -423,5 +425,23 @@ describe('gcpDetector', () => {
 
     const resource = await detectAndWait();
     assert.deepStrictEqual(resource.attributes, {});
+  });
+
+  it('does not eagerly load gcp-metadata on package import', () => {
+    execFileSync(
+      process.execPath,
+      [
+        '-r',
+        'ts-node/register/transpile-only',
+        '-e',
+        [
+          `const pkg = require(${JSON.stringify(path.resolve(__dirname, '../../src/index.ts'))});`,
+          'if (!pkg.gcpDetector) throw new Error("Missing gcpDetector");',
+          'const loaded = Object.keys(require.cache).filter(k => /(?:^|[\\\\/])(?:gcp-metadata|gaxios|node-fetch)(?:[\\\\/]|$)/.test(k));',
+          'if (loaded.length) throw new Error("Eagerly loaded: " + loaded.join(", "));',
+        ].join(' '),
+      ],
+      { cwd: path.resolve(__dirname, '../..'), encoding: 'utf8' }
+    );
   });
 });

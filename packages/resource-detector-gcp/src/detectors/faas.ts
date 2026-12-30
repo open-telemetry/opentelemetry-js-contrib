@@ -10,7 +10,7 @@
  */
 
 import { diag } from '@opentelemetry/api';
-import * as metadata from 'gcp-metadata';
+import { getGcpMetadata } from './metadata';
 
 const ID_METADATA_ATTR = 'id';
 const CLOUD_RUN_CONFIG_ENV = 'K_CONFIGURATION';
@@ -100,6 +100,7 @@ export async function cloudRunJobTaskIndex(): Promise<number | undefined> {
  * exceptions.
  */
 export async function faasInstance(): Promise<string> {
+  const metadata = await getGcpMetadata();
   // May be a bignumber.js BigNumber which can just be converted with toString(). See
   // https://github.com/googleapis/gcp-metadata#take-care-with-large-number-valued-properties
   const id = await metadata.instance<number | object>(ID_METADATA_ATTR);
@@ -112,6 +113,7 @@ export async function faasInstance(): Promise<string> {
  * or it may throw exceptions.
  */
 export async function faasCloudRegion(): Promise<string> {
+  const metadata = await getGcpMetadata();
   const region = await metadata.instance<string>(REGION_METADATA_ATTR);
   return region.slice(region.lastIndexOf('/') + 1);
 }

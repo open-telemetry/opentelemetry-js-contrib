@@ -9,7 +9,7 @@
  * https://github.com/GoogleCloudPlatform/opentelemetry-operations-go/blob/v1.8.0/detectors/gcp/gke.go
  */
 
-import * as metadata from 'gcp-metadata';
+import { getGcpMetadata } from './metadata';
 import * as gce from './gce';
 
 const KUBERNETES_SERVICE_HOST_ENV = 'KUBERNETES_SERVICE_HOST';
@@ -33,6 +33,7 @@ export async function hostId(): Promise<string> {
  * true before calling this, or it may throw exceptions.
  */
 export async function clusterName(): Promise<string> {
+  const metadata = await getGcpMetadata();
   return metadata.instance<string>(CLUSTER_NAME_METADATA_ATTR);
 }
 
@@ -44,6 +45,7 @@ export async function availabilityZoneOrRegion(): Promise<{
   type: 'zone' | 'region';
   value: string;
 }> {
+  const metadata = await getGcpMetadata();
   const clusterLocation = await metadata.instance<string>(
     CLUSTER_LOCATION_METADATA_ATTR
   );

@@ -9,7 +9,7 @@
  * https://github.com/GoogleCloudPlatform/opentelemetry-operations-go/blob/v1.8.0/detectors/gcp/app_engine.go
  */
 
-import * as metadata from 'gcp-metadata';
+import { getGcpMetadata } from './metadata';
 import * as gce from './gce';
 import * as faas from './faas';
 
@@ -68,6 +68,7 @@ export async function flexAvailabilityZoneAndRegion(): Promise<{
  * true before calling this, or it may throw exceptions.
  */
 export async function standardAvailabilityZone(): Promise<string> {
+  const metadata = await getGcpMetadata();
   const zone = await metadata.instance<string>(ZONE_METADATA_ATTR);
   // zone is of the form "projects/233510669999/zones/us15"
   return zone.slice(zone.lastIndexOf('/') + 1);

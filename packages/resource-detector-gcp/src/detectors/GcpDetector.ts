@@ -44,7 +44,7 @@ import {
   ResourceDetector,
   resourceFromAttributes,
 } from '@opentelemetry/resources';
-import * as metadata from 'gcp-metadata';
+import { getGcpMetadata } from './metadata';
 import * as faas from './faas';
 import * as gae from './gae';
 import * as gce from './gce';
@@ -80,6 +80,7 @@ type GcpResourceAttributes = Partial<
 >;
 
 async function detect(): Promise<Resource> {
+  const metadata = await getGcpMetadata();
   if (!(await metadata.isAvailable())) {
     return emptyResource();
   }
@@ -179,6 +180,7 @@ async function faasResource(
   extraAttrs: GcpResourceAttributes,
   cloudRunCollection?: 'services' | 'jobs'
 ): Promise<Resource> {
+  const metadata = await getGcpMetadata();
   const [faasInstance, faasCloudRegion, projectId] = await Promise.all([
     faas.faasInstance(),
     faas.faasCloudRegion(),
@@ -266,6 +268,7 @@ async function makeResource(
   attrs: GcpResourceAttributes,
   projectId?: string
 ): Promise<Resource> {
+  const metadata = await getGcpMetadata();
   const project = projectId ?? (await metadata.project<string>('project-id'));
 
   return resourceFromAttributes({
