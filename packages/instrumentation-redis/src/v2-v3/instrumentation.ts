@@ -121,12 +121,20 @@ export class RedisInstrumentationV2_V3 extends InstrumentationBase<RedisInstrume
         const dbStatementSerializer =
           config?.dbStatementSerializer || defaultDbStatementSerializer;
 
-        const attributes: Attributes = {};
-        Object.assign(attributes, {
+        const attributes: Attributes = {
           [ATTR_DB_SYSTEM_NAME]: DB_SYSTEM_NAME_VALUE_REDIS,
           [ATTR_DB_OPERATION_NAME]: cmd.command,
-          [ATTR_DB_QUERY_TEXT]: dbStatementSerializer(cmd.command, cmd.args),
-        });
+        };
+        try {
+          attributes[ATTR_DB_QUERY_TEXT] = dbStatementSerializer(
+            cmd.command,
+            cmd.args
+          );
+        } catch (error) {
+          instrumentation._diag.error('dbStatementSerializer failed', error, {
+            commandName: cmd.command,
+          });
+        }
 
         const span = instrumentation.tracer.startSpan(
           `${RedisInstrumentationV2_V3.COMPONENT}-${cmd.command}`,

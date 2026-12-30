@@ -286,6 +286,47 @@ describe('redis v2-v3', () => {
       });
     });
 
+    describe('when dbStatementSerializer throws', () => {
+      beforeEach(() => {
+        instrumentation.setConfig({
+          dbStatementSerializer() {
+            throw new Error('serializer failed');
+          },
+        });
+      });
+
+      afterEach(() => {
+        instrumentation.setConfig({});
+      });
+
+      it('returns the reply without recording query text', done => {
+        client.get('test', (err: Error | null, reply: string | null) => {
+          assert.ifError(err);
+          assert.strictEqual(reply, 'data');
+          const spans = testUtils.getTestSpans();
+          assert.strictEqual(spans.length, 1);
+          const [span] = spans;
+          assert.strictEqual(span.status.code, SpanStatusCode.UNSET);
+          assert.ok(!(ATTR_DB_QUERY_TEXT in span.attributes));
+          done();
+        });
+      });
+
+      it('reports the Redis error to the callback and span', done => {
+        client.lpop('test', (err: NodeJS.ErrnoException | null) => {
+          assert.ok(err);
+          assert.strictEqual(err.code, 'WRONGTYPE');
+          const spans = testUtils.getTestSpans();
+          assert.strictEqual(spans.length, 1);
+          const [span] = spans;
+          assert.strictEqual(span.status.code, SpanStatusCode.ERROR);
+          assert.strictEqual(span.status.message, err.message);
+          assert.ok(!(ATTR_DB_QUERY_TEXT in span.attributes));
+          done();
+        });
+      });
+    });
+
     describe('dbStatementSerializer config', () => {
       const dbStatementSerializer = (
         cmdName: string,
