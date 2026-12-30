@@ -103,6 +103,30 @@ describe('pg query Promise metrics', () => {
     });
   }
 
+  it('should not add the error of a later query to an already recorded duration', async () => {
+    const error = Object.assign(new Error('query failed'), { code: '42P01' });
+    const original = sinon.stub();
+    original.onFirstCall().callsFake(config => config.callback(null, {}));
+    original.onSecondCall().callsFake(config => config.callback(error));
+    const query = instrumentation['_getClientQueryPatch']()(original);
+    const config = { text: 'SELECT 1', callback: () => {} };
+    query.call(client, config);
+    query.call(client, config);
+
+    const { resourceMetrics } = await metricReader.collect();
+    const metric = resourceMetrics.scopeMetrics
+      .flatMap(scope => scope.metrics)
+      .find(
+        metric => metric.descriptor.name === METRIC_DB_CLIENT_OPERATION_DURATION
+      );
+    assert.ok(metric, 'expected query duration metric');
+    const successful = (metric.dataPoints as DataPoint<Histogram>[]).filter(
+      point => !(ATTR_ERROR_TYPE in point.attributes)
+    );
+    assert.strictEqual(successful.length, 1);
+    assert.strictEqual(successful[0].value.count, 1);
+  });
+
   it('should preserve a successful query result and execute once', async () => {
     const result = { rows: [{ value: 1 }] };
     const original = sinon.stub().resolves(result);

@@ -20,7 +20,6 @@ import {
   Histogram,
   ValueType,
   Attributes,
-  HrTime,
   UpDownCounter,
 } from '@opentelemetry/api';
 import type * as pgTypes from 'pg';
@@ -42,11 +41,6 @@ import {
 /** @knipignore */
 import { PACKAGE_NAME, PACKAGE_VERSION } from './version';
 import { SpanNames } from './enums/SpanNames';
-import {
-  hrTime,
-  hrTimeDuration,
-  hrTimeToMilliseconds,
-} from '@opentelemetry/core';
 import {
   ATTR_ERROR_TYPE,
   ATTR_SERVER_PORT,
@@ -347,26 +341,11 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
     };
   }
 
-  private recordOperationDuration(attributes: Attributes, startTime: HrTime) {
-    const metricsAttributes: Attributes = {};
-    const keysToCopy: string[] = [
-      ATTR_DB_NAMESPACE,
-      ATTR_ERROR_TYPE,
-      ATTR_SERVER_PORT,
-      ATTR_SERVER_ADDRESS,
-      ATTR_DB_OPERATION_NAME,
-    ];
-    keysToCopy.push(ATTR_DB_SYSTEM_NAME);
-
-    keysToCopy.forEach(key => {
-      if (key in attributes) {
-        metricsAttributes[key] = attributes[key];
-      }
-    });
-
-    const durationSeconds =
-      hrTimeToMilliseconds(hrTimeDuration(startTime, hrTime())) / 1000;
-    this._operationDuration.record(durationSeconds, metricsAttributes);
+  private recordOperationDuration(attributes: Attributes, startTime: number) {
+    const durationSeconds = (performance.now() - startTime) / 1000;
+    // The callback of a reused query config can run again and add an error type to
+    // the same attributes, so the already recorded ones have to be a copy.
+    this._operationDuration.record(durationSeconds, { ...attributes });
   }
 
   private _getClientQueryPatch() {
@@ -386,7 +365,7 @@ export class PgInstrumentation extends InstrumentationBase<PgInstrumentationConf
         if (utils.shouldSkipInstrumentation(plugin.getConfig())) {
           return original.apply(this, args as never);
         }
-        const startTime = hrTime();
+        const startTime = performance.now();
 
         // client.query(text, cb?), client.query(text, values, cb?), and
         // client.query(configObj, cb?) are all valid signatures. We construct
