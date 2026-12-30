@@ -11,13 +11,24 @@
     {
       "matchUpdateTypes": ["major"],
       "matchCategories": ["js"],
-      "dependencyDashboardCategory": "JavaScript",
+      "dependencyDashboardCategory": "JavaScript - Package",
     },
     {
       "matchUpdateTypes": ["minor"],
       "matchCategories": ["js"],
-      "dependencyDashboardCategory": "JavaScript",
+      "dependencyDashboardCategory": "JavaScript - Package",
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Dev tooling in the root package.json",
+      "matchFileNames": ["package.json"],
+      "matchCategories": ["js"],
+      "dependencyDashboardCategory": "JavaScript - Workspace",
+    },
+    {
+      "matchFileNames": ["package.json"],
+      "matchUpdateTypes": ["minor"],
+      "dependencyDashboardApproval": false
     },
     {
       "groupName": "minor infra",
@@ -30,6 +41,23 @@
       "matchUpdateTypes": ["major"],
       "matchCategories": ["ci", "docker"],
       "dependencyDashboardCategory": "Infra",
+      "schedule": ["before 3am on Monday"]
+    },
+    {
+      "description": "Node version in .nvmrc, minor bumps go in with the minor infra updates",
+      "groupName": "minor infra",
+      "matchManagers": ["nvm"],
+      "matchUpdateTypes": ["minor"],
+      "dependencyDashboardCategory": "Infra",
+      "dependencyDashboardApproval": false,
+      "schedule": ["before 3am on Monday"]
+    },
+    {
+      "description": "Node version in .nvmrc, major bumps need approval",
+      "matchManagers": ["nvm"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardCategory": "Infra",
+      "dependencyDashboardApproval": true,
       "schedule": ["before 3am on Monday"]
     },
     {

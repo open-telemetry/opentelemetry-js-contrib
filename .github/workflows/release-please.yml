@@ -26,7 +26,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           registry-url: 'https://registry.npmjs.org'
           # Disable caching in release workflows (https://docs.zizmor.sh/audits/#cache-poisoning).
           package-manager-cache: false
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           # Require npm 11.5.1 or later for https://docs.npmjs.com/trusted-publishers.
-          node-version: 24
+          node-version-file: .nvmrc
           registry-url: 'https://registry.npmjs.org'
           # Disable caching in release workflows (https://docs.zizmor.sh/audits/#cache-poisoning).
           package-manager-cache: false
