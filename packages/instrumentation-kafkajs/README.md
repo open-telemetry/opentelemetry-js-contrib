@@ -40,10 +40,13 @@ process.once('beforeExit', async () => { await sdk.shutdown(); });
 
 You can set the following:
 
-| Options        | Type                                   | Description                                                                                              |
-| -------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `producerHook` | `KafkaProducerCustomAttributeFunction` | Function called before a producer message is sent. Allows for adding custom attributes to the span.      |
-| `consumerHook` | `KafkaConsumerCustomAttributeFunction` | Function called before a consumer message is processed. Allows for adding custom attributes to the span. |
+| Options                      | Type                                   | Description                                                                                              |
+| ---------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `producerHook`               | `KafkaProducerCustomAttributeFunction` | Function called before a producer message is sent. Allows for adding custom attributes to the span.      |
+| `consumerHook`               | `KafkaConsumerCustomAttributeFunction` | Function called before a consumer message is processed. Allows for adding custom attributes to the span. |
+| `processSpanCreationContext` | `'parent' \| 'link'`                   | Controls how `eachMessage` process spans relate to the message creation context. Defaults to `'parent'`.   |
+
+With `'parent'`, the `eachMessage` process span uses the message creation context as its parent when available. With `'link'`, it links to that context and uses the active span in the consumer as its parent, or starts a new trace if there is no active span. This option applies only to `eachMessage`.
 
 ## Semantic Conventions
 
