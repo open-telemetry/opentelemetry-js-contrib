@@ -188,16 +188,20 @@ export class GraphQLInstrumentation extends InstrumentationBase<GraphQLInstrumen
           processedArgs
         );
 
-        processedArgs.contextValue[OTEL_GRAPHQL_DATA_SYMBOL] = {
-          source: processedArgs.document
-            ? processedArgs.document ||
-              (processedArgs.document as ObjectWithGraphQLData)[
-                OTEL_GRAPHQL_DATA_SYMBOL
-              ]
-            : undefined,
-          span,
-          fields: {},
-        };
+        // A reused context must allow resolver tracing to resume after depth zero.
+        processedArgs.contextValue[OTEL_GRAPHQL_DATA_SYMBOL] =
+          instrumentation.getConfig().depth === 0
+            ? undefined
+            : {
+                source: processedArgs.document
+                  ? processedArgs.document ||
+                    (processedArgs.document as ObjectWithGraphQLData)[
+                      OTEL_GRAPHQL_DATA_SYMBOL
+                    ]
+                  : undefined,
+                span,
+                fields: {},
+              };
 
         return context.with(trace.setSpan(context.active(), span), () => {
           return safeExecuteInTheMiddle<
@@ -443,9 +447,11 @@ export class GraphQLInstrumentation extends InstrumentationBase<GraphQLInstrumen
       contextValue = {};
     }
 
+    const { ignoreResolveSpans, depth } = this.getConfig();
     if (
       contextValue[OTEL_GRAPHQL_DATA_SYMBOL] ||
-      this.getConfig().ignoreResolveSpans
+      ignoreResolveSpans ||
+      depth === 0
     ) {
       return {
         schema,

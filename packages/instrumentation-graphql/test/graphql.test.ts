@@ -9,9 +9,10 @@ import {
   ReadableSpan,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace';
-import { Span, SpanStatusCode } from '@opentelemetry/api';
+import { context, Span, SpanStatusCode } from '@opentelemetry/api';
 import { ATTR_EXCEPTION_MESSAGE } from '@opentelemetry/semantic-conventions';
 import * as assert from 'assert';
+import * as sinon from 'sinon';
 import type * as graphqlTypes from 'graphql';
 import { GraphQLInstrumentation } from '../src';
 import { SpanNames } from '../src/enum';
@@ -566,7 +567,57 @@ describe('graphql', () => {
   });
 
   describe('when depth is set to 0', () => {
+    afterEach(() => {
+      exporter.reset();
+      graphQLInstrumentation.disable();
+    });
+
+    it('should resume resolver spans when reusing the same context at depth 1', async () => {
+      const schema = buildTestSchema();
+      const contextValue = {};
+      const run = () => graphql({ schema, source: sourceList1, contextValue });
+      create({ depth: 0 });
+      await run();
+      exporter.reset();
+
+      graphQLInstrumentation.setConfig({ depth: 1 });
+      const result = await run();
+      assert.strictEqual(result.errors, undefined);
+      assert.deepStrictEqual(
+        exporter.getFinishedSpans().map(span => span.name),
+        [
+          SpanNames.PARSE,
+          SpanNames.VALIDATE,
+          `${SpanNames.RESOLVE} books`,
+          'query',
+        ]
+      );
+    });
+
+    it('should skip per-field context changes on an already wrapped schema', async () => {
+      const schema = buildTestSchema();
+      create({});
+      await graphql({ schema, source: sourceList1 });
+
+      graphQLInstrumentation.setConfig({ depth: 0 });
+      const withSpy = sinon.spy(context, 'with');
+      try {
+        await graphql({ schema, source: sourceList1 });
+        const calls = withSpy.callCount;
+        withSpy.resetHistory();
+
+        // Resolving an extra field on each book should add no context changes.
+        await graphql({ schema, source: '{ books { name id } }' });
+        assert.strictEqual(withSpy.callCount, calls);
+      } finally {
+        withSpy.restore();
+      }
+    });
+
     describe('AND source is query to get a list of books', () => {
+      const schema = buildTestSchema();
+      const booksField = schema.getQueryType()!.getFields().books;
+      const originalResolve = booksField.resolve;
       let spans: ReadableSpan[];
       beforeEach(async () => {
         create({
@@ -576,10 +627,8 @@ describe('graphql', () => {
         spans = exporter.getFinishedSpans();
       });
 
-      afterEach(() => {
-        exporter.reset();
-        graphQLInstrumentation.disable();
-        spans = [];
+      it('should leave the schema resolver unwrapped', () => {
+        assert.strictEqual(booksField.resolve, originalResolve);
       });
 
       it('should have 3 spans', () => {
