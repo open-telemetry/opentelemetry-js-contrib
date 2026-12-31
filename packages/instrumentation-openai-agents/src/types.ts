@@ -4,15 +4,22 @@
  */
 
 import type { InstrumentationConfig } from '@opentelemetry/instrumentation';
+import type { GenAIInstrumentationConfig } from './semconv';
 
 export interface OpenAIAgentsInstrumentationConfig
-  extends InstrumentationConfig {
+  extends InstrumentationConfig,
+    GenAIInstrumentationConfig {
   /**
-   * Capture function tool arguments and results. This is disabled by default
-   * because the values may contain sensitive information. It can also be set
-   * with OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT.
+   * Controls capturing of prompts, completions, system instructions, tool
+   * definitions, and function tool arguments and results.
+   *
+   * When specified, overrides `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` for
+   * this instrumentation. Omit (`undefined`) to inherit the environment
+   * variable, which defaults to `'no_content'`.
+   * - `'no_content'`: no content captured (default).
+   * - `'span_only'`: content captured on span attributes.
    */
-  captureMessageContent?: boolean;
+  captureContent?: GenAIInstrumentationConfig['captureContent'];
 
   /**
    * Replace the OpenAI Agents SDK trace processors with the OpenTelemetry
