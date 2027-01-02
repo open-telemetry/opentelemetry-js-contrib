@@ -331,7 +331,15 @@ export class ExpressInstrumentation extends InstrumentationBase<ExpressInstrumen
            * event to handle the later case.
            */
           if (!spanHasEnded) {
-            res.once('close', onResponseEnded);
+            // If the response is already closed, `close` will not fire again, so
+            // end the span now. This is the boundary of what the instrumentation
+            // is responsible for: once the layer returns, a `next(err)` call made
+            // later can no longer record the error on this span.
+            if (res.closed) {
+              onResponseEnded();
+            } else {
+              res.once('close', onResponseEnded);
+            }
           }
         }
       };
