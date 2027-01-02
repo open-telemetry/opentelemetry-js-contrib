@@ -698,6 +698,101 @@ describe('ExpressInstrumentation', function () {
         }
       );
     });
+
+    const deferred = () => {
+      let resolve!: () => void;
+      const promise = new Promise<void>(r => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+
+    it('should end the span of a layer that starts after the client aborted', async () => {
+      const rootSpan = tracer.startSpan('rootSpan');
+      const requestReceived = deferred();
+      const responseClosed = deferred();
+      const release = deferred();
+      const handlerDone = deferred();
+
+      const httpServer = await serverWithMiddleware(tracer, rootSpan, app => {
+        app.use(express.json());
+        // first layer: waits until the client is gone, then calls next()
+        app.use(async (_req, res, next) => {
+          res.on('close', () => responseClosed.resolve());
+          requestReceived.resolve();
+          await release.promise;
+          next();
+        });
+        // second layer: starts after `close` has already fired
+        app.get('/slow', (_req, res) => {
+          res.end('late');
+          handlerDone.resolve();
+        });
+      });
+      server = httpServer.server;
+      port = httpServer.port;
+
+      await context.with(
+        trace.setSpan(context.active(), rootSpan),
+        async () => {
+          const clientReq = httpGet(`http://localhost:${port}/slow`);
+          clientReq.on('error', () => {}); // socket hang up is expected
+
+          await requestReceived.promise;
+          clientReq.destroy();
+          await responseClosed.promise; // `close` has now fired on the server
+          release.resolve(); // first layer calls next(); the route layer starts late
+          await handlerDone.promise;
+
+          rootSpan.end();
+          const requestHandlerSpan = memoryExporter
+            .getFinishedSpans()
+            .find(span => span.name.includes('request handler'));
+          assert.notStrictEqual(
+            requestHandlerSpan,
+            undefined,
+            'request handler span should be ended even though the client aborted before the layer started'
+          );
+        }
+      );
+    });
+
+    it('should keep the span open until close when the response is destroyed but not yet closed', async () => {
+      const rootSpan = tracer.startSpan('rootSpan');
+      const responseClosed = deferred();
+
+      const httpServer = await serverWithMiddleware(tracer, rootSpan, app => {
+        app.use(express.json());
+        app.get('/destroyed', (_req, res, next) => {
+          res.on('close', () => responseClosed.resolve());
+          res.destroy();
+          // `close` is emitted later, so the span must still be open here
+          process.nextTick(() => next(new Error('boom')));
+        });
+      });
+      server = httpServer.server;
+      port = httpServer.port;
+
+      await context.with(
+        trace.setSpan(context.active(), rootSpan),
+        async () => {
+          httpGet(`http://localhost:${port}/destroyed`).on('error', () => {}); // socket hang up is expected
+          await responseClosed.promise;
+
+          rootSpan.end();
+          const requestHandlerSpan = memoryExporter
+            .getFinishedSpans()
+            .find(span => span.name.includes('request handler'));
+          assert.notStrictEqual(requestHandlerSpan, undefined);
+          assert.strictEqual(
+            requestHandlerSpan!.events.filter(e => e.name === 'exception')
+              .length,
+            1,
+            'the error passed to next should be recorded before the span ends'
+          );
+        }
+      );
+    });
     it('should not include Express v5 wildcard fragments in http.route', async () => {
       // /{*path} syntax is Express v5 only, no point running this on v4
       if (!isExpressV5) {
